@@ -47,17 +47,13 @@ export function SectionHeading({
     <Tag
       ref={ref}
       className={cn(
-        "landing-heading font-display font-bold tracking-tight",
+        "landing-heading font-display font-medium leading-[1.12] tracking-tight",
         light ? "text-white" : "text-foreground",
         visible && "is-visible",
         className,
       )}
     >
       <span className="landing-heading-text">{children}</span>
-      <span
-        className={cn("landing-heading-rule", light ? "bg-white/70" : "bg-primary")}
-        aria-hidden
-      />
     </Tag>
   );
 }

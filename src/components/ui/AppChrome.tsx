@@ -16,7 +16,8 @@ export function AppChrome({ children }: { children: ReactNode }) {
     pathname?.startsWith("/platform");
 
   /** Marketing homepage is full-width; send/track keep the phone-app frame. */
-  const isMarketingHome = pathname === "/";
+  const isMarketingHome =
+    pathname === "/" || pathname === "/book" || pathname?.startsWith("/works-with");
 
   if (isWebPortal || isMarketingHome) {
     return <>{children}</>;

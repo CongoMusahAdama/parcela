@@ -16,7 +16,8 @@ function TrackEntryContent() {
   const searchParams = useSearchParams();
   const router = useRouter();
   const linkError = searchParams.get("error") === "invalid-link";
-  const [code, setCode] = useState("");
+  // ?code= pre-fills the box (e.g. from the tracking search on the home page)
+  const [code, setCode] = useState(() => (searchParams.get("code") ?? "").toUpperCase());
   const [error, setError] = useState<string | null>(
     linkError ? "This tracking link is invalid or expired." : null,
   );

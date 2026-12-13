@@ -683,6 +683,22 @@ These support all roles and should be built alongside or immediately after Phase
 
 ---
 
+## Phase 8 — Delivery for businesses (website pivot)
+
+The public website now books deliveries for businesses (`/book`). For now the booking form opens WhatsApp with the order filled in. Next, bookings go straight into the Parcela dashboard.
+
+| ID     | Task                                                                 | Status         | Notes                                                        |
+| ------ | -------------------------------------------------------------------- | -------------- | ------------------------------------------------------------ |
+| DEL-01 | Booking form submits to the API and saves the booking                | ⬜ Not Started | Replace the WhatsApp hand-off in `src/components/book/BookingForm.tsx` |
+| DEL-02 | Dispatch dashboard: list of new bookings, mark confirmed / assigned  | ⬜ Not Started | Team checks and confirms price + pickup                      |
+| DEL-03 | Push notification to the team when a booking is made                 | ⬜ Not Started | Dashboard / browser push                                      |
+| DEL-04 | SMS to the team via Parcela Notify when a booking is made            | ⬜ Not Started | Reuse the platform SMS sender                                 |
+| DEL-05 | Confirmation to the business after booking (SMS / WhatsApp)          | ⬜ Not Started | Include booking reference + tracking link                    |
+| DEL-06 | Real prices and covered cities in the estimator                      | ⬜ Not Started | Placeholders in `src/components/home/PricingSection.tsx`     |
+| DEL-07 | Real customer reviews and logos                                      | ⬜ Not Started | `REVIEWS` list in `src/components/home/TrustSection.tsx`     |
+
+---
+
 ## Parcel Status Flow
 
 > **Visual diagram:** See [Parcel status lifecycle](#8-parcel-status-lifecycle) above.
@@ -742,6 +758,7 @@ Optional states to add later: `cancelled`, `lost`, `returned_to_sender`
 
 | Date       | Change                                                               |
 | ---------- | -------------------------------------------------------------------- |
+| 2026-12-13 | Added Phase 8 delivery tasks: bookings to dashboard with push + SMS alerts |
 | 2026-07-07 | Added Phase 4 Branch Lead (`BL-*`) and Phase 5 HQ Super Admin (`ADM-*`); archived legacy Bus Manager as Phase 6 |
 | 2026-06-30 | Initial task tracker created — Sender, Recipient, Staff, Bus Manager |
 | 2026-06-30 | Added user flow diagrams (Mermaid) with task ID mapping per role     |
