@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { MongooseModule } from '@nestjs/mongoose';
+import { DatabaseModule } from '../database/database.module';
 import { OperatorSettings, OperatorSettingsSchema } from '../admin/schemas/operator-settings.schema';
 import { Parcel, ParcelSchema } from '../parcels/schemas/parcel.schema';
 import {
@@ -18,7 +18,7 @@ import { WorkspaceResetService } from './workspace-reset.service';
 
 @Module({
   imports: [
-    MongooseModule.forFeature([
+    DatabaseModule.forFeature([
       { name: Station.name, schema: StationSchema },
       { name: Parcel.name, schema: ParcelSchema },
       { name: StaffAccount.name, schema: StaffAccountSchema },

@@ -1,5 +1,5 @@
 import { Global, Module } from '@nestjs/common';
-import { MongooseModule } from '@nestjs/mongoose';
+import { DatabaseModule } from '../database/database.module';
 import {
   SystemSessionState,
   SystemSessionStateSchema,
@@ -9,7 +9,7 @@ import { SessionRevocationService } from './services/session-revocation.service'
 @Global()
 @Module({
   imports: [
-    MongooseModule.forFeature([
+    DatabaseModule.forFeature([
       { name: SystemSessionState.name, schema: SystemSessionStateSchema },
     ]),
   ],

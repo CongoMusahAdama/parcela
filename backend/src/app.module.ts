@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule, ConfigService } from '@nestjs/config';
-import { MongooseModule } from '@nestjs/mongoose';
+import { ConfigModule } from '@nestjs/config';
+import { DatabaseModule } from './database/database.module';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { APP_GUARD } from '@nestjs/core';
 import configuration from './config/configuration';
@@ -22,12 +22,8 @@ import { StationsModule } from './stations/stations.module';
       load: [configuration],
       envFilePath: getEnvFilePaths(),
     }),
-    MongooseModule.forRootAsync({
-      inject: [ConfigService],
-      useFactory: (config: ConfigService) => ({
-        uri: config.get<string>('mongoUri'),
-      }),
-    }),
+    // Neon Postgres when DATABASE_URL is set (or DB_DRIVER=postgres); MongoDB otherwise.
+    DatabaseModule.forRoot(),
     ThrottlerModule.forRoot([
       {
         name: 'default',

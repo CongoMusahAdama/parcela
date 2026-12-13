@@ -1,5 +1,5 @@
 import { Module, forwardRef } from '@nestjs/common';
-import { MongooseModule } from '@nestjs/mongoose';
+import { DatabaseFeatureModule, DatabaseModule } from '../database/database.module';
 import { AdminModule } from '../admin/admin.module';
 import { ParcelsModule } from '../parcels/parcels.module';
 import { SmsModule } from '../sms/sms.module';
@@ -19,7 +19,7 @@ import { StaffController } from './staff.controller';
 
 @Module({
   imports: [
-    MongooseModule.forFeature([
+    DatabaseModule.forFeature([
       { name: StaffAccount.name, schema: StaffAccountSchema },
       { name: TransportOperator.name, schema: TransportOperatorSchema },
     ]),
@@ -31,6 +31,6 @@ import { StaffController } from './staff.controller';
   ],
   controllers: [StaffController, LeadController],
   providers: [StaffAuthService, StaffAuthGuard, LeadAuthGuard, LeadTeamService],
-  exports: [StaffAuthService, MongooseModule],
+  exports: [StaffAuthService, DatabaseFeatureModule],
 })
 export class StaffModule {}

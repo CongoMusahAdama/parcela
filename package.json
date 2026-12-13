@@ -12,7 +12,8 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "mobile": "cd mobile && npm start"
+    "mobile": "cd mobile && npm start",
+    "db:migrate-to-pg": "cd backend && npm run db:migrate-to-pg"
   },
   "dependencies": {
     "html-to-image": "^1.11.13",

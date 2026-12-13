@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { MongooseModule } from '@nestjs/mongoose';
+import { DatabaseModule } from '../database/database.module';
 import {
   TransportOperator,
   TransportOperatorSchema,
@@ -10,7 +10,7 @@ import { StationsService } from './stations.service';
 
 @Module({
   imports: [
-    MongooseModule.forFeature([
+    DatabaseModule.forFeature([
       { name: Station.name, schema: StationSchema },
       { name: TransportOperator.name, schema: TransportOperatorSchema },
     ]),

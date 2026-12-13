@@ -1,5 +1,5 @@
 import { Module } from '@nestjs/common';
-import { MongooseModule } from '@nestjs/mongoose';
+import { DatabaseModule } from '../database/database.module';
 import { SmsModule } from '../sms/sms.module';
 import { StaffModule } from '../staff/staff.module';
 import { StationsModule } from '../stations/stations.module';
@@ -27,7 +27,7 @@ import { PlatformWorkspaceService } from './services/platform-workspace.service'
 
 @Module({
   imports: [
-    MongooseModule.forFeature([
+    DatabaseModule.forFeature([
       { name: PlatformAdmin.name, schema: PlatformAdminSchema },
       { name: TransportOperator.name, schema: TransportOperatorSchema },
       { name: PlatformAuditEntry.name, schema: PlatformAuditEntrySchema },
