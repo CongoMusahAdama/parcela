@@ -76,7 +76,6 @@ export function LandingHero({ bookingHref }: { bookingHref: string }) {
 
   // First reveal waits for the photo to fade in; later slides replay at once.
   const wordBaseDelay = firstRun ? 350 : 80;
-  const support = rise(500);
   const buttons = rise(650);
   const badges = rise(800);
   const dots = rise(900);
@@ -158,18 +157,8 @@ export function LandingHero({ bookingHref }: { bookingHref: string }) {
               </span>
             </span>
           </h1>
-          <p
-            className={cn(
-              "font-body mt-5 max-w-md text-[15px] leading-[1.7] text-pretty text-white/90 [text-shadow:0_1px_12px_rgb(0_0_0/0.45)] sm:text-base",
-              support.className,
-            )}
-            style={support.style}
-          >
-            Parcela delivers for online stores, shops and restaurants. Your customers choose
-            Parcela at checkout and follow their order from your shop to their door.
-          </p>
           <div
-            className={cn("mt-8 grid grid-cols-2 gap-3 sm:flex sm:gap-4", buttons.className)}
+            className={cn("mt-9 grid grid-cols-2 gap-3 sm:flex sm:gap-4", buttons.className)}
             style={buttons.style}
           >
             <a
