@@ -23,6 +23,20 @@ export default () => ({
     tokenSecret: process.env.STAFF_TOKEN_SECRET ?? '',
     tokenTtlMs: parseInt(process.env.STAFF_TOKEN_TTL_MS ?? String(8 * 60 * 60 * 1000), 10),
   },
+  security: {
+    // Encrypts and hashes business order keys. Set once and keep it: changing it
+    // means every business needs a new key. Falls back to STAFF_TOKEN_SECRET.
+    orderKeySecret: process.env.ORDER_KEY_SECRET ?? '',
+  },
+  push: {
+    publicKey: process.env.VAPID_PUBLIC_KEY ?? '',
+    privateKey: process.env.VAPID_PRIVATE_KEY ?? '',
+    subject: process.env.VAPID_SUBJECT ?? 'https://useparcela.com',
+  },
+  delivery: {
+    // Comma-separated team phones that get an SMS for every website booking.
+    alertPhones: process.env.DELIVERY_ALERT_PHONES ?? '',
+  },
   platform: {
     seedEmail: process.env.PLATFORM_ADMIN_EMAIL ?? 'platform@parcela.app',
     seedPassword: process.env.SEED_PLATFORM_PASSWORD ?? '',

@@ -7,6 +7,13 @@ export const metadata: Metadata = {
     template: "%s — Parcela Platform",
   },
   description: "Parcela internal platform for onboarding and supporting transport services.",
+  // Installable as "Parcela Orders" (push alerts + icon badge for new deliveries).
+  manifest: "/manifest-platform.webmanifest",
+  appleWebApp: {
+    capable: true,
+    statusBarStyle: "black-translucent",
+    title: "Parcela Orders",
+  },
 };
 
 export default function PlatformRootLayout({

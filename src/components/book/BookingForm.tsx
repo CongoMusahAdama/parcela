@@ -6,7 +6,7 @@ import {
   ArrowLeft,
   ArrowRight,
   Bike,
-  Bus,
+  Loader2,
   Check,
   CheckCircle2,
   ClipboardCheck,
@@ -15,12 +15,15 @@ import {
   Store,
   UserRound,
 } from "lucide-react";
-import { CITIES, SIZES, estimate, type SizeId } from "@/components/home/PricingSection";
+import { AREAS, SERVICE_CITY, SIZES, estimate, type SizeId } from "@/components/home/PricingSection";
+import { apiFetch } from "@/lib/api-client";
 import { WHATSAPP_DISPLAY, whatsappLink } from "@/lib/landing-contact";
 import { cn } from "@/lib/utils";
 
-const OTHER_CITY = "Other (tell us in the address)";
-const CITY_OPTIONS = [...CITIES.map((c) => c.name), OTHER_CITY];
+type SavedOrder = { reference: string; pickupCode: string; trackUrl: string };
+
+const OTHER_AREA = "Other area (tell us in the address)";
+const AREA_OPTIONS = [...AREAS.map((a) => a.name), OTHER_AREA];
 
 const STEPS = [
   { title: "Pick up", hint: "Where should the rider collect the parcel?", icon: Store },
@@ -32,11 +35,11 @@ const STEPS = [
 type Values = {
   business: string;
   contactPhone: string;
-  fromCity: string;
+  fromArea: string;
   pickupAddress: string;
   customerName: string;
   customerPhone: string;
-  toCity: string;
+  toArea: string;
   deliveryAddress: string;
   item: string;
   size: SizeId;
@@ -81,23 +84,23 @@ function Field({
 
 /**
  * Booking wizard: four short steps with a progress bar, Back / Continue, and
- * a review screen. Nothing is stored yet: sending opens WhatsApp with the
- * order filled in (moving to the dashboard is DEL-01 in IMPLEMENTATION_TASKS.md).
+ * a review screen. Sending saves the order to the Parcela dashboard (with an
+ * SMS to the team) and opens WhatsApp with the order filled in.
  */
 export function BookingForm() {
   const params = useSearchParams();
   const pick = (key: string, fallback: string) =>
-    CITY_OPTIONS.includes(params.get(key) ?? "") ? params.get(key)! : fallback;
-  const initialFrom = pick("from", "Accra");
+    AREA_OPTIONS.includes(params.get(key) ?? "") ? params.get(key)! : fallback;
+  const initialFrom = pick("from", AREAS[0].name);
 
   const [values, setValues] = useState<Values>({
     business: "",
     contactPhone: "",
-    fromCity: initialFrom,
+    fromArea: initialFrom,
     pickupAddress: "",
     customerName: "",
     customerPhone: "",
-    toCity: pick("to", initialFrom),
+    toArea: pick("to", initialFrom),
     deliveryAddress: "",
     item: "",
     size: SIZES.some((s) => s.id === params.get("size")) ? (params.get("size") as SizeId) : "small",
@@ -106,11 +109,14 @@ export function BookingForm() {
   const [step, setStep] = useState(0);
   const [showErrors, setShowErrors] = useState(false);
   const [sentLink, setSentLink] = useState<string | null>(null);
+  const [sending, setSending] = useState(false);
+  const [saved, setSaved] = useState<SavedOrder | null>(null);
+  const reference = saved?.reference ?? null;
   const cardRef = useRef<HTMLDivElement>(null);
 
   const quote = useMemo(
-    () => estimate(values.fromCity, values.toCity, values.size),
-    [values.fromCity, values.toCity, values.size],
+    () => estimate(values.fromArea, values.toArea, values.size),
+    [values.fromArea, values.toArea, values.size],
   );
   const sizeLabel = SIZES.find((s) => s.id === values.size)?.label ?? values.size;
 
@@ -149,33 +155,76 @@ export function BookingForm() {
     goTo(step + 1);
   }
 
-  function send() {
+  /**
+   * Saves the order to the Parcela dashboard, then opens WhatsApp with it.
+   * The tab is opened straight away (browsers block pop-ups opened after a
+   * network wait) and pointed at WhatsApp once the save answers. If the API
+   * is slow, WhatsApp opens anyway after a few seconds and the save carries on.
+   */
+  async function send() {
+    if (sending) return;
+    setSending(true);
+    const tab = window.open("", "_blank");
+    if (tab) tab.opener = null;
+
     const v = values;
+    const save = apiFetch<SavedOrder>("/deliveries", {
+      method: "POST",
+      keepalive: true,
+      body: JSON.stringify({
+        businessName: v.business.trim(),
+        businessPhone: v.contactPhone.trim(),
+        pickupArea: v.fromArea,
+        pickupAddress: v.pickupAddress.trim(),
+        customerName: v.customerName.trim(),
+        customerPhone: v.customerPhone.trim(),
+        dropoffArea: v.toArea,
+        dropoffAddress: v.deliveryAddress.trim(),
+        item: v.item.trim(),
+        size: v.size,
+        notes: v.notes.trim() || undefined,
+        estimateLow: quote?.low,
+        estimateHigh: quote?.high,
+      }),
+    }).then(
+      (res) => res,
+      () => null,
+    );
+    const order = await Promise.race([
+      save,
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 6000)),
+    ]);
+    setSaved(order);
+    const ref = order?.reference;
+
     const lines = [
       "*New delivery booking*",
+      ref ? `Order ${ref}` : "",
       "",
       `*Business:* ${v.business.trim()}, ${v.contactPhone.trim()}`,
       "",
-      `*Pick up:* ${v.fromCity}`,
+      `*Pick up:* ${v.fromArea}, ${SERVICE_CITY}`,
       v.pickupAddress.trim(),
       "",
       `*Deliver to:* ${v.customerName.trim()}, ${v.customerPhone.trim()}`,
-      v.toCity,
+      `${v.toArea}, ${SERVICE_CITY}`,
       v.deliveryAddress.trim(),
       "",
       `*Parcel:* ${v.item.trim()} (${sizeLabel})`,
-      quote ? `Website estimate: GH₵ ${quote.low}–${quote.high}` : "",
+      quote ? `Website estimate: GH₵ ${quote.low}${quote.high > quote.low ? `–${quote.high}` : ""}` : "",
       v.notes.trim() ? `\nNote for the rider: ${v.notes.trim()}` : "",
     ];
     const link = whatsappLink(lines.filter((line, i, all) => line !== "" || all[i - 1] !== "").join("\n"));
     setSentLink(link);
-    const opened = window.open(link, "_blank", "noopener,noreferrer");
-    if (!opened) window.location.href = link;
+    setSending(false);
+    if (tab && !tab.closed) tab.location.href = link;
+    else window.location.href = link;
   }
 
   function reset() {
     setValues((v) => ({ ...v, customerName: "", customerPhone: "", deliveryAddress: "", item: "", notes: "" }));
     setSentLink(null);
+    setSaved(null);
     goTo(1); // business and pickup are usually the same next time
   }
 
@@ -183,10 +232,35 @@ export function BookingForm() {
     return (
       <div className="mx-auto max-w-2xl rounded-[1.5rem] bg-white p-8 text-center shadow-[0_24px_60px_rgb(19_63_62/0.12)] sm:p-12">
         <CheckCircle2 className="mx-auto size-14 text-forest" strokeWidth={1.75} />
-        <h2 className="font-display mt-5 text-2xl font-medium text-ink">Almost done: press send in WhatsApp</h2>
+        <h2 className="font-display mt-5 text-2xl font-medium text-ink">
+          {reference ? "Order received" : "Almost done: press send in WhatsApp"}
+        </h2>
+        {saved && (
+          <div className="mx-auto mt-6 grid max-w-md gap-3 text-left sm:grid-cols-2">
+            <div className="rounded-2xl bg-mint p-4">
+              <p className="font-body text-[11px] font-semibold uppercase tracking-[0.12em] text-forest">
+                Tracking code
+              </p>
+              <p className="font-display mt-1 text-xl font-medium tracking-[0.06em] text-ink">{saved.reference}</p>
+              <p className="font-body mt-1 text-xs leading-snug text-muted">
+                We&apos;ve texted it to your customer with a tracking link.
+              </p>
+            </div>
+            <div className="rounded-2xl bg-ink p-4 text-white">
+              <p className="font-body text-[11px] font-semibold uppercase tracking-[0.12em] text-leaf">
+                Pickup code
+              </p>
+              <p className="font-display mt-1 text-xl font-medium tracking-[0.3em] text-leaf">{saved.pickupCode}</p>
+              <p className="font-body mt-1 text-xs leading-snug text-white/65">
+                Only hand the parcel to a Parcela rider who tells you this code.
+              </p>
+            </div>
+          </div>
+        )}
         <p className="font-body mx-auto mt-3 max-w-md text-sm leading-relaxed text-muted">
-          We opened WhatsApp with your order filled in. Send the message and our team will confirm
-          the price and pickup time.
+          {reference
+            ? "We also sent both codes to your phone by SMS, and opened WhatsApp with the order: press send so we can confirm the price and pickup time."
+            : "We opened WhatsApp with your order filled in. Send the message and our team will confirm the price and pickup time."}
         </p>
         <div className="mt-8 grid gap-3 sm:flex sm:justify-center">
           <a
@@ -305,13 +379,13 @@ export function BookingForm() {
                 <Field label="Your phone" error={errorFor("contactPhone")}>
                   <input {...input("contactPhone")} type="tel" inputMode="tel" autoComplete="tel" placeholder="024 123 4567" />
                 </Field>
-                <Field label="City">
+                <Field label="Area">
                   <select
-                    value={values.fromCity}
-                    onChange={(e) => set("fromCity", e.target.value)}
+                    value={values.fromArea}
+                    onChange={(e) => set("fromArea", e.target.value)}
                     className={cn(inputClass, "border-slate-900/12")}
                   >
-                    {CITY_OPTIONS.map((c) => (
+                    {AREA_OPTIONS.map((c) => (
                       <option key={c}>{c}</option>
                     ))}
                   </select>
@@ -330,13 +404,13 @@ export function BookingForm() {
                 <Field label="Customer's phone" error={errorFor("customerPhone")}>
                   <input {...input("customerPhone")} type="tel" inputMode="tel" placeholder="024 123 4567" />
                 </Field>
-                <Field label="City">
+                <Field label="Area">
                   <select
-                    value={values.toCity}
-                    onChange={(e) => set("toCity", e.target.value)}
+                    value={values.toArea}
+                    onChange={(e) => set("toArea", e.target.value)}
                     className={cn(inputClass, "border-slate-900/12")}
                   >
-                    {CITY_OPTIONS.map((c) => (
+                    {AREA_OPTIONS.map((c) => (
                       <option key={c}>{c}</option>
                     ))}
                   </select>
@@ -399,12 +473,12 @@ export function BookingForm() {
                   {
                     title: "Pick up",
                     goto: 0,
-                    lines: [`${values.business} · ${values.contactPhone}`, `${values.pickupAddress}, ${values.fromCity}`],
+                    lines: [`${values.business} · ${values.contactPhone}`, `${values.pickupAddress}, ${values.fromArea}`],
                   },
                   {
                     title: "Deliver to",
                     goto: 1,
-                    lines: [`${values.customerName} · ${values.customerPhone}`, `${values.deliveryAddress}, ${values.toCity}`],
+                    lines: [`${values.customerName} · ${values.customerPhone}`, `${values.deliveryAddress}, ${values.toArea}`],
                   },
                   {
                     title: "Parcel",
@@ -434,7 +508,7 @@ export function BookingForm() {
                   <div className="flex items-center justify-between rounded-2xl bg-ink px-4 py-4 text-white lg:hidden">
                     <span className="font-body text-xs text-white/60">Estimated price</span>
                     <span className="font-display text-xl font-medium text-leaf">
-                      GH₵ {quote.low}–{quote.high}
+                      GH₵ {quote.low}{quote.high > quote.low && `–${quote.high}`}
                     </span>
                   </div>
                 )}
@@ -460,11 +534,16 @@ export function BookingForm() {
           {isReview ? (
             <button
               type="button"
-              onClick={send}
-              className="font-display ml-auto inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-full bg-forest px-6 text-sm font-semibold text-white transition-colors hover:bg-ink sm:flex-none"
+              onClick={() => void send()}
+              disabled={sending}
+              className="font-display ml-auto inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-full bg-forest px-6 text-sm font-semibold text-white transition-colors hover:bg-ink disabled:opacity-70 sm:flex-none"
             >
-              <MessageCircle className="size-4" strokeWidth={2.25} />
-              Send on WhatsApp
+              {sending ? (
+                <Loader2 className="size-4 animate-spin" />
+              ) : (
+                <MessageCircle className="size-4" strokeWidth={2.25} />
+              )}
+              {sending ? "Sending…" : "Send order"}
             </button>
           ) : (
             <button
@@ -479,7 +558,7 @@ export function BookingForm() {
         </div>
         {isReview && (
           <p className="font-body px-5 pb-5 text-center text-xs text-muted sm:px-8">
-            WhatsApp opens with your order filled in, ready to send to Parcela ({WHATSAPP_DISPLAY}).
+            We save your order for our team, then open WhatsApp with it filled in ({WHATSAPP_DISPLAY}).
           </p>
         )}
       </div>
@@ -492,19 +571,11 @@ export function BookingForm() {
             <>
               <p className="font-display mt-2 text-[2rem] font-medium leading-none text-leaf">
                 GH₵ {quote.low}
-                <span className="text-white/40"> – </span>
-                {quote.high}
+                {quote.high > quote.low && <span className="text-white/40"> – </span>}
+                {quote.high > quote.low && quote.high}
               </p>
               <p className="font-body mt-3 flex items-center gap-2 text-xs text-white/60">
-                {quote.sameCity ? (
-                  <>
-                    <Bike className="size-4 text-leaf" /> {values.fromCity}, by rider
-                  </>
-                ) : (
-                  <>
-                    <Bus className="size-4 text-leaf" /> {values.fromCity} to {values.toCity}, by bus
-                  </>
-                )}
+                <Bike className="size-4 shrink-0 text-leaf" /> {values.fromArea} to {values.toArea}, by rider
               </p>
             </>
           ) : (
@@ -519,7 +590,7 @@ export function BookingForm() {
           <h3 className="font-display text-base font-medium text-ink">What happens next</h3>
           <ol className="font-body mt-4 space-y-3 text-sm text-ink/80">
             {[
-              "WhatsApp opens with your order. Press send.",
+              "Your order reaches our team, and WhatsApp opens with it. Press send.",
               "We confirm the price and pickup time.",
               "A rider picks up and your customer gets a tracking code.",
             ].map((item, i) => (

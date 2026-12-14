@@ -12,21 +12,36 @@ export const PLATFORM_DEMO_EMAIL =
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-export function validatePlatformLoginInput(email: string, password: string): string | null {
-  const trimmedEmail = email.trim().toLowerCase();
-  if (!trimmedEmail) return "Enter your Parcela work email.";
-  if (!EMAIL_PATTERN.test(trimmedEmail)) return "Enter a valid email address.";
+const PHONE_PATTERN = /^\+?[0-9 ]{9,16}$/;
+
+/** Sign in with an email address or a Ghana phone number. */
+export function validatePlatformLoginInput(login: string, password: string): string | null {
+  const value = login.trim();
+  if (!value) return "Enter your email or phone number.";
+  if (value.includes("@") ? !EMAIL_PATTERN.test(value) : !PHONE_PATTERN.test(value)) {
+    return "Enter a valid email address or phone number, like 024 123 4567.";
+  }
   if (!password) return "Enter your password.";
+  return null;
+}
+
+/** New password rule (same as the server): 8+ characters with letters and numbers. */
+export function validateNewPlatformPassword(next: string, confirm: string): string | null {
+  if (next.length < 8 || !/[A-Za-z]/.test(next) || !/[0-9]/.test(next)) {
+    return "Use at least 8 characters, with letters and numbers.";
+  }
+  if (next !== confirm) return "The two new passwords don't match.";
   return null;
 }
 
 export function getPlatformLoginFailureMessage(error?: unknown): string {
   if (error instanceof Error && error.message) return error.message;
-  return "Invalid email or password. Use your Parcela platform credentials.";
+  return "Wrong email, phone number or password.";
 }
 
-export async function signInPlatform(email: string, password: string): Promise<PlatformSession> {
-  return platformLoginApi(email.trim().toLowerCase(), password);
+export async function signInPlatform(login: string, password: string): Promise<PlatformSession> {
+  const value = login.trim();
+  return platformLoginApi(value.includes("@") ? value.toLowerCase() : value, password);
 }
 
 export async function restorePlatformSession(): Promise<PlatformSession | null> {

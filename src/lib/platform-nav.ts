@@ -1,11 +1,16 @@
 import type { LucideIcon } from "lucide-react";
 import {
   Bell,
+  Bike,
   Building2,
+  IdCard,
   LayoutDashboard,
   ScrollText,
+  Store,
+  UserRoundCog,
   Users,
   UserCog,
+  Wallet,
 } from "lucide-react";
 
 export type PlatformNavItem = {
@@ -21,6 +26,35 @@ export type PlatformNavSection = {
 };
 
 export const PLATFORM_NAV_SECTIONS: PlatformNavSection[] = [
+  {
+    title: "Delivery",
+    items: [
+      {
+        label: "Deliveries",
+        href: "/platform/deliveries",
+        icon: Bike,
+        description: "Delivery orders in Sekondi-Takoradi.",
+      },
+      {
+        label: "Businesses",
+        href: "/platform/businesses",
+        icon: Store,
+        description: "Onboard businesses and track their setup.",
+      },
+      {
+        label: "Riders",
+        href: "/platform/riders",
+        icon: IdCard,
+        description: "Rider profiles and printable Parcela ID cards.",
+      },
+      {
+        label: "Revenue",
+        href: "/platform/revenue",
+        icon: Wallet,
+        description: "Payments, Parcela share and rider payouts.",
+      },
+    ],
+  },
   {
     title: "Control",
     items: [
@@ -59,6 +93,12 @@ export const PLATFORM_NAV_SECTIONS: PlatformNavSection[] = [
   {
     title: "Record",
     items: [
+      {
+        label: "Team & account",
+        href: "/platform/team",
+        icon: UserRoundCog,
+        description: "Your login, and logins for the Parcela team.",
+      },
       {
         label: "Audit",
         href: "/platform/audit",

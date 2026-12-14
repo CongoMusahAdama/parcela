@@ -1,0 +1,31 @@
+import { apiFetch } from "@/lib/api-client";
+import type { DeliveryStatus } from "@/lib/platform-api";
+
+export const DELIVERY_TRACK_PATH = "/d";
+
+export type PublicDeliveryTrack = {
+  reference: string;
+  status: DeliveryStatus;
+  city: string;
+  businessName: string;
+  customerFirstName: string;
+  pickupArea: string;
+  dropoffArea: string;
+  item: string;
+  size: "small" | "medium" | "large";
+  riderFirstName: string | null;
+  timeline: { status: DeliveryStatus; at: string }[];
+  createdAt: string;
+  updatedAt: string;
+};
+
+/** PD-7K3QX2, pd7k3qx2, " PD 7K3QX2 " → PD-7K3QX2; anything else → null. */
+export function normalizeDeliveryCode(input: string): string | null {
+  const compact = input.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  const match = /^PD([A-Z0-9]{6})$/.exec(compact);
+  return match ? `PD-${match[1]}` : null;
+}
+
+export function fetchDeliveryTrack(code: string) {
+  return apiFetch<PublicDeliveryTrack>(`/deliveries/track/${encodeURIComponent(code)}`);
+}

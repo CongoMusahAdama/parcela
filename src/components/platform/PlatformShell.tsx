@@ -7,8 +7,10 @@ import { PlatformSidebar } from "@/components/platform/PlatformSidebar";
 import { PlatformDataProvider } from "@/components/platform/PlatformDataContext";
 import { PlatformMainView } from "@/components/platform/PlatformMainView";
 import { PlatformNavProvider } from "@/components/platform/PlatformNavContext";
+import { PlatformOrderBell } from "@/components/platform/PlatformOrderBell";
 import { StaffPreloader } from "@/components/staff/StaffPreloader";
 import { restorePlatformSession, signOutPlatform } from "@/lib/platform-auth";
+import { PlatformSetPasswordView } from "@/components/platform/PlatformSetPasswordView";
 import { fetchPlatformSession } from "@/lib/platform-api";
 import { getPlatformNavItem, PLATFORM_NAV_ITEMS } from "@/lib/platform-nav";
 import { prefetchAllPlatformViews } from "@/lib/platform-view-prefetch";
@@ -19,6 +21,12 @@ import { useSessionValidation } from "@/hooks/use-session-validation";
 import type { PlatformSession } from "@/types/platform";
 
 const PlatformSessionContext = createContext<PlatformSession | null>(null);
+const PlatformSessionSetterContext = createContext<(next: PlatformSession) => void>(() => undefined);
+
+/** Replace the signed-in account (after changing your name, phone or password). */
+export function useSetPlatformSession() {
+  return useContext(PlatformSessionSetterContext);
+}
 
 export function usePlatformSession() {
   const session = useContext(PlatformSessionContext);
@@ -37,37 +45,35 @@ function PlatformShellContent({
   setMobileNavOpen: (open: boolean) => void;
   onSignOut: () => void | Promise<void>;
 }) {
+  const navItem = getPlatformNavItem(usePathname());
   return (
     <div
       className="platform-portal flex h-dvh overflow-hidden"
       style={{ ...platformThemeStyle(), background: "var(--platform-canvas)" }}
     >
-      <PlatformSidebar
-        mobileOpen={mobileNavOpen}
-        onMobileClose={() => setMobileNavOpen(false)}
-        onSignOut={onSignOut}
-      />
+      <PlatformSidebar mobileOpen={mobileNavOpen} onMobileClose={() => setMobileNavOpen(false)} onSignOut={onSignOut} />
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden md:ml-[280px]">
-        <header className="z-30 flex shrink-0 items-center gap-3 border-b border-stone-200 bg-white/95 px-4 py-3 backdrop-blur-sm md:hidden">
+        <header className="z-30 flex shrink-0 items-center gap-3 border-b border-stone-200 bg-white/95 px-4 pb-2.5 pt-[max(0.625rem,env(safe-area-inset-top))] backdrop-blur-sm md:px-8">
           <button
             type="button"
             onClick={() => setMobileNavOpen(true)}
-            className="rounded-xl border border-stone-200 p-2 text-stone-800"
+            className="rounded-xl border border-stone-200 p-2 text-stone-800 md:hidden"
             aria-label="Open menu"
           >
             <Menu className="size-5" />
           </button>
           <div className="min-w-0 flex-1">
-            <p className="font-display truncate text-sm font-bold text-stone-900">Platform</p>
-            <p className="font-body truncate text-[11px] text-stone-500">Parcela control</p>
+            <p className="font-display truncate text-sm font-bold text-stone-900">{navItem?.label ?? "Platform"}</p>
+            <p className="font-body truncate text-[11px] text-stone-500">{navItem?.description ?? "Parcela control"}</p>
           </div>
+          <PlatformOrderBell />
         </header>
 
         <div className="operator-portal-scroll relative min-h-0 flex-1 overflow-y-auto overflow-x-hidden">
           <div className="relative flex h-full min-h-0 flex-col">
-          <PlatformMainView />
-        </div>
+            <PlatformMainView />
+          </div>
         </div>
       </div>
     </div>
@@ -161,7 +167,10 @@ export function PlatformShell({ children: _children }: { children: React.ReactNo
     return (
       <div
         className="flex h-dvh items-center justify-center"
-        style={{ ...platformThemeStyle(), background: "var(--platform-canvas)" }}
+        style={{
+          ...platformThemeStyle(),
+          background: "var(--platform-canvas)",
+        }}
       >
         <div className="hidden h-full w-[280px] md:block" style={{ background: "var(--platform-header-gradient)" }} />
         <div className="flex flex-1 items-center justify-center">
@@ -171,20 +180,37 @@ export function PlatformShell({ children: _children }: { children: React.ReactNo
     );
   }
 
+  if (session.admin.mustChangePassword) {
+    return (
+      <PlatformSetPasswordView
+        session={session}
+        onDone={setSession}
+        onSignOut={() => {
+          void signOutPlatform().then(() => {
+            setSession(null);
+            router.replace("/platform/login");
+          });
+        }}
+      />
+    );
+  }
+
   const navItem = getPlatformNavItem(pathname);
 
   return (
-    <PlatformSessionContext.Provider value={session}>
-      <PlatformDataProvider>
-        <PlatformNavProvider>
-          <PlatformShellContent
-            mobileNavOpen={mobileNavOpen}
-            setMobileNavOpen={setMobileNavOpen}
-            onSignOut={handleSignOut}
-          />
-        </PlatformNavProvider>
-      </PlatformDataProvider>
-      <span className="sr-only">{navItem?.label}</span>
-    </PlatformSessionContext.Provider>
+    <PlatformSessionSetterContext.Provider value={setSession}>
+      <PlatformSessionContext.Provider value={session}>
+        <PlatformDataProvider>
+          <PlatformNavProvider>
+            <PlatformShellContent
+              mobileNavOpen={mobileNavOpen}
+              setMobileNavOpen={setMobileNavOpen}
+              onSignOut={handleSignOut}
+            />
+          </PlatformNavProvider>
+        </PlatformDataProvider>
+        <span className="sr-only">{navItem?.label}</span>
+      </PlatformSessionContext.Provider>
+    </PlatformSessionSetterContext.Provider>
   );
 }

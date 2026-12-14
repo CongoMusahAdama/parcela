@@ -1,0 +1,20 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { HydratedDocument } from 'mongoose';
+
+export type DeliverySettingsDocument = HydratedDocument<DeliverySettings>;
+
+/** One row (key "default") of delivery business settings. */
+@Schema({ collection: 'delivery_settings', timestamps: true })
+export class DeliverySettings {
+  @Prop({ required: true, unique: true, default: 'default' })
+  key!: string;
+
+  /** Parcela's share of each delivery price, in %. The rider gets the rest. */
+  @Prop({ required: true, default: 20 })
+  commissionPercent!: number;
+
+  @Prop()
+  updatedBy?: string;
+}
+
+export const DeliverySettingsSchema = SchemaFactory.createForClass(DeliverySettings);

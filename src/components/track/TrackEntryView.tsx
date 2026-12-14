@@ -9,6 +9,7 @@ import { TrackWizardSteps } from "@/components/track/TrackWizardSteps";
 import { AppShell } from "@/components/ui/AppShell";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
+import { DELIVERY_TRACK_PATH, normalizeDeliveryCode } from "@/lib/delivery-tracking";
 import { lookupParcelAsync, normalizeTrackQuery } from "@/lib/tracking";
 import { showErrorAlert } from "@/lib/sweetalert";
 
@@ -38,6 +39,13 @@ function TrackEntryContent() {
     const normalized = normalizeTrackQuery(code);
     if (!normalized) {
       setError("Enter the pickup code from the sender's receipt");
+      return;
+    }
+
+    // Parcela delivery codes (PD-XXXXXX) have their own tracking page.
+    const deliveryCode = normalizeDeliveryCode(normalized);
+    if (deliveryCode) {
+      router.push(`${DELIVERY_TRACK_PATH}/${deliveryCode}`);
       return;
     }
 

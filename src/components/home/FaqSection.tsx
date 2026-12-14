@@ -8,7 +8,7 @@ import { cn } from "@/lib/utils";
 const FAQS = [
   {
     q: "Where do you deliver?",
-    a: "Within the same city and between cities across Ghana. Between cities, your order travels by bus with a rider at each end. Talk to us to confirm your route.",
+    a: "Right now we deliver across Sekondi-Takoradi: Takoradi, Sekondi and the areas around them. Accra, Kumasi and more cities are coming soon. Message us if you are not sure we cover your area.",
   },
   {
     q: "How do my customers track their order?",
@@ -24,7 +24,7 @@ const FAQS = [
   },
   {
     q: "How much does delivery cost?",
-    a: "Contact us for your rate. Your customer pays Parcela for the delivery separately; it is never added to your total.",
+    a: "Within Sekondi-Takoradi, from GH₵ 20 and never more than GH₵ 50, depending on the parcel size and distance. Use the estimator on this page, and we confirm the exact price before pickup.",
   },
   {
     q: "Do I need an account?",

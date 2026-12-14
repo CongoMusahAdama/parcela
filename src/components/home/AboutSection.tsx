@@ -25,8 +25,8 @@ const FEATURES: Feature[] = [
   },
   {
     icon: Route,
-    title: "In town and between cities",
-    body: "Riders cover your city. Between cities, orders ride the bus with a rider at each end.",
+    title: "Live in Sekondi-Takoradi",
+    body: "Our riders cover Takoradi, Sekondi and the areas around them. More cities are coming soon.",
   },
   {
     icon: Navigation,

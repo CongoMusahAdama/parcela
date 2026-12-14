@@ -90,3 +90,48 @@ export async function showConfirmDialog(options: ConfirmDialogOptions): Promise<
   });
   return result.isConfirmed;
 }
+
+/**
+ * Ask the signed-in admin for their password, then run `verify` with it (the server
+ * checks it). A wrong password shows under the field and the dialog stays open.
+ * Resolves with verify's result, or null when they cancel.
+ */
+export async function showPasswordPrompt<T>(options: {
+  title: string;
+  text: string;
+  confirmText: string;
+  verify: (password: string) => Promise<T>;
+}): Promise<T | null> {
+  const Swal = await getSwal();
+  const result = await Swal.fire({
+    ...baseOptions,
+    icon: "warning",
+    title: options.title,
+    text: options.text,
+    input: "password",
+    inputLabel: "Your password",
+    inputPlaceholder: "Enter your password",
+    inputAttributes: { autocomplete: "current-password", autocapitalize: "off" },
+    showCancelButton: true,
+    confirmButtonText: options.confirmText,
+    cancelButtonText: "Cancel",
+    confirmButtonColor: "#0d9488",
+    cancelButtonColor: "#64748b",
+    reverseButtons: true,
+    showLoaderOnConfirm: true,
+    allowOutsideClick: () => !Swal.isLoading(),
+    preConfirm: async (password: string) => {
+      if (!password) {
+        Swal.showValidationMessage("Enter your password.");
+        return false;
+      }
+      try {
+        return await options.verify(password);
+      } catch (err) {
+        Swal.showValidationMessage(err instanceof Error ? err.message : "That did not work. Try again.");
+        return false;
+      }
+    },
+  });
+  return result.isConfirmed ? (result.value as T) : null;
+}

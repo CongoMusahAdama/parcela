@@ -6,7 +6,7 @@ import type {
   PlatformRenewalReminder,
   PlatformUserRow,
 } from "@/lib/platform-demo";
-import type { PlatformSession } from "@/types/platform";
+import type { PlatformAccount, PlatformSession } from "@/types/platform";
 
 export type PlatformWorkspaceStats = {
   operatorsTotal: number;
@@ -117,10 +117,62 @@ export type UpdateTransportOperatorPayload = {
   subscriptionAmountGhs?: number;
 };
 
-export async function platformLoginApi(email: string, password: string): Promise<PlatformSession> {
+/** Sign in with an email address or a phone number. */
+export async function platformLoginApi(login: string, password: string): Promise<PlatformSession> {
   return apiFetch<PlatformSession>("/platform/login", {
     method: "POST",
-    body: JSON.stringify({ email, password }),
+    body: JSON.stringify({ login, password }),
+  });
+}
+
+export async function changePlatformPasswordApi(currentPassword: string, newPassword: string): Promise<PlatformSession> {
+  return apiFetch<PlatformSession>("/platform/account/password", {
+    method: "POST",
+    body: JSON.stringify({ currentPassword, newPassword }),
+  });
+}
+
+export async function updatePlatformAccountApi(patch: {
+  displayName?: string;
+  phone?: string;
+  email?: string;
+}): Promise<PlatformSession> {
+  return apiFetch<PlatformSession>("/platform/account", { method: "PATCH", body: JSON.stringify(patch) });
+}
+
+export type PlatformTeamMember = PlatformAccount & {
+  loginEmail: string | null;
+  active: boolean;
+  lastLoginAt: string | null;
+  createdAt: string | null;
+};
+
+export type TeamLoginResult = { member: PlatformTeamMember; tempPassword: string; smsSent: boolean };
+
+export async function listPlatformTeamApi(): Promise<PlatformTeamMember[]> {
+  return apiFetch("/platform/team");
+}
+
+export async function createPlatformTeamMemberApi(input: {
+  displayName: string;
+  phone?: string;
+  email?: string;
+  sendSms?: boolean;
+}): Promise<TeamLoginResult> {
+  return apiFetch("/platform/team", { method: "POST", body: JSON.stringify(input) });
+}
+
+export async function resetPlatformTeamPasswordApi(id: string, sendSms: boolean): Promise<TeamLoginResult> {
+  return apiFetch(`/platform/team/${encodeURIComponent(id)}/reset-password`, {
+    method: "POST",
+    body: JSON.stringify({ sendSms }),
+  });
+}
+
+export async function setPlatformTeamActiveApi(id: string, active: boolean): Promise<PlatformTeamMember> {
+  return apiFetch(`/platform/team/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify({ active }),
   });
 }
 
@@ -302,4 +354,313 @@ export async function sendPlatformNotificationApi(payload: {
     method: "POST",
     body: JSON.stringify(payload),
   });
+}
+
+export type DeliveryStatus = "new" | "confirmed" | "picked_up" | "delivered" | "cancelled";
+
+export type PaymentStatus = "unpaid" | "paid";
+export type PaymentMethod = "momo" | "cash" | "bank";
+
+export type DeliveryOrderRow = {
+  id: string;
+  /** Tracking code the customer uses, e.g. PD-7K3QX2. */
+  reference: string;
+  /** 4-digit code the rider gives the business at pickup. */
+  pickupCode: string | null;
+  trackUrl: string;
+  status: DeliveryStatus;
+  timeline: { status: DeliveryStatus; at: string }[];
+  riderName: string | null;
+  riderPhone: string | null;
+  riderAssignedAt: string | null;
+  /** Final price (GH₵). Paid to Parcela, never to the rider. */
+  price: number | null;
+  paymentStatus: PaymentStatus;
+  paymentMethod: PaymentMethod | null;
+  paidAt: string | null;
+  commissionPercent: number | null;
+  parcelaShare: number | null;
+  riderShare: number | null;
+  riderPaidAt: string | null;
+  city: string;
+  businessName: string;
+  businessPhone: string;
+  pickupArea: string;
+  pickupAddress: string;
+  customerName: string;
+  customerPhone: string;
+  dropoffArea: string;
+  dropoffAddress: string;
+  item: string;
+  size: "small" | "medium" | "large";
+  notes: string | null;
+  estimateLow: number | null;
+  estimateHigh: number | null;
+  /** "book" (the /book page) or "website" (sent by a business's own site). */
+  source: string;
+  businessId: string | null;
+  /** The business's own order number, when their website sent one. */
+  externalRef: string | null;
+  alertsSent: number;
+  updatedBy: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export async function listDeliveryOrdersApi(): Promise<DeliveryOrderRow[]> {
+  return apiFetch<DeliveryOrderRow[]>("/platform/deliveries");
+}
+
+export async function updateDeliveryStatusApi(
+  id: string,
+  status: DeliveryStatus,
+): Promise<DeliveryOrderRow> {
+  return apiFetch<DeliveryOrderRow>(`/platform/deliveries/${encodeURIComponent(id)}/status`, {
+    method: "PATCH",
+    body: JSON.stringify({ status }),
+  });
+}
+
+export async function assignDeliveryRiderApi(
+  id: string,
+  rider: { riderName: string; riderPhone: string },
+): Promise<DeliveryOrderRow & { riderSmsSent: boolean }> {
+  return apiFetch(`/platform/deliveries/${encodeURIComponent(id)}/rider`, {
+    method: "PATCH",
+    body: JSON.stringify(rider),
+  });
+}
+
+export type DeliveryPushConfig = { enabled: boolean; publicKey: string; newCount: number };
+
+export async function fetchDeliveryPushConfigApi(): Promise<DeliveryPushConfig> {
+  return apiFetch<DeliveryPushConfig>("/platform/deliveries/push/config");
+}
+
+export async function subscribeDeliveryPushApi(payload: {
+  endpoint: string;
+  keys: { p256dh: string; auth: string };
+  userAgent?: string;
+}): Promise<{ ok: boolean; devices: number }> {
+  return apiFetch("/platform/deliveries/push/subscribe", {
+    method: "POST",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function unsubscribeDeliveryPushApi(endpoint: string): Promise<{ ok: boolean }> {
+  return apiFetch("/platform/deliveries/push/unsubscribe", {
+    method: "POST",
+    body: JSON.stringify({ endpoint }),
+  });
+}
+
+export async function sendTestDeliveryPushApi(): Promise<{ sent: number }> {
+  return apiFetch("/platform/deliveries/push/test", { method: "POST" });
+}
+
+export async function setDeliveryPriceApi(id: string, price: number): Promise<DeliveryOrderRow> {
+  return apiFetch(`/platform/deliveries/${encodeURIComponent(id)}/price`, {
+    method: "PATCH",
+    body: JSON.stringify({ price }),
+  });
+}
+
+export async function recordDeliveryPaymentApi(
+  id: string,
+  payload: { paid: boolean; price?: number; method?: PaymentMethod },
+): Promise<DeliveryOrderRow> {
+  return apiFetch(`/platform/deliveries/${encodeURIComponent(id)}/payment`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+}
+
+export async function recordRiderPayoutApi(orderIds: string[], paid: boolean): Promise<{ updated: number }> {
+  return apiFetch("/platform/deliveries/payouts", {
+    method: "POST",
+    body: JSON.stringify({ orderIds, paid }),
+  });
+}
+
+export type DeliverySettings = { commissionPercent: number };
+
+export async function fetchDeliverySettingsApi(): Promise<DeliverySettings> {
+  return apiFetch("/platform/deliveries/settings");
+}
+
+export async function updateDeliverySettingsApi(commissionPercent: number): Promise<DeliverySettings> {
+  return apiFetch("/platform/deliveries/settings", {
+    method: "PATCH",
+    body: JSON.stringify({ commissionPercent }),
+  });
+}
+
+export type SetupType = "your-website" | "shopify-woocommerce" | "instagram" | "whatsapp" | "sms-alerts";
+export type BusinessStatus = "lead" | "setting_up" | "live" | "paused";
+
+export type DeliveryBusinessRow = {
+  id: string;
+  name: string;
+  contactName: string | null;
+  phone: string;
+  email: string | null;
+  area: string;
+  address: string | null;
+  setupType: SetupType;
+  status: BusinessStatus;
+  checklist: string[];
+  storeLink: string | null;
+  notes: string | null;
+  liveAt: string | null;
+  /** They have a secret order key (stored hashed; shown only after a password check). */
+  hasOrderKey: boolean;
+  /** Last 4 characters of the key, to tell keys apart. */
+  orderKeyHint: string | null;
+  orderKeyCreatedAt: string | null;
+  /** Their public booking page: /shop/<slug>. */
+  bookingSlug: string | null;
+  /** Last order that came in from their website, store, link or the team. */
+  lastOrderAt: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type BusinessInput = {
+  name: string;
+  contactName?: string;
+  phone: string;
+  email?: string;
+  area: string;
+  address?: string;
+  setupType: SetupType;
+  storeLink?: string;
+  notes?: string;
+};
+
+export async function listBusinessesApi(): Promise<DeliveryBusinessRow[]> {
+  return apiFetch("/platform/businesses");
+}
+
+export async function createBusinessApi(input: BusinessInput): Promise<DeliveryBusinessRow> {
+  return apiFetch("/platform/businesses", { method: "POST", body: JSON.stringify(input) });
+}
+
+export async function updateBusinessApi(
+  id: string,
+  patch: Partial<BusinessInput> & { status?: BusinessStatus; checklist?: string[] },
+): Promise<DeliveryBusinessRow> {
+  return apiFetch(`/platform/businesses/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify(patch),
+  });
+}
+
+// ── Riders ──────────────────────────────────────────────────────────────────
+
+export type RiderStatus = "active" | "suspended";
+
+export type DeliveryRiderRow = {
+  id: string;
+  /** Printed on the ID card, e.g. PR-0007. */
+  code: string;
+  name: string;
+  phone: string;
+  area: string;
+  ghanaCard: string | null;
+  bikePlate: string | null;
+  bikeModel: string | null;
+  emergencyName: string | null;
+  emergencyPhone: string | null;
+  /** Small JPEG data URL. */
+  photo: string | null;
+  status: RiderStatus;
+  notes: string | null;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type RiderInput = {
+  name: string;
+  phone: string;
+  area: string;
+  ghanaCard?: string;
+  bikePlate?: string;
+  bikeModel?: string;
+  emergencyName?: string;
+  emergencyPhone?: string;
+  photo?: string;
+  notes?: string;
+};
+
+export async function listRidersApi(): Promise<DeliveryRiderRow[]> {
+  return apiFetch("/platform/riders");
+}
+
+export async function createRiderApi(input: RiderInput): Promise<DeliveryRiderRow> {
+  return apiFetch("/platform/riders", { method: "POST", body: JSON.stringify(input) });
+}
+
+export async function updateRiderApi(
+  id: string,
+  patch: Partial<RiderInput> & { status?: RiderStatus },
+): Promise<DeliveryRiderRow> {
+  return apiFetch(`/platform/riders/${encodeURIComponent(id)}`, {
+    method: "PATCH",
+    body: JSON.stringify(patch),
+  });
+}
+
+/** Show a business's order key: needs the signed-in admin's password. */
+export async function revealBusinessKeyApi(id: string, password: string): Promise<{ orderKey: string }> {
+  return apiFetch(`/platform/businesses/${encodeURIComponent(id)}/order-key/reveal`, {
+    method: "POST",
+    body: JSON.stringify({ password }),
+  });
+}
+
+/** New order key (password needed); the old one stops working at once. */
+export async function rotateBusinessKeyApi(
+  id: string,
+  password: string,
+): Promise<{ business: DeliveryBusinessRow; orderKey: string }> {
+  return apiFetch(`/platform/businesses/${encodeURIComponent(id)}/order-key`, {
+    method: "POST",
+    body: JSON.stringify({ password }),
+  });
+}
+
+/** A real test order through the website path. The key never leaves the server. */
+export async function sendBusinessTestOrderApi(id: string) {
+  return apiFetch<{ reference: string; trackUrl: string; status: string }>(
+    `/platform/businesses/${encodeURIComponent(id)}/test-order`,
+    { method: "POST" },
+  );
+}
+
+export type TeamOrderChannel = "whatsapp" | "sms" | "phone" | "walk-in";
+
+export type TeamOrderInput = {
+  businessId?: string;
+  businessName: string;
+  businessPhone: string;
+  pickupArea: string;
+  pickupAddress: string;
+  customerName: string;
+  customerPhone: string;
+  dropoffArea: string;
+  dropoffAddress: string;
+  item: string;
+  size: "small" | "medium" | "large";
+  notes?: string;
+  orderNumber?: string;
+  channel: TeamOrderChannel;
+};
+
+/** The team types in an order from WhatsApp, an SMS alert or a call. */
+export async function createTeamOrderApi(input: TeamOrderInput) {
+  return apiFetch<{ id: string; reference: string; pickupCode: string; trackUrl: string; status: string }>(
+    "/platform/deliveries",
+    { method: "POST", body: JSON.stringify(input) },
+  );
 }

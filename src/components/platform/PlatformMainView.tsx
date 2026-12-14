@@ -16,6 +16,45 @@ const PlatformOverviewView = dynamic(
   { loading: () => <PlatformViewLoader message="Loading overview" /> },
 );
 
+const PlatformDeliveriesView = dynamic(
+  () =>
+    import("@/components/platform/PlatformDeliveriesView").then((mod) => ({
+      default: mod.PlatformDeliveriesView,
+    })),
+  { loading: () => <PlatformViewLoader message="Loading deliveries" /> },
+);
+
+const PlatformBusinessesView = dynamic(
+  () =>
+    import("@/components/platform/PlatformBusinessesView").then((mod) => ({
+      default: mod.PlatformBusinessesView,
+    })),
+  { loading: () => <PlatformViewLoader message="Loading businesses" /> },
+);
+
+const PlatformTeamView = dynamic(
+  () =>
+    import("@/components/platform/PlatformTeamView").then((mod) => ({
+      default: mod.PlatformTeamView,
+    })),
+  { loading: () => <PlatformViewLoader message="Loading team" /> },
+);
+
+const PlatformRidersView = dynamic(
+  () =>
+    import("@/components/platform/PlatformRidersView").then((mod) => ({
+      default: mod.PlatformRidersView,
+    })),
+  { loading: () => <PlatformViewLoader message="Loading riders" /> },
+);
+const PlatformRevenueView = dynamic(
+  () =>
+    import("@/components/platform/PlatformRevenueView").then((mod) => ({
+      default: mod.PlatformRevenueView,
+    })),
+  { loading: () => <PlatformViewLoader message="Loading revenue" /> },
+);
+
 const PlatformOperatorsView = dynamic(
   () =>
     import("@/components/platform/PlatformOperatorsView").then((mod) => ({
@@ -58,6 +97,11 @@ const PlatformNotificationsView = dynamic(
 
 const PLATFORM_VIEWS: Record<string, ComponentType> = {
   "/platform/dashboard": PlatformOverviewView,
+  "/platform/deliveries": PlatformDeliveriesView,
+  "/platform/businesses": PlatformBusinessesView,
+  "/platform/riders": PlatformRidersView,
+  "/platform/team": PlatformTeamView,
+  "/platform/revenue": PlatformRevenueView,
   "/platform/operators": PlatformOperatorsView,
   "/platform/hq-admins": PlatformHqAdminsView,
   "/platform/users": PlatformUsersView,

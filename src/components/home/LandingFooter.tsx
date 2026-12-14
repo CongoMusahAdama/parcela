@@ -50,7 +50,7 @@ export function LandingFooter({
               Book a delivery
             </a>
             <Link
-              href="/track"
+              href="/d"
               className="font-display inline-flex h-12 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-white px-3 sm:px-6 text-sm font-semibold text-ink transition-colors hover:bg-white/85"
             >
               <Search className="size-4" strokeWidth={2.25} />
@@ -76,7 +76,7 @@ export function LandingFooter({
               {whatsappDisplay}
             </a>
             <p className="font-body mt-4 hidden text-sm leading-relaxed text-white/65 sm:block">
-              Delivery for businesses across Ghana. We pick up from online stores, shops and
+              Delivery for businesses in Sekondi-Takoradi. We pick up from online stores, shops and
               restaurants and deliver to their customers, with tracking all the way.
             </p>
           </div>
@@ -107,7 +107,7 @@ export function LandingFooter({
                 </a>
               </li>
               <li>
-                <Link href="/track" className={linkClass}>
+                <Link href="/d" className={linkClass}>
                   Track a delivery
                 </Link>
               </li>

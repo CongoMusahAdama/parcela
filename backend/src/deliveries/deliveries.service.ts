@@ -1,0 +1,429 @@
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
+import { randomBytes, randomInt, randomUUID } from 'crypto';
+import { SmsService } from '../sms/sms.service';
+import { PushService } from './push.service';
+import type {
+  AssignRiderDto,
+  CreateDeliveryOrderDto,
+  RecordPaymentDto,
+} from './delivery-order.dto';
+import { DeliverySettings, DeliverySettingsDocument } from './delivery-settings.schema';
+import {
+  DeliveryOrder,
+  DeliveryOrderDocument,
+  type DeliveryStatus,
+} from './delivery-order.schema';
+
+const REF_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+/** Parcela's share until the team sets its own on the Revenue page. */
+const DEFAULT_COMMISSION = 20;
+
+type DeliveryRowSource = DeliveryOrder & { createdAt?: Date; updatedAt?: Date };
+type DeliveryRow = ReturnType<DeliveriesService['toRow']>;
+
+const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
+const iso = (d?: Date | string) => (d ? new Date(d) : new Date()).toISOString();
+
+@Injectable()
+export class DeliveriesService {
+  private readonly logger = new Logger(DeliveriesService.name);
+
+  constructor(
+    @InjectModel(DeliveryOrder.name)
+    private readonly orders: Model<DeliveryOrderDocument>,
+    @InjectModel(DeliverySettings.name)
+    private readonly settings: Model<DeliverySettingsDocument>,
+    private readonly sms: SmsService,
+    private readonly config: ConfigService,
+    private readonly push: PushService,
+  ) {}
+
+  /**
+   * Saves a website booking with a tracking code (the reference) and a pickup
+   * code, then alerts the team and texts the customer and the business.
+   * SMS / push never block the booking.
+   */
+  async create(
+    dto: CreateDeliveryOrderDto,
+    origin: { source?: string; businessId?: string; externalRef?: string } = {},
+  ) {
+    const clean = (v?: string) => v?.trim() ?? '';
+    const now = new Date();
+    const doc = await this.orders.create({
+      orderId: randomUUID(),
+      reference: await this.newReference(),
+      pickupCode: String(randomInt(1000, 10000)),
+      status: 'new',
+      timeline: [{ status: 'new', at: now }],
+      city: 'Sekondi-Takoradi',
+      businessName: clean(dto.businessName),
+      businessPhone: clean(dto.businessPhone),
+      pickupArea: clean(dto.pickupArea),
+      pickupAddress: clean(dto.pickupAddress),
+      customerName: clean(dto.customerName),
+      customerPhone: clean(dto.customerPhone),
+      dropoffArea: clean(dto.dropoffArea),
+      dropoffAddress: clean(dto.dropoffAddress),
+      item: clean(dto.item),
+      size: dto.size,
+      notes: clean(dto.notes) || undefined,
+      estimateLow: dto.estimateLow,
+      estimateHigh: dto.estimateHigh,
+      source: origin.source ?? 'book',
+      businessId: origin.businessId,
+      externalRef: origin.externalRef?.trim() || undefined,
+      alertsSent: 0,
+    });
+
+    const row = this.toRow(
+      doc.toObject ? (doc.toObject() as DeliveryRowSource) : (doc as DeliveryRowSource),
+    );
+    this.afterCreate(row).catch((err) =>
+      this.logger.error(`Delivery alerts failed for ${row.reference}: ${String(err)}`),
+    );
+    return {
+      id: row.id,
+      reference: row.reference,
+      pickupCode: row.pickupCode,
+      trackUrl: this.trackUrl(row.reference),
+      status: row.status,
+    };
+  }
+
+  /** An order a store already sent (stores retry webhooks), so it isn't booked twice. */
+  async findExisting(businessId: string, externalRef: string) {
+    if (!externalRef) return null;
+    const row = await this.orders.findOne({ businessId, externalRef }).lean<DeliveryRowSource | null>();
+    return row ? { reference: row.reference, trackUrl: this.trackUrl(row.reference), status: row.status } : null;
+  }
+
+  async list(limit = 1000) {
+    const rows = await this.orders
+      .find()
+      .sort({ createdAt: -1 })
+      .limit(limit)
+      .lean<DeliveryRowSource[]>();
+    return rows.map((row) => this.toRow(row));
+  }
+
+  /** Public tracking: no phone numbers, addresses or codes. */
+  async track(code: string) {
+    const reference = code.trim().toUpperCase().replace(/^PD(?=[A-Z0-9]{6}$)/, 'PD-');
+    const row = await this.orders.findOne({ reference }).lean<DeliveryRowSource | null>();
+    if (!row) throw new NotFoundException('No delivery with that tracking code.');
+    return {
+      reference: row.reference,
+      status: row.status,
+      city: row.city,
+      businessName: row.businessName,
+      customerFirstName: firstName(row.customerName),
+      pickupArea: row.pickupArea,
+      dropoffArea: row.dropoffArea,
+      item: row.item,
+      size: row.size,
+      riderFirstName: row.riderName ? firstName(row.riderName) : null,
+      timeline: this.timelineOf(row),
+      createdAt: iso(row.createdAt),
+      updatedAt: iso(row.updatedAt),
+    };
+  }
+
+  async updateStatus(orderId: string, status: DeliveryStatus, actorEmail: string) {
+    const current = await this.findRaw(orderId);
+    if (current.status === status) return this.toRow(current);
+    // updateOne + findOne works the same on MongoDB and the Postgres adapter.
+    await this.orders.updateOne(
+      { orderId },
+      {
+        $set: {
+          status,
+          updatedBy: actorEmail,
+          timeline: [
+            ...this.timelineOf(current).map((t) => ({ status: t.status, at: new Date(t.at) })),
+            { status, at: new Date() },
+          ],
+        },
+      },
+    );
+    const row = this.toRow(await this.findRaw(orderId));
+    this.notifyCustomerOfStatus(row).catch((err) =>
+      this.logger.error(`Status SMS failed for ${row.reference}: ${String(err)}`),
+    );
+    return row;
+  }
+
+  /** Saves the rider and texts them the pickup details and pickup code. */
+  async assignRider(orderId: string, dto: AssignRiderDto, actorEmail: string) {
+    await this.findRaw(orderId);
+    await this.orders.updateOne(
+      { orderId },
+      {
+        $set: {
+          riderName: dto.riderName.trim(),
+          riderPhone: dto.riderPhone.trim(),
+          riderAssignedAt: new Date(),
+          updatedBy: actorEmail,
+        },
+      },
+    );
+    const row = this.toRow(await this.findRaw(orderId));
+    const smsSent = await this.sms.sendSms(
+      row.riderPhone!,
+      `Parcela job ${row.reference}. PICK UP: ${row.businessName}, ${row.pickupArea} - ${row.pickupAddress} ` +
+        `(${row.businessPhone}). Pickup code: ${row.pickupCode}. ` +
+        `DELIVER TO: ${row.customerName}, ${row.dropoffArea} - ${row.dropoffAddress} (${row.customerPhone}). ` +
+        `Item: ${row.item} (${row.size}).`,
+    );
+    return { ...row, riderSmsSent: smsSent };
+  }
+
+  /* ------------------------------ payments ------------------------------ */
+
+  async getSettings() {
+    const row = await this.settings.findOne({ key: 'default' }).lean<DeliverySettings | null>();
+    return { commissionPercent: row?.commissionPercent ?? DEFAULT_COMMISSION };
+  }
+
+  async updateSettings(commissionPercent: number, actorEmail: string) {
+    const value = Math.round(commissionPercent * 10) / 10;
+    const existing = await this.settings.findOne({ key: 'default' }).lean();
+    if (existing) {
+      await this.settings.updateOne(
+        { key: 'default' },
+        { $set: { commissionPercent: value, updatedBy: actorEmail } },
+      );
+    } else {
+      await this.settings.create({ key: 'default', commissionPercent: value, updatedBy: actorEmail });
+    }
+    return { commissionPercent: value };
+  }
+
+  async setPrice(orderId: string, price: number, actorEmail: string) {
+    const current = await this.findRaw(orderId);
+    const set: Record<string, unknown> = { price, updatedBy: actorEmail };
+    // If already paid, keep the split in line with the new price.
+    if (current.paymentStatus === 'paid') {
+      Object.assign(set, this.split(price, current.commissionPercent ?? DEFAULT_COMMISSION));
+    }
+    await this.orders.updateOne({ orderId }, { $set: set });
+    return this.toRow(await this.findRaw(orderId));
+  }
+
+  /** Records that Parcela was paid (or undoes it), fixing the commission split. */
+  async recordPayment(orderId: string, dto: RecordPaymentDto, actorEmail: string) {
+    const current = await this.findRaw(orderId);
+    if (!dto.paid) {
+      if (current.riderPaidAt) {
+        throw new BadRequestException('The rider was already paid for this delivery. Undo the payout first.');
+      }
+      await this.orders.updateOne(
+        { orderId },
+        {
+          $set: { paymentStatus: 'unpaid', updatedBy: actorEmail },
+          $unset: { paidAt: 1, paymentMethod: 1, commissionPercent: 1, parcelaShare: 1, riderShare: 1 },
+        },
+      );
+      return this.toRow(await this.findRaw(orderId));
+    }
+    const price = dto.price ?? current.price;
+    if (!price) throw new BadRequestException('Set the delivery price before recording payment.');
+    const { commissionPercent } = await this.getSettings();
+    await this.orders.updateOne(
+      { orderId },
+      {
+        $set: {
+          price,
+          paymentStatus: 'paid',
+          paymentMethod: dto.method ?? 'momo',
+          paidAt: new Date(),
+          ...this.split(price, commissionPercent),
+          updatedBy: actorEmail,
+        },
+      },
+    );
+    return this.toRow(await this.findRaw(orderId));
+  }
+
+  /** Marks the rider's share as paid out (or not) for a batch of orders. */
+  async riderPayout(orderIds: string[], paid: boolean, actorEmail: string) {
+    let updated = 0;
+    for (const orderId of [...new Set(orderIds)]) {
+      const row = await this.orders.findOne({ orderId }).lean<DeliveryRowSource | null>();
+      if (!row || row.paymentStatus !== 'paid') continue;
+      await this.orders.updateOne(
+        { orderId },
+        paid
+          ? { $set: { riderPaidAt: new Date(), updatedBy: actorEmail } }
+          : { $set: { updatedBy: actorEmail }, $unset: { riderPaidAt: 1 } },
+      );
+      updated += 1;
+    }
+    return { updated };
+  }
+
+  private split(price: number, commissionPercent: number) {
+    const parcelaShare = Math.round(price * commissionPercent) / 100;
+    return {
+      commissionPercent,
+      parcelaShare,
+      riderShare: Math.round((price - parcelaShare) * 100) / 100,
+    };
+  }
+
+  /** Unconfirmed orders: the number on the app icon badge. */
+  countNew() {
+    return this.orders.countDocuments({ status: 'new' });
+  }
+
+  trackUrl(reference: string) {
+    const base = (this.config.get<string>('app.publicWebUrl') ?? 'https://www.useparcela.com').replace(/\/$/, '');
+    return `${base}/d/${reference}`;
+  }
+
+  private async findRaw(orderId: string) {
+    const row = await this.orders.findOne({ orderId }).lean<DeliveryRowSource | null>();
+    if (!row) throw new NotFoundException('Delivery not found.');
+    return row;
+  }
+
+  private timelineOf(row: DeliveryRowSource) {
+    const list = Array.isArray(row.timeline) ? row.timeline : [];
+    const out = list.map((t) => ({ status: t.status, at: iso(t.at) }));
+    // Orders saved before the timeline existed still show when they were booked.
+    if (!out.some((t) => t.status === 'new')) out.unshift({ status: 'new', at: iso(row.createdAt) });
+    return out;
+  }
+
+  private teamPhones(): string[] {
+    const list = this.config.get<string>('delivery.alertPhones') ?? '';
+    const fallback = this.config.get<string>('platform.adminPhone') ?? '';
+    return [...new Set((list || fallback).split(',').map((p) => p.trim()).filter(Boolean))];
+  }
+
+  private priceText(row: DeliveryRow) {
+    if (row.estimateLow == null || row.estimateHigh == null) return '';
+    return row.estimateHigh > row.estimateLow
+      ? ` GHS ${row.estimateLow}-${row.estimateHigh}.`
+      : ` GHS ${row.estimateLow}.`;
+  }
+
+  /** Customer + business SMS, push to installed apps, SMS to team phones. */
+  private async afterCreate(row: DeliveryRow) {
+    const link = this.trackUrl(row.reference);
+
+    const [customerSms, businessSms] = await Promise.all([
+      this.sms.sendSms(
+        row.customerPhone,
+        `Hi ${firstName(row.customerName)}, ${row.businessName} is sending you a parcel with Parcela. ` +
+          `Tracking code: ${row.reference}. Follow it here: ${link}`,
+      ),
+      this.sms.sendSms(
+        row.businessPhone,
+        `Parcela: order ${row.reference} received. PICKUP CODE: ${row.pickupCode}. ` +
+          `Only hand the parcel to a Parcela rider who tells you this code. Track: ${link}`,
+      ),
+    ]);
+
+    const pushed = await this.push
+      .sendToAll({
+        title: `New delivery ${row.reference}`,
+        body: `${row.businessName}: ${row.pickupArea} to ${row.dropoffArea}, ${row.item} (${row.size}).${this.priceText(row)}`,
+        url: `/platform/deliveries?order=${encodeURIComponent(row.id)}`,
+        orderId: row.id,
+        tag: `delivery-${row.reference}`,
+        badge: await this.countNew(),
+      })
+      .catch((err) => {
+        this.logger.error(`Push failed for ${row.reference}: ${String(err)}`);
+        return 0;
+      });
+
+    const phones = this.teamPhones();
+    let teamSms = 0;
+    if (phones.length === 0) {
+      this.logger.warn(`New delivery ${row.reference}: no DELIVERY_ALERT_PHONES set, team SMS skipped`);
+    } else {
+      const message =
+        `Parcela: new delivery ${row.reference}. ${row.businessName} (${row.businessPhone}), ` +
+        `${row.pickupArea} to ${row.dropoffArea}, ${row.item} (${row.size}).${this.priceText(row)} ` +
+        `Check the dashboard.`;
+      for (const phone of phones) {
+        if (await this.sms.sendSms(phone, message)) teamSms += 1;
+      }
+    }
+    this.logger.log(
+      `New delivery ${row.reference}: customer SMS ${customerSms ? 'ok' : 'failed'}, ` +
+        `business SMS ${businessSms ? 'ok' : 'failed'}, push ${pushed}, team SMS ${teamSms}`,
+    );
+    await this.orders.updateOne({ orderId: row.id }, { $set: { alertsSent: teamSms + pushed } });
+  }
+
+  /** Lets the customer know when the parcel is on the way and when it arrives. */
+  private async notifyCustomerOfStatus(row: DeliveryRow) {
+    const link = this.trackUrl(row.reference);
+    const rider = row.riderName ? ` Your rider is ${firstName(row.riderName)}.` : '';
+    const text =
+      row.status === 'picked_up'
+        ? `Parcela: your parcel from ${row.businessName} is on the way.${rider} Track ${row.reference}: ${link}`
+        : row.status === 'delivered'
+          ? `Parcela: your parcel ${row.reference} from ${row.businessName} has been delivered. Thank you!`
+          : null;
+    if (text) await this.sms.sendSms(row.customerPhone, text);
+  }
+
+  private async newReference(): Promise<string> {
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const bytes = randomBytes(6);
+      const code = Array.from(bytes, (b) => REF_ALPHABET[b % REF_ALPHABET.length]).join('');
+      const reference = `PD-${code}`;
+      if (!(await this.orders.exists({ reference }))) return reference;
+    }
+    return `PD-${Date.now().toString(36).toUpperCase()}`;
+  }
+
+  private toRow(row: DeliveryRowSource) {
+    return {
+      id: row.orderId,
+      reference: row.reference,
+      pickupCode: row.pickupCode ?? null,
+      trackUrl: this.trackUrl(row.reference),
+      status: row.status,
+      timeline: this.timelineOf(row),
+      city: row.city,
+      businessName: row.businessName,
+      businessPhone: row.businessPhone,
+      pickupArea: row.pickupArea,
+      pickupAddress: row.pickupAddress,
+      customerName: row.customerName,
+      customerPhone: row.customerPhone,
+      dropoffArea: row.dropoffArea,
+      dropoffAddress: row.dropoffAddress,
+      item: row.item,
+      size: row.size,
+      notes: row.notes ?? null,
+      estimateLow: row.estimateLow ?? null,
+      estimateHigh: row.estimateHigh ?? null,
+      riderName: row.riderName ?? null,
+      riderPhone: row.riderPhone ?? null,
+      riderAssignedAt: row.riderAssignedAt ? iso(row.riderAssignedAt) : null,
+      price: row.price ?? null,
+      paymentStatus: row.paymentStatus ?? 'unpaid',
+      paymentMethod: row.paymentMethod ?? null,
+      paidAt: row.paidAt ? iso(row.paidAt) : null,
+      commissionPercent: row.commissionPercent ?? null,
+      parcelaShare: row.parcelaShare ?? null,
+      riderShare: row.riderShare ?? null,
+      riderPaidAt: row.riderPaidAt ? iso(row.riderPaidAt) : null,
+      source: row.source ?? 'book',
+      businessId: row.businessId ?? null,
+      externalRef: row.externalRef ?? null,
+      alertsSent: row.alertsSent ?? 0,
+      updatedBy: row.updatedBy ?? null,
+      createdAt: iso(row.createdAt),
+      updatedAt: iso(row.updatedAt),
+    };
+  }
+}

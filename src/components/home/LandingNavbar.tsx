@@ -127,7 +127,7 @@ export function LandingNavbar({
 
         <div className="flex items-center gap-2 sm:gap-3">
           <Link
-            href="/track"
+            href="/d"
             className="font-display hidden h-10 items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold text-white/85 transition-colors hover:bg-white/10 hover:text-white sm:inline-flex"
           >
             <Search className="size-4" strokeWidth={2.25} />
@@ -168,7 +168,7 @@ export function LandingNavbar({
           <ul className="flex-1">
             {[
               ...SECTION_LINKS.map((l) => ({ label: l.label, href: `${sectionBase}#${l.id}` })),
-              { label: "Track a delivery", href: "/track" },
+              { label: "Track a delivery", href: "/d" },
             ].map((item, index) => {
               const className =
                 "group flex items-baseline gap-4 border-b border-white/10 py-4 text-white transition-colors hover:text-leaf";
@@ -215,7 +215,7 @@ export function LandingNavbar({
                 Book
               </a>
               <Link
-                href="/track"
+                href="/d"
                 onClick={() => setMenuOpen(false)}
                 className="font-display inline-flex h-12 items-center justify-center gap-2 rounded-full bg-white text-sm font-semibold text-ink"
               >

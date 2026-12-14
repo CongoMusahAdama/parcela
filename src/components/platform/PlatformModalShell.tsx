@@ -29,10 +29,11 @@ export function PlatformModalShell({
   footer,
 }: PlatformModalShellProps) {
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-stone-900/50 p-4 backdrop-blur-sm">
+    <div className="fixed inset-0 z-50 flex items-end justify-center bg-stone-900/50 backdrop-blur-sm sm:items-center sm:p-4">
+      {/* Phones: a sheet that slides up from the bottom. Larger screens: a centred dialog. */}
       <div
         className={cn(
-          "platform-portal flex max-h-[92dvh] w-full flex-col overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-2xl",
+          "platform-portal flex max-h-[94dvh] w-full flex-col overflow-hidden rounded-t-3xl border border-stone-200 bg-white shadow-2xl sm:max-h-[92dvh] sm:rounded-2xl",
           maxWidthClass,
         )}
         style={
@@ -45,7 +46,7 @@ export function PlatformModalShell({
         }
       >
         <div
-          className="relative overflow-hidden px-5 py-5 text-white"
+          className="relative shrink-0 overflow-hidden px-4 py-4 text-white sm:px-5 sm:py-5"
           style={{ background: PLATFORM_THEME.headerGradient }}
         >
           <div
@@ -82,10 +83,10 @@ export function PlatformModalShell({
           <div className="border-b border-stone-100 bg-stone-50/80 px-5 py-4">{headerExtra}</div>
         ) : null}
 
-        <div className="min-h-0 flex-1 overflow-y-auto bg-stone-50/40 p-5">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain bg-stone-50/40 p-4 sm:p-5">{children}</div>
 
         {footer ? (
-          <div className="border-t border-stone-100 bg-white px-5 py-4">{footer}</div>
+          <div className="shrink-0 border-t border-stone-100 bg-white px-4 pb-[max(0.875rem,env(safe-area-inset-bottom))] pt-3.5 sm:px-5 sm:py-4">{footer}</div>
         ) : null}
       </div>
     </div>

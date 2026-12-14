@@ -1,5 +1,10 @@
 const PLATFORM_VIEW_LOADERS: Record<string, () => Promise<unknown>> = {
   "/platform/dashboard": () => import("@/components/platform/PlatformOverviewView"),
+  "/platform/deliveries": () => import("@/components/platform/PlatformDeliveriesView"),
+  "/platform/businesses": () => import("@/components/platform/PlatformBusinessesView"),
+  "/platform/riders": () => import("@/components/platform/PlatformRidersView"),
+  "/platform/team": () => import("@/components/platform/PlatformTeamView"),
+  "/platform/revenue": () => import("@/components/platform/PlatformRevenueView"),
   "/platform/operators": () => import("@/components/platform/PlatformOperatorsView"),
   "/platform/hq-admins": () => import("@/components/platform/PlatformHqAdminsView"),
   "/platform/users": () => import("@/components/platform/PlatformUsersView"),

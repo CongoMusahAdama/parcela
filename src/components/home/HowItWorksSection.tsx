@@ -23,7 +23,7 @@ const STEPS: Array<{
     title: "Pick up",
     tag: "Rider",
     description:
-      "A Parcela rider collects it from your shop. Between cities, it rides the bus with a rider at each end.",
+      "A Parcela rider collects it from your shop, anywhere in Sekondi-Takoradi.",
     icon: Bike,
     tone: "navy",
   },
@@ -170,21 +170,21 @@ export function HowItWorksSection() {
             </Reveal>
             <Reveal delay={2}>
               <p className="font-body mt-4 max-w-md text-sm leading-relaxed text-muted sm:text-base">
-                Every order gets a rider, a tracking code and a clear path, whether it stays in
-                town or crosses the country.
+                Every order gets a rider, a tracking code and a clear path from pickup to the
+                door, anywhere in Sekondi-Takoradi.
               </p>
             </Reveal>
           </div>
 
           <Reveal delay={2}>
             <div className="flex items-end">
-              <div className="flex h-14 flex-col justify-center bg-[#eef3ee] px-5">
-                <span className="font-display text-sm font-semibold text-foreground">Same city</span>
-                <span className="font-body text-xs text-muted">4 steps</span>
-              </div>
               <div className="flex h-[88px] flex-col justify-end bg-leaf px-5 pb-3.5 text-ink">
-                <span className="font-display text-sm font-semibold">Between cities</span>
-                <span className="font-body text-xs text-ink/70">6 steps, by bus</span>
+                <span className="font-display text-sm font-semibold">Sekondi-Takoradi</span>
+                <span className="font-body text-xs text-ink/70">Live now · 4 steps</span>
+              </div>
+              <div className="flex h-14 flex-col justify-center bg-[#eef3ee] px-5">
+                <span className="font-display text-sm font-semibold text-foreground">Between cities</span>
+                <span className="font-body text-xs text-muted">Coming soon</span>
               </div>
             </div>
           </Reveal>

@@ -18,7 +18,7 @@ const SLIDES = [
   },
   {
     src: "/landing/hero-bus-hd.jpg",
-    label: "Between cities, by bus",
+    label: "More cities coming soon",
     position: "object-[75%_center] sm:object-[68%_center]",
   },
 ] as const;
@@ -170,7 +170,7 @@ export function LandingHero({ bookingHref }: { bookingHref: string }) {
               Book a delivery
             </a>
             <Link
-              href="/track"
+              href="/d"
               className="font-display inline-flex min-h-12 items-center justify-center gap-2 whitespace-nowrap rounded-full bg-white px-3 sm:px-6 text-sm font-semibold text-ink transition-colors hover:bg-white/85 active:scale-[0.98]"
             >
               <Search className="size-4" strokeWidth={2.25} />

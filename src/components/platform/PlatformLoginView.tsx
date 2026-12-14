@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Lock, Mail } from "lucide-react";
+import { Lock, UserRound } from "lucide-react";
 import { Logo } from "@/components/brand/Logo";
 import { PlatformAuthBrandPanel } from "@/components/platform/PlatformAuthBrandPanel";
 import { PlatformAuthField } from "@/components/platform/PlatformAuthField";
@@ -59,12 +59,13 @@ export function PlatformLoginView() {
       className="flex min-h-dvh items-center justify-center px-3 py-4 sm:px-6 sm:py-6"
       style={{ ...platformThemeStyle(), background: "#f5f5f4" }}
     >
-      <div className="flex min-h-[720px] w-full max-w-[1040px] flex-row overflow-hidden rounded-2xl border border-stone-200/80 bg-white shadow-[0_28px_72px_-20px_rgb(28_25_23_/_0.18)]">
-        <aside className="w-[48%] shrink-0 border-r border-stone-200 bg-white">
+      <div className="flex w-full max-w-[1040px] flex-row overflow-hidden rounded-2xl border border-stone-200/80 bg-white shadow-[0_28px_72px_-20px_rgb(28_25_23_/_0.18)] lg:min-h-[720px]">
+        {/* The brand panel needs room: phones and tablets get just the form. */}
+        <aside className="hidden w-[48%] shrink-0 border-r border-stone-200 bg-white lg:block">
           <PlatformAuthBrandPanel />
         </aside>
 
-        <section className="relative flex min-h-[720px] flex-1 flex-col justify-center overflow-hidden bg-white px-10 py-14 lg:px-14 lg:py-16">
+        <section className="relative flex flex-1 flex-col justify-center overflow-hidden bg-white px-5 py-10 sm:px-10 sm:py-14 lg:min-h-[720px] lg:px-14 lg:py-16">
           <div className="relative mx-auto w-full max-w-[400px]">
             <div className="flex flex-col items-center text-center">
               <Logo size="lg" className="justify-center" />
@@ -84,13 +85,13 @@ export function PlatformLoginView() {
 
             <form onSubmit={handleSubmit} className="mt-6 space-y-4" noValidate>
               <PlatformAuthField
-                id="platform-email"
-                label="Work email"
-                type="email"
+                id="platform-login"
+                label="Email or phone number"
+                type="text"
                 value={email}
                 onChange={setEmail}
-                placeholder="you@parcela.app"
-                icon={Mail}
+                placeholder="you@parcela.app or 024 123 4567"
+                icon={UserRound}
                 autoComplete="username"
               />
               <PlatformAuthField
@@ -124,8 +125,8 @@ export function PlatformLoginView() {
             </form>
 
             <p className="font-body mt-4 text-center text-xs leading-relaxed text-stone-500">
-              Internal Parcela staff only. Configure transport services and hand HQ logins from
-              here — not the operator HQ portal.
+              Parcela team only. Got a temporary password? Sign in with it and you&apos;ll choose your
+              own straight away.
             </p>
 
             <p className="font-body mt-4 text-center text-[10px] leading-relaxed text-stone-400">

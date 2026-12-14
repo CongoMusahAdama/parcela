@@ -689,13 +689,18 @@ The public website now books deliveries for businesses (`/book`). For now the bo
 
 | ID     | Task                                                                 | Status         | Notes                                                        |
 | ------ | -------------------------------------------------------------------- | -------------- | ------------------------------------------------------------ |
-| DEL-01 | Booking form submits to the API and saves the booking                | ⬜ Not Started | Replace the WhatsApp hand-off in `src/components/book/BookingForm.tsx` |
-| DEL-02 | Dispatch dashboard: list of new bookings, mark confirmed / assigned  | ⬜ Not Started | Team checks and confirms price + pickup                      |
-| DEL-03 | Push notification to the team when a booking is made                 | ⬜ Not Started | Dashboard / browser push                                      |
-| DEL-04 | SMS to the team via Parcela Notify when a booking is made            | ⬜ Not Started | Reuse the platform SMS sender                                 |
-| DEL-05 | Confirmation to the business after booking (SMS / WhatsApp)          | ⬜ Not Started | Include booking reference + tracking link                    |
-| DEL-06 | Real prices and covered cities in the estimator                      | ⬜ Not Started | Placeholders in `src/components/home/PricingSection.tsx`     |
+| DEL-01 | Booking form submits to the API and saves the booking                | ✅ Done        | `POST /api/deliveries`; WhatsApp still opens with the order reference |
+| DEL-02 | Dispatch dashboard: list of new bookings, mark confirmed / assigned  | ✅ Done        | Platform → Deliveries (`/platform/deliveries`): table with status colours, next-step buttons, rider assignment (rider gets SMS with the pickup code) |
+| DEL-03 | Push notification to the team when a booking is made                 | ✅ Done        | Web Push to the installed "Parcela Orders" app + icon badge (unconfirmed count); needs VAPID keys on Render |
+| DEL-04 | SMS to the team via Parcela Notify when a booking is made            | 🟡 Partial     | Code done; set `DELIVERY_ALERT_PHONES` (comma list) + mNotify env on the API |
+| DEL-05 | Confirmation to the business after booking (SMS / WhatsApp)          | ✅ Done        | SMS to customer (tracking code + `/d/PD-XXXXXX` link) and business (4-digit pickup code); customer SMS on picked up + delivered |
+| DEL-06 | Real prices and covered areas in the estimator                       | 🟡 Partial     | Sekondi-Takoradi only (areas list); capped at GH₵50 (`MAX_PRICE`); rates placeholders |
 | DEL-07 | Real customer reviews and logos                                      | ⬜ Not Started | `REVIEWS` list in `src/components/home/TrustSection.tsx`     |
+| DEL-08 | Business onboarding by setup type (the five "Works with" ways)      | ✅ Done        | Platform → Businesses: add business, per-type setup checklist + guide, lead / setting up / live / paused |
+| DEL-09 | Payments to Parcela, commission split, rider payouts                 | ✅ Done        | Price + payment on each order; Parcela keeps commission (default 20%, editable on Platform → Revenue), rest owed to the rider; record payouts |
+| DEL-10 | Public delivery tracking page                                        | ✅ Done        | `/d/[code]`; shows status timeline and rider first name only |
+| DEL-11 | Rider profiles and printable Parcela ID cards                      | ✅ Done        | Platform → Riders: profile (photo, Ghana Card, own motorbike, emergency contact), rider ID PR-0001, card with QR → public `/r/PR-0001` check; pick riders when assigning |
+| DEL-12 | Orders sent automatically from websites BigM builds              | ✅ Done        | Each business has a secret order key; their site server POSTs to `/api/deliveries/incoming` with `X-Parcela-Key`; same push/bell/SMS as /book; "Send test order" on Businesses |
 
 ---
 
@@ -759,6 +764,12 @@ Optional states to add later: `cancelled`, `lost`, `returned_to_sender`
 | Date       | Change                                                               |
 | ---------- | -------------------------------------------------------------------- |
 | 2026-12-13 | Added Phase 8 delivery tasks: bookings to dashboard with push + SMS alerts |
+| 2026-12-14 | Sekondi-Takoradi only; bookings saved to the API + Platform Deliveries page (DEL-01, DEL-02) |
+| 2026-12-14 | Order codes + customer SMS + `/d` tracking, business onboarding, payments and revenue (DEL-05, DEL-08–10) |
+| 2026-12-14 | Riders page, printable rider ID cards and public rider check `/r` (DEL-11) |
+| 2026-12-14 | Simpler order pop-up; notification bell in the platform header (opens the order); rider card redesigned as an upright green badge |
+| 2026-12-14 | Mobile-first platform for the phone app: pop-ups open as bottom sheets, phone cards on Deliveries/Businesses/Riders/Revenue, big buttons, 16px inputs, safe areas; photo background on the website pricing section |
+| 2026-12-14 | Sign in with phone or email; owner adds team logins with a temporary password (forced change on first sign-in); order keys hashed + encrypted, shown only after a password check; Shopify/WooCommerce private store link, shop booking links (/shop/<name>), team order entry for WhatsApp/SMS; pricing photo moved beside the content |
 | 2026-07-07 | Added Phase 4 Branch Lead (`BL-*`) and Phase 5 HQ Super Admin (`ADM-*`); archived legacy Bus Manager as Phase 6 |
 | 2026-06-30 | Initial task tracker created — Sender, Recipient, Staff, Bus Manager |
 | 2026-06-30 | Added user flow diagrams (Mermaid) with task ID mapping per role     |

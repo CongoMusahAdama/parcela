@@ -5,6 +5,28 @@ import { StaffModule } from '../staff/staff.module';
 import { StationsModule } from '../stations/stations.module';
 import { OperatorSettings, OperatorSettingsSchema } from '../admin/schemas/operator-settings.schema';
 import { Parcel, ParcelSchema } from '../parcels/schemas/parcel.schema';
+import {
+  IncomingOrdersController,
+  ShopLinkController,
+  StoreOrdersController,
+  PlatformBusinessesController,
+  PlatformDeliveriesController,
+  PlatformRidersController,
+  PublicDeliveriesController,
+  PublicRidersController,
+} from '../deliveries/deliveries.controller';
+import { BusinessesService } from '../deliveries/businesses.service';
+import { DeliveryRider, DeliveryRiderSchema } from '../deliveries/delivery-rider.schema';
+import { RidersService } from '../deliveries/riders.service';
+import { DeliveryBusiness, DeliveryBusinessSchema } from '../deliveries/delivery-business.schema';
+import { DeliverySettings, DeliverySettingsSchema } from '../deliveries/delivery-settings.schema';
+import { DeliveriesService } from '../deliveries/deliveries.service';
+import { DeliveryOrder, DeliveryOrderSchema } from '../deliveries/delivery-order.schema';
+import {
+  PushSubscriptionRecord,
+  PushSubscriptionSchema,
+} from '../deliveries/push-subscription.schema';
+import { PushService } from '../deliveries/push.service';
 import { PortalUpdatesModule } from './portal-updates.module';
 import { PlatformAuthController } from './controllers/platform-auth.controller';
 import { PlatformNotificationsController } from './controllers/platform-notifications.controller';
@@ -33,6 +55,11 @@ import { PlatformWorkspaceService } from './services/platform-workspace.service'
       { name: PlatformAuditEntry.name, schema: PlatformAuditEntrySchema },
       { name: OperatorSettings.name, schema: OperatorSettingsSchema },
       { name: Parcel.name, schema: ParcelSchema },
+      { name: DeliveryOrder.name, schema: DeliveryOrderSchema },
+      { name: DeliverySettings.name, schema: DeliverySettingsSchema },
+      { name: DeliveryBusiness.name, schema: DeliveryBusinessSchema },
+      { name: DeliveryRider.name, schema: DeliveryRiderSchema },
+      { name: PushSubscriptionRecord.name, schema: PushSubscriptionSchema },
     ]),
     PortalUpdatesModule,
     StaffModule,
@@ -45,6 +72,14 @@ import { PlatformWorkspaceService } from './services/platform-workspace.service'
     PlatformPeopleController,
     PlatformNotificationsController,
     PublicOperatorsController,
+    PublicDeliveriesController,
+    PlatformDeliveriesController,
+    PlatformBusinessesController,
+    PublicRidersController,
+    PlatformRidersController,
+    IncomingOrdersController,
+    StoreOrdersController,
+    ShopLinkController,
   ],
   providers: [
     PlatformAuthService,
@@ -54,6 +89,10 @@ import { PlatformWorkspaceService } from './services/platform-workspace.service'
     PlatformNotificationsService,
     PlatformAuditService,
     PlatformWorkspaceService,
+    DeliveriesService,
+    BusinessesService,
+    RidersService,
+    PushService,
   ],
   exports: [PlatformOperatorsService, PlatformAuditService],
 })

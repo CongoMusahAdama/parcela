@@ -1,0 +1,150 @@
+import { Prop, Schema, SchemaFactory } from '@nestjs/mongoose';
+import { HydratedDocument } from 'mongoose';
+
+export type DeliveryOrderDocument = HydratedDocument<DeliveryOrder>;
+
+export const DELIVERY_STATUSES = [
+  'new',
+  'confirmed',
+  'picked_up',
+  'delivered',
+  'cancelled',
+] as const;
+export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number];
+
+export const PAYMENT_STATUSES = ['unpaid', 'paid'] as const;
+export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
+
+export const PAYMENT_METHODS = ['momo', 'cash', 'bank'] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+
+export const DELIVERY_SIZES = ['small', 'medium', 'large'] as const;
+export type DeliverySize = (typeof DELIVERY_SIZES)[number];
+
+/** A delivery booked by a business on the website (/book). */
+@Schema({ collection: 'delivery_orders', timestamps: true })
+export class DeliveryOrder {
+  @Prop({ required: true, unique: true, index: true })
+  orderId!: string;
+
+  /** Short code shared with the business, e.g. PD-7K3QX2. */
+  @Prop({ required: true, unique: true, index: true })
+  reference!: string;
+
+  @Prop({ required: true, enum: DELIVERY_STATUSES, default: 'new', index: true })
+  status!: DeliveryStatus;
+
+  @Prop({ required: true, default: 'Sekondi-Takoradi' })
+  city!: string;
+
+  @Prop({ required: true })
+  businessName!: string;
+
+  @Prop({ required: true })
+  businessPhone!: string;
+
+  @Prop({ required: true })
+  pickupArea!: string;
+
+  @Prop({ required: true })
+  pickupAddress!: string;
+
+  @Prop({ required: true })
+  customerName!: string;
+
+  @Prop({ required: true })
+  customerPhone!: string;
+
+  @Prop({ required: true })
+  dropoffArea!: string;
+
+  @Prop({ required: true })
+  dropoffAddress!: string;
+
+  @Prop({ required: true })
+  item!: string;
+
+  @Prop({ required: true, enum: DELIVERY_SIZES })
+  size!: DeliverySize;
+
+  @Prop()
+  notes?: string;
+
+  @Prop()
+  estimateLow?: number;
+
+  @Prop()
+  estimateHigh?: number;
+
+  /**
+   * 4-digit code the business asks for at pickup. Sent to the business and to
+   * the assigned rider; the parcel is handed over only to a rider who knows it.
+   * The customer tracks with `reference`.
+   */
+  @Prop({ required: true })
+  pickupCode!: string;
+
+  /** When each status was reached (drives the public tracking page). */
+  @Prop({ type: [{ status: String, at: Date, _id: false }], default: [] })
+  timeline!: Array<{ status: DeliveryStatus; at: Date }>;
+
+  @Prop()
+  riderName?: string;
+
+  @Prop()
+  riderPhone?: string;
+
+  @Prop()
+  riderAssignedAt?: Date;
+
+  /* ---- Payment: the business/customer pays Parcela, never the rider ---- */
+
+  /** Final price agreed for this delivery (GH₵). */
+  @Prop()
+  price?: number;
+
+  @Prop({ enum: PAYMENT_STATUSES, default: 'unpaid', index: true })
+  paymentStatus!: PaymentStatus;
+
+  @Prop({ enum: PAYMENT_METHODS })
+  paymentMethod?: PaymentMethod;
+
+  @Prop()
+  paidAt?: Date;
+
+  /** Parcela's cut, fixed when the payment is recorded. */
+  @Prop()
+  commissionPercent?: number;
+
+  @Prop()
+  parcelaShare?: number;
+
+  /** What Parcela owes the rider for this delivery. */
+  @Prop()
+  riderShare?: number;
+
+  /** When Parcela paid the rider their share. */
+  @Prop()
+  riderPaidAt?: Date;
+
+  /** Where the order came from: the /book page or a business's own website. */
+  @Prop({ default: 'book' })
+  source!: string;
+
+  /** Set when a business's website sent the order with its order key. */
+  @Prop({ index: true })
+  businessId?: string;
+
+  /** The order number in the business's own shop, if they sent one. */
+  @Prop()
+  externalRef?: string;
+
+  /** How many team phones got the new-order SMS. */
+  @Prop({ default: 0 })
+  alertsSent!: number;
+
+  @Prop()
+  updatedBy?: string;
+}
+
+export const DeliveryOrderSchema = SchemaFactory.createForClass(DeliveryOrder);

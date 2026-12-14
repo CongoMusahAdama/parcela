@@ -10,8 +10,8 @@ const STAGES = [
     label: "Booked.",
     text: "Your customer gets a tracking code straight away.",
     icon: ClipboardCheck,
-    circle: "bg-white text-forest",
-    pill: "bg-white text-ink",
+    circle: "bg-mint text-forest",
+    pill: "bg-mint text-ink",
   },
   {
     label: "Picked up.",
@@ -22,7 +22,7 @@ const STAGES = [
   },
   {
     label: "On the way.",
-    text: "Live status in town, or on the bus between cities.",
+    text: "Live status from pickup to the door.",
     icon: Navigation,
     circle: "bg-forest text-leaf",
     pill: "bg-forest text-white",
@@ -38,7 +38,7 @@ const STAGES = [
 
 export function TrackingSection() {
   return (
-    <section id="tracking" className="scroll-mt-24 bg-mint">
+    <section id="tracking" className="scroll-mt-24 border-t border-slate-900/[0.06] bg-white">
       <div className="mx-auto grid max-w-6xl items-center gap-12 px-5 py-16 sm:px-8 sm:py-24 lg:grid-cols-[1fr_1.15fr] lg:gap-16">
         <div>
           <Reveal>
@@ -57,8 +57,8 @@ export function TrackingSection() {
           </Reveal>
           <Reveal delay={2}>
             <Link
-              href="/track"
-              className="font-display mt-8 inline-flex h-12 items-center gap-2 rounded-full bg-white px-6 text-sm font-semibold text-ink shadow-[0_6px_20px_rgb(19_63_62/0.10)] transition-colors hover:bg-white/80"
+              href="/d"
+              className="font-display mt-8 inline-flex h-12 items-center gap-2 rounded-full bg-ink px-6 text-sm font-semibold text-white shadow-[0_6px_20px_rgb(19_63_62/0.18)] transition-colors hover:bg-forest"
             >
               Track a delivery
               <ArrowRight className="size-4" />
