@@ -285,7 +285,6 @@ export function TeamOrderModal({
                 />
               </label>
               <div className="sm:col-span-2">
-                <span className={label}>Pickup city and place</span>
                 <PlaceFields
                   value={form.pickupArea}
                   onChange={(v) => set("pickupArea", v)}
@@ -324,7 +323,6 @@ export function TeamOrderModal({
               />
             </label>
             <div className="sm:col-span-2">
-              <span className={label}>City and place</span>
               <PlaceFields
                 value={form.dropoffArea}
                 onChange={(v) => set("dropoffArea", v)}

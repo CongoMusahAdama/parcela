@@ -24,6 +24,11 @@ export class PickupPointDto {
   address?: string;
 }
 
+export class CheckWebsiteDto {
+  @IsString() @MinLength(3) @MaxLength(240)
+  url!: string;
+}
+
 export class CreateBusinessDto {
   @IsString() @MinLength(2) @MaxLength(120)
   name!: string;

@@ -17,7 +17,8 @@ import {
   TeamOrderDto,
   UpdateDeliveryStatusDto,
 } from './delivery-order.dto';
-import { CreateBusinessDto, UpdateBusinessDto } from './delivery-business.dto';
+import { checkWebsite } from './website-check';
+import { CheckWebsiteDto, CreateBusinessDto, UpdateBusinessDto } from './delivery-business.dto';
 import { BusinessesService, pickupFor, pickupPointsOf } from './businesses.service';
 import { CreateRiderDto, UpdateRiderDto } from './delivery-rider.dto';
 import { RidersService } from './riders.service';
@@ -182,6 +183,14 @@ export class PlatformBusinessesController {
   @Post()
   create(@Body() dto: CreateBusinessDto, @Req() req: PlatformRequest) {
     return this.businesses.create(dto, req.platform.admin.email);
+  }
+
+  /** Is this business's website online and working? Nothing is saved. */
+  @Post('check-website')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  checkWebsite(@Body() dto: CheckWebsiteDto) {
+    return checkWebsite(dto.url);
   }
 
   @Patch(':id')

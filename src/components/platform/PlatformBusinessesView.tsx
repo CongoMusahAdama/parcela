@@ -25,6 +25,7 @@ import {
   pickupPointsOf,
   pickupSummary,
 } from "@/components/platform/PickupPlaces";
+import { useWebsiteCheck, WebsiteCheckField } from "@/components/platform/WebsiteCheck";
 import { PlatformModalShell } from "@/components/platform/PlatformModalShell";
 import { BusinessOrderConnection } from "@/components/platform/BusinessOrderConnection";
 import {
@@ -51,7 +52,7 @@ import {
 } from "@/lib/platform-api";
 import { formatPlatformWhen } from "@/lib/platform-demo";
 import { WAYS_IN, wayInHref } from "@/lib/ways-in";
-import { showSuccessAlert, showValidationAlert } from "@/lib/sweetalert";
+import { showConfirmDialog, showSuccessAlert, showValidationAlert } from "@/lib/sweetalert";
 import { cn } from "@/lib/utils";
 
 const STATUS_FILTERS: { id: BusinessStatus | "all"; label: string }[] = [
@@ -328,6 +329,8 @@ function AddBusinessModal({
     "font-body w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 text-sm text-stone-900 outline-none focus:border-[var(--platform-orange)] focus:bg-white";
   const label = "font-display mb-1 block text-[11px] font-bold uppercase tracking-wide text-stone-500";
   const way = wayFor(form.setupType);
+  const website = useWebsiteCheck();
+  const hasWebsite = form.setupType === "your-website" || form.setupType === "shopify-woocommerce";
   const linkHint: Partial<Record<SetupType, string>> = {
     "your-website": "Website address",
     "shopify-woocommerce": "Store address (e.g. name.myshopify.com)",
@@ -344,6 +347,25 @@ function AddBusinessModal({
     if (pickup.problem) {
       await showValidationAlert({ title: "Check the pickup places", text: pickup.problem });
       return;
+    }
+    const link = form.storeLink?.trim();
+    if (hasWebsite && link) {
+      setSaving(true);
+      const checked = await website.check(link);
+      setSaving(false);
+      if (
+        checked &&
+        checked.result !== "active" &&
+        !(await showConfirmDialog({
+          title: checked.result === "down" ? "This website isn't working" : "Check this website first",
+          text: `${checked.message} Add the business anyway?`,
+          confirmText: "Add anyway",
+          cancelText: "Go back",
+          icon: "warning",
+        }))
+      ) {
+        return;
+      }
     }
     setSaving(true);
     try {
@@ -457,16 +479,30 @@ function AddBusinessModal({
           <div className="sm:col-span-2">
             <span className={label}>Pickup places *</span>
             <p className="font-body mb-2 text-xs text-stone-500">
-              Choose the city, then the exact place. Not on the list? Type it. Add every branch riders can
+              Choose the city, then the town. Not on the list? Type it. Add every branch riders can
               collect from.
             </p>
             <PickupPlacesEditor points={points} onChange={setPoints} />
           </div>
           {linkHint[form.setupType] && (
-            <label className="sm:col-span-2">
+            <div className="sm:col-span-2">
               <span className={label}>{linkHint[form.setupType]}</span>
-              <input className={field} value={form.storeLink} onChange={(e) => set("storeLink", e.target.value)} />
-            </label>
+              {hasWebsite ? (
+                <WebsiteCheckField
+                  value={form.storeLink ?? ""}
+                  onChange={(v) => set("storeLink", v)}
+                  website={website}
+                  fieldClass={field}
+                />
+              ) : (
+                <input
+                  className={field}
+                  value={form.storeLink}
+                  onChange={(e) => set("storeLink", e.target.value)}
+                  aria-label={linkHint[form.setupType]}
+                />
+              )}
+            </div>
           )}
           <label className="sm:col-span-2">
             <span className={label}>Notes</span>

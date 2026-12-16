@@ -27,7 +27,7 @@ export function checkPickupPoints(points: PickupPoint[]): { points: PickupPoint[
     clean.length === 0
       ? "Add at least one pickup place."
       : clean.some((p) => p.area.length < 2)
-        ? "Choose the city and the exact place for every pickup place."
+        ? "Choose the city and town for every pickup place."
         : null;
   return { points: clean, problem };
 }
@@ -53,67 +53,77 @@ export function PlaceFields({
   const typing = Boolean(city) && (wantsToType || (place !== "" && !known.includes(place)));
 
   return (
-    <div className="grid gap-2 sm:grid-cols-2">
-      <select
-        value={city}
-        onChange={(e) => {
-          setWantsToType(false);
-          onChange(joinPlace(e.target.value, ""));
-        }}
-        className={fieldClass}
-        aria-label={`${labelPrefix}: city`}
-      >
-        <option value="" disabled>
-          1. Choose the city…
-        </option>
-        {CITY_NAMES.map((name) => (
-          <option key={name}>{name}</option>
-        ))}
-      </select>
-      {typing ? (
-        <div>
-          <input
-            autoFocus={wantsToType}
-            value={place}
-            onChange={(e) => {
-              setWantsToType(true);
-              onChange(joinPlace(city, e.target.value));
-            }}
-            maxLength={60}
-            autoComplete="off"
-            placeholder={`Type the place in ${city}`}
-            className={fieldClass}
-            aria-label={`${labelPrefix}: exact place`}
-          />
-          <button
-            type="button"
-            onClick={() => {
-              setWantsToType(false);
-              onChange(joinPlace(city, ""));
-            }}
-            className="font-body mt-1 text-[11px] text-stone-500 underline underline-offset-2 hover:text-stone-900"
-          >
-            Choose from the list instead
-          </button>
-        </div>
-      ) : (
+    <div className="grid items-start gap-2 sm:grid-cols-2">
+      <div>
+        <span className="font-display mb-1 block text-[10px] font-bold uppercase tracking-wide text-stone-500">
+          City
+        </span>
         <select
-          value={place}
-          disabled={!city}
+          value={city}
           onChange={(e) => {
-            if (e.target.value === TYPE_IT) setWantsToType(true);
-            else onChange(joinPlace(city, e.target.value));
+            setWantsToType(false);
+            onChange(joinPlace(e.target.value, ""));
           }}
-          className={`${fieldClass} disabled:opacity-50`}
-          aria-label={`${labelPrefix}: exact place`}
+          className={fieldClass}
+          aria-label={`${labelPrefix}: city`}
         >
-          <option value="">{city ? `2. Choose the place in ${city}…` : "2. Then the exact place"}</option>
-          <option value={TYPE_IT}>✎ Type another place…</option>
-          {known.map((name) => (
+          <option value="" disabled>
+            Choose the city…
+          </option>
+          {CITY_NAMES.map((name) => (
             <option key={name}>{name}</option>
           ))}
         </select>
-      )}
+      </div>
+      <div>
+        <span className="font-display mb-1 block text-[10px] font-bold uppercase tracking-wide text-stone-500">
+          Town
+        </span>
+        {typing ? (
+          <div>
+            <input
+              autoFocus={wantsToType}
+              value={place}
+              onChange={(e) => {
+                setWantsToType(true);
+                onChange(joinPlace(city, e.target.value));
+              }}
+              maxLength={60}
+              autoComplete="off"
+              placeholder={`Type the town in ${city}`}
+              className={fieldClass}
+              aria-label={`${labelPrefix}: town`}
+            />
+            <button
+              type="button"
+              onClick={() => {
+                setWantsToType(false);
+                onChange(joinPlace(city, ""));
+              }}
+              className="font-body mt-1 text-[11px] text-stone-500 underline underline-offset-2 hover:text-stone-900"
+            >
+              Choose from the list instead
+            </button>
+          </div>
+        ) : (
+          <select
+            value={place}
+            disabled={!city}
+            onChange={(e) => {
+              if (e.target.value === TYPE_IT) setWantsToType(true);
+              else onChange(joinPlace(city, e.target.value));
+            }}
+            className={`${fieldClass} disabled:opacity-50`}
+            aria-label={`${labelPrefix}: town`}
+          >
+            <option value="">{city ? `Choose the town in ${city}…` : "Choose the city first"}</option>
+            <option value={TYPE_IT}>✎ Type another town…</option>
+            {known.map((name) => (
+              <option key={name}>{name}</option>
+            ))}
+          </select>
+        )}
+      </div>
     </div>
   );
 }

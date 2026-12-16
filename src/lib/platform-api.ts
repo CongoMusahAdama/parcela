@@ -552,6 +552,19 @@ export async function createBusinessApi(input: BusinessInput): Promise<DeliveryB
   return apiFetch("/platform/businesses", { method: "POST", body: JSON.stringify(input) });
 }
 
+export type WebsiteCheckResult = {
+  result: "active" | "warning" | "down";
+  message: string;
+  url: string;
+  title: string | null;
+  platform: string | null;
+};
+
+/** Opens a website from our server to see whether it is online and working. */
+export async function checkWebsiteApi(url: string): Promise<WebsiteCheckResult> {
+  return apiFetch("/platform/businesses/check-website", { method: "POST", body: JSON.stringify({ url }) });
+}
+
 export async function updateBusinessApi(
   id: string,
   patch: Partial<BusinessInput> & { status?: BusinessStatus; checklist?: string[] },
