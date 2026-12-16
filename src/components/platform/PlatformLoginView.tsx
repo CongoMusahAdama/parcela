@@ -33,7 +33,15 @@ export function PlatformLoginView() {
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
 
-    const validationMessage = validatePlatformLoginInput(email, password);
+    // Send what is in the boxes: text typed while the page loads, or filled in by
+    // the browser, may not have reached our state.
+    const fields = e.currentTarget.elements;
+    const loginValue = (fields.namedItem("platform-login") as HTMLInputElement | null)?.value ?? email;
+    const passwordValue = (fields.namedItem("platform-password") as HTMLInputElement | null)?.value ?? password;
+    setEmail(loginValue);
+    setPassword(passwordValue);
+
+    const validationMessage = validatePlatformLoginInput(loginValue, passwordValue);
     if (validationMessage) {
       await showValidationAlert({
         title: "Check your sign-in details",
@@ -44,7 +52,7 @@ export function PlatformLoginView() {
 
     setIsSubmitting(true);
     try {
-      await signInPlatform(email, password);
+      await signInPlatform(loginValue, passwordValue);
       router.replace("/platform/dashboard");
     } catch (error) {
       await showValidationAlert({
@@ -117,7 +125,7 @@ export function PlatformLoginView() {
 
               <button
                 type="submit"
-                disabled={isSubmitting}
+                disabled={!ready || isSubmitting}
                 className="font-display mt-1 w-full min-h-[52px] rounded-xl text-sm font-bold uppercase tracking-wider text-white shadow-[0_8px_24px_rgb(253_126_20_/_0.32)] transition-opacity hover:opacity-95 disabled:cursor-not-allowed disabled:opacity-60"
                 style={{ background: "var(--platform-orange)" }}
               >

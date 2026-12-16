@@ -103,7 +103,9 @@ export class PlatformAuthService implements OnModuleInit {
   /** Sign in with an email address or a Ghana phone number. */
   async login(identifier: string, password: string) {
     const admin = await this.findForLogin(identifier);
-    if (!admin || !verifySecret(password, admin.password)) {
+    // A password copied from a message often brings a space along.
+    const matches = (value: string) => Boolean(admin && verifySecret(value, admin.password));
+    if (!admin || !(matches(password) || matches(password.trim()))) {
       throw new UnauthorizedException('Wrong email, phone number or password.');
     }
 
