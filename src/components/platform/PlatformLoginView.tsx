@@ -26,9 +26,20 @@ export function PlatformLoginView() {
   const [showPassword, setShowPassword] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
 
+  /** Opened from a sign-in link (?phone=...): number filled in, password shown, no saved logins. */
+  const [fromLink, setFromLink] = useState(false);
+
   useEffect(() => {
     router.prefetch("/platform/dashboard");
   }, [router]);
+
+  useEffect(() => {
+    const phone = new URLSearchParams(window.location.search).get("phone")?.trim() ?? "";
+    if (!/^\+?[0-9 ]{9,16}$/.test(phone)) return;
+    setEmail(phone);
+    setShowPassword(true);
+    setFromLink(true);
+  }, []);
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -101,7 +112,7 @@ export function PlatformLoginView() {
                 onChange={setEmail}
                 placeholder="you@parcela.app or 024 123 4567"
                 icon={UserRound}
-                autoComplete="username"
+                autoComplete={fromLink ? "off" : "username"}
               />
               <PlatformAuthField
                 id="platform-password"
@@ -111,7 +122,7 @@ export function PlatformLoginView() {
                 onChange={setPassword}
                 placeholder="Enter your password"
                 icon={Lock}
-                autoComplete="current-password"
+                autoComplete={fromLink ? "off" : "current-password"}
                 trailing={
                   <button
                     type="button"

@@ -52,7 +52,7 @@ function waLink(phone: string, text: string) {
 
 function loginMessage(member: PlatformTeamMember, tempPassword: string) {
   const origin = typeof window === "undefined" ? "https://www.useparcela.com" : window.location.origin;
-  return `Hello ${member.displayName.split(" ")[0]}, your Parcela platform login is ready.\n\nSign in: ${origin}/platform/login\nWith: ${
+  return `Hello ${member.displayName.split(" ")[0]}, your Parcela platform login is ready.\n\nSign in: ${origin}/platform/login${member.phone ? `?phone=${member.phone.replace(/\s/g, "")}` : ""}\nWith: ${
     member.phone ?? member.loginEmail
   }\nTemporary password: ${tempPassword}\n\nYou'll choose your own password straight away.`;
 }

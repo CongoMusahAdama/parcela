@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Loader2, MessageCircle, MessageSquareText, Phone, PlusCircle, Store } from "lucide-react";
 import { SIZES, type SizeId } from "@/components/home/PricingSection";
-import { PlaceInput, PlaceSuggestions, pickupPointsOf, pickupSummary } from "@/components/platform/PickupPlaces";
+import { PlaceFields, pickupPointsOf, pickupSummary } from "@/components/platform/PickupPlaces";
 import { PlatformModalShell } from "@/components/platform/PlatformModalShell";
 import {
   createTeamOrderApi,
@@ -11,6 +11,7 @@ import {
   type DeliveryBusinessRow,
   type TeamOrderChannel,
 } from "@/lib/platform-api";
+import { cleanPlace } from "@/lib/city-places";
 import { buildSampleBusinesses } from "@/lib/delivery-samples";
 import { showSuccessAlert, showValidationAlert } from "@/lib/sweetalert";
 import { cn } from "@/lib/utils";
@@ -104,9 +105,10 @@ export function TeamOrderModal({
       : {
           businessName: form.businessName.trim(),
           businessPhone: form.businessPhone.trim(),
-          pickupArea: form.pickupArea.trim(),
-          pickupAddress: form.pickupAddress.trim() || form.pickupArea.trim(),
+          pickupArea: cleanPlace(form.pickupArea),
+          pickupAddress: form.pickupAddress.trim() || cleanPlace(form.pickupArea),
         };
+    const dropoffArea = cleanPlace(form.dropoffArea);
     const problem = !businessId
       ? "Choose the business, or pick “Not listed”."
       : business && !place
@@ -117,7 +119,7 @@ export function TeamOrderModal({
           ? "Add the customer's name."
           : !PHONE.test(form.customerPhone.trim())
             ? "Add the customer's phone number, so they get the tracking SMS."
-            : form.dropoffArea.trim().length < 2 || form.dropoffAddress.trim().length < 2
+            : dropoffArea.length < 2 || form.dropoffAddress.trim().length < 2
               ? "Add where it goes: the area and the address or landmark."
               : form.item.trim().length < 2
                 ? "Say what the parcel is, e.g. “2 dresses”."
@@ -140,7 +142,7 @@ export function TeamOrderModal({
         orderNumber: form.orderNumber.trim() || undefined,
         customerName: form.customerName.trim(),
         customerPhone: form.customerPhone.trim(),
-        dropoffArea: form.dropoffArea.trim(),
+        dropoffArea,
         dropoffAddress: form.dropoffAddress.trim(),
         item: form.item.trim(),
         size: form.size,
@@ -193,7 +195,6 @@ export function TeamOrderModal({
       }
     >
       <form id="team-order-form" onSubmit={(e) => void submit(e)} className="space-y-5">
-        <PlaceSuggestions />
         <fieldset>
           <legend className={label}>Came in by</legend>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -283,11 +284,16 @@ export function TeamOrderModal({
                   className={field}
                 />
               </label>
-              <label className="block">
-                <span className={label}>Pickup area</span>
-                <PlaceInput value={form.pickupArea} onChange={(v) => set("pickupArea", v)} className={field} />
-              </label>
-              <label className="block">
+              <div className="sm:col-span-2">
+                <span className={label}>Pickup city and place</span>
+                <PlaceFields
+                  value={form.pickupArea}
+                  onChange={(v) => set("pickupArea", v)}
+                  fieldClass={field}
+                  labelPrefix="Pickup"
+                />
+              </div>
+              <label className="block sm:col-span-2">
                 <span className={label}>Pickup address</span>
                 <input
                   value={form.pickupAddress}
@@ -317,11 +323,16 @@ export function TeamOrderModal({
                 className={field}
               />
             </label>
-            <label className="block">
-              <span className={label}>Area</span>
-              <PlaceInput value={form.dropoffArea} onChange={(v) => set("dropoffArea", v)} className={field} />
-            </label>
-            <label className="block">
+            <div className="sm:col-span-2">
+              <span className={label}>City and place</span>
+              <PlaceFields
+                value={form.dropoffArea}
+                onChange={(v) => set("dropoffArea", v)}
+                fieldClass={field}
+                labelPrefix="Delivery"
+              />
+            </div>
+            <label className="block sm:col-span-2">
               <span className={label}>Address or landmark</span>
               <input
                 value={form.dropoffAddress}

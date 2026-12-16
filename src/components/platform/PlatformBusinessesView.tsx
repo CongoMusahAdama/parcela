@@ -457,8 +457,8 @@ function AddBusinessModal({
           <div className="sm:col-span-2">
             <span className={label}>Pickup places *</span>
             <p className="font-body mb-2 text-xs text-stone-500">
-              Pick from the list or type any place, like “Adum, Kumasi”. End with the city when it isn&apos;t in
-              Sekondi-Takoradi. Add every branch riders can collect from.
+              Choose the city, then the exact place. Not on the list? Type it. Add every branch riders can
+              collect from.
             </p>
             <PickupPlacesEditor points={points} onChange={setPoints} />
           </div>

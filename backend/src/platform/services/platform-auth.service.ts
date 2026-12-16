@@ -106,6 +106,9 @@ export class PlatformAuthService implements OnModuleInit {
     // A password copied from a message often brings a space along.
     const matches = (value: string) => Boolean(admin && verifySecret(value, admin.password));
     if (!admin || !(matches(password) || matches(password.trim()))) {
+      const who = identifier.trim();
+      const masked = `${who.slice(0, 3)}***${who.slice(-2)}`;
+      this.logger.warn(`Sign-in refused for ${masked}: ${admin ? 'wrong password' : 'no active login with that phone or email'}`);
       throw new UnauthorizedException('Wrong email, phone number or password.');
     }
 

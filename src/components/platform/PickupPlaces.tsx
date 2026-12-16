@@ -2,10 +2,9 @@
 
 import { useState } from "react";
 import { Loader2, MapPin, Plus, Trash2 } from "lucide-react";
-import { AREAS, CITIES, SERVICE_CITY } from "@/components/home/PricingSection";
+import { CITY_NAMES, cleanPlace, joinPlace, placesIn, splitPlace } from "@/lib/city-places";
 import type { DeliveryBusinessRow, PickupPoint } from "@/lib/platform-api";
 
-const PLACES_LIST_ID = "parcela-places";
 export const MAX_PICKUP_PLACES = 30;
 
 /** A business's pickup places, main one first. Older businesses only have one. */
@@ -22,58 +21,100 @@ export function pickupSummary(b: DeliveryBusinessRow) {
 /** Trimmed places, or a message saying what is wrong with them. */
 export function checkPickupPoints(points: PickupPoint[]): { points: PickupPoint[]; problem: string | null } {
   const clean = points
-    .map((p) => ({ area: p.area.trim(), address: p.address?.trim() || undefined }))
-    .filter((p) => p.area || p.address);
+    .map((p) => ({ area: cleanPlace(p.area), address: p.address?.trim() || undefined }))
+    .filter((p, i) => p.area || p.address || points[i]!.area);
   const problem =
     clean.length === 0
       ? "Add at least one pickup place."
       : clean.some((p) => p.area.length < 2)
-        ? "Every pickup place needs an area or city, like “Adum, Kumasi”."
+        ? "Choose the city and the exact place for every pickup place."
         : null;
   return { points: clean, problem };
 }
 
-/** Suggestions for every PlaceInput on the page. Render it once per form. */
-export function PlaceSuggestions() {
-  return (
-    <datalist id={PLACES_LIST_ID}>
-      {CITIES.map((c) => (
-        <option key={c.name} value={c.name} />
-      ))}
-      {AREAS.map((a) => (
-        <option key={a.name} value={a.name}>
-          {SERVICE_CITY}
-        </option>
-      ))}
-    </datalist>
-  );
-}
+const TYPE_IT = "__type";
 
-/** Pick a place from the list, or type any other one. */
-export function PlaceInput({
+/** Choose the city, then the exact place in it: from the list, or typed. */
+export function PlaceFields({
   value,
   onChange,
-  className,
-  placeholder = "Pick or type, e.g. Adum, Kumasi",
-  ...rest
+  fieldClass,
+  labelPrefix,
 }: {
   value: string;
   onChange: (value: string) => void;
-  className?: string;
-  placeholder?: string;
-  "aria-label"?: string;
+  fieldClass: string;
+  /** For screen readers, e.g. "Pickup place 2". */
+  labelPrefix: string;
 }) {
+  const { city, place } = splitPlace(value);
+  const known = placesIn(city);
+  const [wantsToType, setWantsToType] = useState(false);
+  const typing = Boolean(city) && (wantsToType || (place !== "" && !known.includes(place)));
+
   return (
-    <input
-      {...rest}
-      list={PLACES_LIST_ID}
-      value={value}
-      onChange={(e) => onChange(e.target.value)}
-      maxLength={80}
-      autoComplete="off"
-      placeholder={placeholder}
-      className={className}
-    />
+    <div className="grid gap-2 sm:grid-cols-2">
+      <select
+        value={city}
+        onChange={(e) => {
+          setWantsToType(false);
+          onChange(joinPlace(e.target.value, ""));
+        }}
+        className={fieldClass}
+        aria-label={`${labelPrefix}: city`}
+      >
+        <option value="" disabled>
+          1. Choose the city…
+        </option>
+        {CITY_NAMES.map((name) => (
+          <option key={name}>{name}</option>
+        ))}
+      </select>
+      {typing ? (
+        <div>
+          <input
+            autoFocus={wantsToType}
+            value={place}
+            onChange={(e) => {
+              setWantsToType(true);
+              onChange(joinPlace(city, e.target.value));
+            }}
+            maxLength={60}
+            autoComplete="off"
+            placeholder={`Type the place in ${city}`}
+            className={fieldClass}
+            aria-label={`${labelPrefix}: exact place`}
+          />
+          <button
+            type="button"
+            onClick={() => {
+              setWantsToType(false);
+              onChange(joinPlace(city, ""));
+            }}
+            className="font-body mt-1 text-[11px] text-stone-500 underline underline-offset-2 hover:text-stone-900"
+          >
+            Choose from the list instead
+          </button>
+        </div>
+      ) : (
+        <select
+          value={place}
+          disabled={!city}
+          onChange={(e) => {
+            if (e.target.value === TYPE_IT) setWantsToType(true);
+            else onChange(joinPlace(city, e.target.value));
+          }}
+          className={`${fieldClass} disabled:opacity-50`}
+          aria-label={`${labelPrefix}: exact place`}
+        >
+          <option value="">{city ? `2. Choose the place in ${city}…` : "2. Then the exact place"}</option>
+          <option value={TYPE_IT}>✎ Type another place…</option>
+          {known.map((name) => (
+            <option key={name}>{name}</option>
+          ))}
+        </select>
+      )}
+    </div>
   );
 }
 
@@ -92,7 +133,6 @@ export function PickupPlacesEditor({
 
   return (
     <div className="space-y-2">
-      <PlaceSuggestions />
       {points.map((point, index) => (
         <div key={index} className="rounded-xl border border-stone-200 bg-white p-2.5">
           <div className="mb-1.5 flex min-h-6 items-center justify-between">
@@ -111,18 +151,18 @@ export function PickupPlacesEditor({
               </button>
             )}
           </div>
-          <div className="grid gap-2 sm:grid-cols-2">
-            <PlaceInput
+          <div className="space-y-2">
+            <PlaceFields
               value={point.area}
               onChange={(area) => update(index, { area })}
-              className={field}
-              aria-label={`Area or city of pickup place ${index + 1}`}
+              fieldClass={field}
+              labelPrefix={`Pickup place ${index + 1}`}
             />
             <input
               value={point.address ?? ""}
               onChange={(e) => update(index, { address: e.target.value })}
               maxLength={240}
-              placeholder="Shop, street, landmark"
+              placeholder="Shop, street or landmark, e.g. opposite Melcom"
               className={field}
               aria-label={`Address of pickup place ${index + 1}`}
             />
