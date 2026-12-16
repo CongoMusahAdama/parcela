@@ -27,6 +27,7 @@ import {
 } from "@/components/platform/PickupPlaces";
 import { useWebsiteCheck, WebsiteCheckField } from "@/components/platform/WebsiteCheck";
 import { PlatformModalShell } from "@/components/platform/PlatformModalShell";
+import { BusinessContractCard, downloadContract } from "@/components/platform/BusinessContract";
 import { BusinessOrderConnection } from "@/components/platform/BusinessOrderConnection";
 import {
   BUSINESS_STATUS_META,
@@ -216,6 +217,7 @@ function BusinessDetails({
       </div>
 
       <div className="space-y-3">
+        <BusinessContractCard business={business} whatsapp={waNumber(business.phone)} />
         <BusinessOrderConnection business={business} sample={sample} onChange={onReplace} />
         <div className={cn("rounded-xl p-4 ring-1", SETUP_TONE[business.setupType])}>
           <div className="flex items-center gap-2.5">
@@ -649,7 +651,13 @@ export function PlatformBusinessesView() {
       setLiveRows((prev) => [row, ...prev]);
       setAdding(false);
       setExpanded(row.id);
-      await showSuccessAlert({ title: "Business added", text: `Work through ${row.name}'s setup checklist, then mark them live.` });
+      const download = await showConfirmDialog({
+        title: "Business added",
+        text: `${row.name}'s contract is ready to sign. You can also get it later from their details.`,
+        confirmText: "Download contract",
+        cancelText: "Later",
+      });
+      if (download) await downloadContract(row);
     } catch (err) {
       await showValidationAlert({ title: "Could not add", text: err instanceof Error ? err.message : "Try again." });
     }
