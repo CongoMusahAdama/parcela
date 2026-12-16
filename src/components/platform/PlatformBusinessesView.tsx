@@ -27,7 +27,7 @@ import {
 } from "@/components/platform/PickupPlaces";
 import { useWebsiteCheck, WebsiteCheckField } from "@/components/platform/WebsiteCheck";
 import { PlatformModalShell } from "@/components/platform/PlatformModalShell";
-import { BusinessContractCard, downloadContract } from "@/components/platform/BusinessContract";
+import { BusinessContractCard, ContractPreview } from "@/components/platform/BusinessContract";
 import { BusinessOrderConnection } from "@/components/platform/BusinessOrderConnection";
 import {
   BUSINESS_STATUS_META,
@@ -53,7 +53,7 @@ import {
 } from "@/lib/platform-api";
 import { formatPlatformWhen } from "@/lib/platform-demo";
 import { WAYS_IN, wayInHref } from "@/lib/ways-in";
-import { showConfirmDialog, showSuccessAlert, showValidationAlert } from "@/lib/sweetalert";
+import { showConfirmDialog, showValidationAlert } from "@/lib/sweetalert";
 import { cn } from "@/lib/utils";
 
 const STATUS_FILTERS: { id: BusinessStatus | "all"; label: string }[] = [
@@ -156,6 +156,7 @@ function BusinessDetails({
   const tasks = setupTasks(business.setupType);
   const way = wayFor(business.setupType);
   const [notes, setNotes] = useState(business.notes ?? "");
+  const [reading, setReading] = useState(false);
   const guideUrl = typeof window === "undefined" ? wayInHref(way.slug) : `${window.location.origin}${wayInHref(way.slug)}`;
 
   const toggleTask = (id: string) => {
@@ -217,7 +218,10 @@ function BusinessDetails({
       </div>
 
       <div className="space-y-3">
-        <BusinessContractCard business={business} whatsapp={waNumber(business.phone)} />
+        <BusinessContractCard onPreview={() => setReading(true)} />
+        {reading && (
+          <ContractPreview business={business} whatsapp={waNumber(business.phone)} onClose={() => setReading(false)} />
+        )}
         <BusinessOrderConnection business={business} sample={sample} onChange={onReplace} />
         <div className={cn("rounded-xl p-4 ring-1", SETUP_TONE[business.setupType])}>
           <div className="flex items-center gap-2.5">
@@ -530,6 +534,7 @@ export function PlatformBusinessesView() {
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  const [contractFor, setContractFor] = useState<DeliveryBusinessRow | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
 
   const sample = sampleRows !== null;
@@ -651,13 +656,13 @@ export function PlatformBusinessesView() {
       setLiveRows((prev) => [row, ...prev]);
       setAdding(false);
       setExpanded(row.id);
-      const download = await showConfirmDialog({
+      const read = await showConfirmDialog({
         title: "Business added",
-        text: `${row.name}'s contract is ready to sign. You can also get it later from their details.`,
-        confirmText: "Download contract",
+        text: `${row.name}'s contract is ready. Read it now, or open it later from their details.`,
+        confirmText: "Read contract",
         cancelText: "Later",
       });
-      if (download) await downloadContract(row);
+      if (read) setContractFor(row);
     } catch (err) {
       await showValidationAlert({ title: "Could not add", text: err instanceof Error ? err.message : "Try again." });
     }
@@ -996,6 +1001,9 @@ export function PlatformBusinessesView() {
         </>
       )}
 
+      {contractFor && (
+        <ContractPreview business={contractFor} whatsapp={waNumber(contractFor.phone)} onClose={() => setContractFor(null)} />
+      )}
       {adding && <AddBusinessModal onClose={() => setAdding(false)} onCreate={create} />}
     </main>
   );

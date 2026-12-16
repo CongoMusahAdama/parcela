@@ -55,11 +55,8 @@ function contractSections(b: DeliveryBusinessRow, pickups: PickupPoint[]): Secti
         {
           bullets: [
             "Receives the Business’s orders in the way shown above",
-            "Confirms the delivery price before pickup",
-            "Sends a rider to collect from the agreed pickup place",
-            "Delivers to the customer’s address, in the cities Parcela covers",
-            "Gives every delivery a tracking link and code",
-            "Sends order updates to the Business and its customer",
+            "Collects from the agreed pickup place and delivers to the customer’s address, in the cities Parcela covers",
+            "Gives every delivery a tracking link and code, and sends updates to the Business and its customer",
           ],
         },
       ],
@@ -182,10 +179,17 @@ const MUTED = "#6b7280";
 const LEFT = 15;
 const RIGHT = 195;
 const WIDTH = RIGHT - LEFT;
-const TOP = 43;
-const BOTTOM = 274;
-const LINE = 5.3;
-const SIZE = 10;
+const TOP = 36;
+const BOTTOM = 278;
+
+/** The letter must fit two pages: the first of these that does is used. */
+const MAX_PAGES = 2;
+const DENSITIES = [
+  { SIZE: 10, LINE: 5 },
+  { SIZE: 9.5, LINE: 4.7 },
+  { SIZE: 9.5, LINE: 4.4 },
+  { SIZE: 9, LINE: 4.2 },
+] as const;
 
 const FONTS = [
   ["montserrat-400.ttf", "Montserrat", "normal"],
@@ -218,7 +222,29 @@ export async function buildBusinessContract(business: DeliveryBusinessRow, date 
     fetchBase64("/icons/icon-192.png"),
     ...FONTS.map(([file]) => fetchBase64(`/fonts/${file}`)),
   ]);
-  const pdf: Pdf = new jsPDF({ unit: "mm", format: "a4", compress: true });
+  const draw = (density: (typeof DENSITIES)[number]) => {
+    const pdf: Pdf = new jsPDF({ unit: "mm", format: "a4", compress: true });
+    drawContract(pdf, business, date, icon, fonts, density);
+    return pdf;
+  };
+  let pdf = draw(DENSITIES[0]);
+  for (const density of DENSITIES.slice(1)) {
+    if (pdf.getNumberOfPages() <= MAX_PAGES) break;
+    pdf = draw(density);
+  }
+  return new File([pdf.output("blob")], contractFileName(business), { type: "application/pdf" });
+}
+
+function drawContract(
+  pdf: Pdf,
+  business: DeliveryBusinessRow,
+  date: Date,
+  icon: string,
+  fonts: string[],
+  { SIZE, LINE }: (typeof DENSITIES)[number],
+) {
+  /** Gaps shrink with the line height. */
+  const gap = (mm: number) => (mm * LINE) / 5.3;
   FONTS.forEach(([file, family, style], i) => {
     pdf.addFileToVFS(file, fonts[i]!);
     pdf.addFont(file, family, style);
@@ -318,22 +344,22 @@ export async function buildBusinessContract(business: DeliveryBusinessRow, date 
   /** Height of a block's first piece, so a heading never sits alone at the foot of a page. */
   const firstPiece = (block: Block) => {
     if ("text" in block) return wrap(block.text, WIDTH).length * LINE;
-    if ("rows" in block) return 10 * Math.min(block.rows.length, 3);
+    if ("rows" in block) return gap(9) * Math.min(block.rows.length, 3);
     return 3 * LINE;
   };
 
   contractSections(business, pickups).forEach((section, i) => {
-    room(13 + firstPiece(section.blocks[0]!));
-    y += 5.5;
+    room(gap(12.5) + firstPiece(section.blocks[0]!));
+    y += gap(4.5);
     const number = String(i + 1).padStart(2, "0");
     ink(11.5, FOREST, true);
     pdf.text(number, LEFT, y);
-    const gap = pdf.getTextWidth(number) + 3;
+    const titleX = LEFT + pdf.getTextWidth(number) + 3;
     ink(11.5, INK, true);
-    pdf.text(section.title, LEFT + gap, y);
-    y += 7;
+    pdf.text(section.title, titleX, y);
+    y += gap(6.5);
     section.blocks.forEach((block, n) => {
-      if (n > 0) y += 1.5;
+      if (n > 0) y += gap(1.2);
       if ("text" in block) paragraph(block.text);
       else if ("bullets" in block)
         block.bullets.forEach((text) => {
@@ -356,7 +382,7 @@ export async function buildBusinessContract(business: DeliveryBusinessRow, date 
           ink(SIZE, BODY, "semi");
           const lines = values.flatMap((v) => pdf.splitTextToSize(printable(v), 95) as string[]);
           lines.forEach((line, l) => {
-            room(LINE + 3);
+            room(LINE + gap(2));
             if (l === 0) {
               ink(SIZE, BODY);
               pdf.text(label, LEFT, y);
@@ -366,17 +392,17 @@ export async function buildBusinessContract(business: DeliveryBusinessRow, date 
             y += LINE;
           });
           const last = r === block.rows.length - 1;
-          rule(LEFT, RIGHT, y - 2.4, last ? FOREST : "#e5e7eb", last ? 0.4 : 0.25);
-          y += 3.4;
+          rule(LEFT, RIGHT, y - gap(2.6), last ? FOREST : "#e5e7eb", last ? 0.4 : 0.25);
+          y += gap(2.6);
         });
     });
   });
 
   // The closing line and both signatures always stay together.
-  room(62);
-  y += 5;
+  room(LINE + 47);
+  y += gap(3);
   paragraph("By signing below, both parties agree to the terms in this letter.");
-  y += 5;
+  y += 3;
   const column = (WIDTH - 15) / 2;
   const top = y;
   [
@@ -387,31 +413,30 @@ export async function buildBusinessContract(business: DeliveryBusinessRow, date 
     ink(8, FOREST, "semi");
     const title = (pdf.splitTextToSize(`FOR ${party!.toUpperCase()}`, column * 0.75) as string[]).slice(0, 2);
     title.forEach((line, l) => kicker(line, x, top + l * 4));
-    rule(x, x + column, top + 20, INK, 0.4);
+    rule(x, x + column, top + 16, INK, 0.4);
     ink(SIZE, INK, true);
-    pdf.text(signer!, x, top + 25.5);
+    pdf.text(signer!, x, top + 21);
     ink(9, MUTED);
-    pdf.text(role!, x, top + 30.5);
-    rule(x, x + column, top + 42, "#9ca3af", 0.25);
+    pdf.text(role!, x, top + 25.5);
+    rule(x, x + column, top + 34, "#9ca3af", 0.25);
     ink(9, MUTED);
-    pdf.text("Date", x, top + 46.5);
+    pdf.text("Date", x, top + 38);
   });
 
   const pages = pdf.getNumberOfPages();
   for (let p = 1; p <= pages; p++) {
     pdf.setPage(p);
     ink(8.5, "#4b5563");
-    pdf.text(`WhatsApp ${WHATSAPP_DISPLAY}`, LEFT, 282);
-    pdf.text("Track: useparcela.com/track", 105, 282, { align: "center" });
-    pdf.text("useparcela.com", RIGHT, 282, { align: "right" });
+    pdf.text(`WhatsApp ${WHATSAPP_DISPLAY}`, LEFT, 285);
+    pdf.text("Track: useparcela.com/track", 105, 285, { align: "center" });
+    pdf.text("useparcela.com", RIGHT, 285, { align: "right" });
     ink(8, MUTED);
-    pdf.text(`Page ${p} of ${pages}`, LEFT, 290.5);
+    pdf.text(`Page ${p} of ${pages}`, LEFT, 291);
     pdf.setFillColor(FOREST);
     pdf.rect(149, 293.4, 61, 3.6, "F");
   }
 
   pdf.setProperties({ title: `Delivery Service Agreement – ${name}`, author: "Parcela" });
-  return new File([pdf.output("blob")], contractFileName(business), { type: "application/pdf" });
 }
 
 export function downloadFile(file: File) {
