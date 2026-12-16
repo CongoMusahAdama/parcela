@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { randomBytes, randomInt, randomUUID } from 'crypto';
+import { keepAlive } from '../common/utils/background.util';
 import { SmsService } from '../sms/sms.service';
 import { HOME_CITY, matchCity } from './delivery-cities';
 import { PushService } from './push.service';
@@ -82,7 +83,7 @@ export class DeliveriesService {
     const row = this.toRow(
       doc.toObject ? (doc.toObject() as DeliveryRowSource) : (doc as DeliveryRowSource),
     );
-    this.afterCreate(row).catch((err) =>
+    keepAlive(this.afterCreate(row)).catch((err) =>
       this.logger.error(`Delivery alerts failed for ${row.reference}: ${String(err)}`),
     );
     return {
@@ -150,7 +151,7 @@ export class DeliveriesService {
       },
     );
     const row = this.toRow(await this.findRaw(orderId));
-    this.notifyCustomerOfStatus(row).catch((err) =>
+    keepAlive(this.notifyCustomerOfStatus(row)).catch((err) =>
       this.logger.error(`Status SMS failed for ${row.reference}: ${String(err)}`),
     );
     return row;
@@ -298,6 +299,23 @@ export class DeliveriesService {
     return out;
   }
 
+  /** Alerts every device that turned on notifications; returns how many got it. */
+  private async pushNewOrder(row: DeliveryRow): Promise<number> {
+    try {
+      return await this.push.sendToAll({
+        title: `New delivery ${row.reference}`,
+        body: `${row.businessName}: ${row.pickupArea} to ${row.dropoffArea}, ${row.item} (${row.size}).${this.priceText(row)}`,
+        url: `/platform/deliveries?order=${encodeURIComponent(row.id)}`,
+        orderId: row.id,
+        tag: `delivery-${row.reference}`,
+        badge: await this.countNew(),
+      });
+    } catch (err) {
+      this.logger.error(`Push failed for ${row.reference}: ${String(err)}`);
+      return 0;
+    }
+  }
+
   private teamPhones(): string[] {
     const list = this.config.get<string>('delivery.alertPhones') ?? '';
     const fallback = this.config.get<string>('platform.adminPhone') ?? '';
@@ -315,6 +333,7 @@ export class DeliveriesService {
   private async afterCreate(row: DeliveryRow) {
     const link = this.trackUrl(row.reference);
 
+    const pushing = this.pushNewOrder(row);
     const [customerSms, businessSms] = await Promise.all([
       this.sms.sendSms(
         row.customerPhone,
@@ -328,19 +347,7 @@ export class DeliveriesService {
       ),
     ]);
 
-    const pushed = await this.push
-      .sendToAll({
-        title: `New delivery ${row.reference}`,
-        body: `${row.businessName}: ${row.pickupArea} to ${row.dropoffArea}, ${row.item} (${row.size}).${this.priceText(row)}`,
-        url: `/platform/deliveries?order=${encodeURIComponent(row.id)}`,
-        orderId: row.id,
-        tag: `delivery-${row.reference}`,
-        badge: await this.countNew(),
-      })
-      .catch((err) => {
-        this.logger.error(`Push failed for ${row.reference}: ${String(err)}`);
-        return 0;
-      });
+    const pushed = await pushing;
 
     const phones = this.teamPhones();
     let teamSms = 0;

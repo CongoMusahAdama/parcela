@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { keepAlive } from '../common/utils/background.util';
 import { normalizeGhanaPhone } from '../common/utils/phone.util';
 
 type MnotifyQuickSmsResponse = {
@@ -31,7 +32,11 @@ export class SmsService {
     return this.config.get<string>('mnotify.baseUrl') ?? 'https://api.mnotify.com/api';
   }
 
-  async sendSms(to: string, message: string): Promise<boolean> {
+  sendSms(to: string, message: string): Promise<boolean> {
+    return keepAlive(this.deliverSms(to, message));
+  }
+
+  private async deliverSms(to: string, message: string): Promise<boolean> {
     const recipient = normalizeGhanaPhone(to);
 
     if (!this.enabled) {

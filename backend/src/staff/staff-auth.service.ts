@@ -10,6 +10,7 @@ import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { SessionRevocationService } from '../common/services/session-revocation.service';
+import { keepAlive } from '../common/utils/background.util';
 import { ensureHashedSecret, verifySecret } from '../common/utils/password.util';
 import {
   LOCAL_DEV_HQ_PASSWORD,
@@ -99,12 +100,12 @@ export class StaffAuthService implements OnModuleInit {
       pin: ensureHashedSecret(record.pin),
     };
     this.accounts.push(secured);
-    void this.persistAccount(secured);
+    void keepAlive(this.persistAccount(secured));
     return toPublicAccount(secured);
   }
 
   saveAccount(record: StaffAccountRecord) {
-    void this.persistAccount(record);
+    void keepAlive(this.persistAccount(record));
   }
 
   removeAccount(accountId: string): boolean {
@@ -113,7 +114,7 @@ export class StaffAuthService implements OnModuleInit {
     this.invalidateAccountTokens(accountId);
     this.accounts.splice(index, 1);
     this.activeStaffSessions.delete(accountId);
-    void this.deleteAccount(accountId);
+    void keepAlive(this.deleteAccount(accountId));
     return true;
   }
 
@@ -166,7 +167,7 @@ export class StaffAuthService implements OnModuleInit {
     const account = this.findAccountById(accountId);
     if (!account) return;
     account.tokensValidAfterMs = Date.now();
-    void this.persistAccount(account);
+    void keepAlive(this.persistAccount(account));
   }
 
   login(phone: string, password: string) {
@@ -194,7 +195,7 @@ export class StaffAuthService implements OnModuleInit {
 
     if (devFirstLogin && !passwordMatches) {
       match.password = ensureHashedSecret(LOCAL_DEV_HQ_PASSWORD);
-      void this.persistAccount(match);
+      void keepAlive(this.persistAccount(match));
     }
 
     const staff = toPublicAccount(match);
@@ -235,7 +236,7 @@ export class StaffAuthService implements OnModuleInit {
 
     if (devFirstLogin && !passwordMatches) {
       match.password = ensureHashedSecret(LOCAL_DEV_HQ_PASSWORD);
-      void this.persistAccount(match);
+      void keepAlive(this.persistAccount(match));
     }
 
     const staff = toPublicAccount(match);
@@ -273,7 +274,7 @@ export class StaffAuthService implements OnModuleInit {
 
     if (devFirstLogin && !pinMatches) {
       match.pin = ensureHashedSecret(LOCAL_DEV_LEAD_PIN);
-      void this.persistAccount(match);
+      void keepAlive(this.persistAccount(match));
     }
 
     const staff = toPublicAccount(match);
@@ -312,7 +313,7 @@ export class StaffAuthService implements OnModuleInit {
     if (!account || account.role !== 'station_staff') return;
 
     account.lastLogoutAt = new Date().toISOString();
-    void this.persistAccount(account);
+    void keepAlive(this.persistAccount(account));
   }
 
   getStaffPresence(accountId: string): StaffPresence {
@@ -331,7 +332,7 @@ export class StaffAuthService implements OnModuleInit {
     const signedInAt = new Date().toISOString();
     this.activeStaffSessions.set(accountId, { accountId, signedInAt });
     account.lastLoginAt = signedInAt;
-    void this.persistAccount(account);
+    void keepAlive(this.persistAccount(account));
   }
 
   private touchStaffSession(accountId: string, tokenIat: number) {
@@ -370,7 +371,7 @@ export class StaffAuthService implements OnModuleInit {
     match.password = ensureHashedSecret(newPassword);
     match.mustChangePassword = false;
     this.invalidateAccountTokens(match.id);
-    void this.persistAccount(match);
+    void keepAlive(this.persistAccount(match));
     return toPublicAccount(match);
   }
 
@@ -396,7 +397,7 @@ export class StaffAuthService implements OnModuleInit {
     match.pin = ensureHashedSecret(trimmedNewPin);
     match.mustChangePassword = false;
     this.invalidateAccountTokens(match.id);
-    void this.persistAccount(match);
+    void keepAlive(this.persistAccount(match));
     return toPublicAccount(match);
   }
 
@@ -408,7 +409,7 @@ export class StaffAuthService implements OnModuleInit {
     match.password = ensureHashedSecret(newPassword);
     match.mustChangePassword = requireChange;
     this.invalidateAccountTokens(accountId);
-    void this.persistAccount(match);
+    void keepAlive(this.persistAccount(match));
     return toPublicAccount(match);
   }
 

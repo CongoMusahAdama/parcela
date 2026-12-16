@@ -58,7 +58,8 @@ function temporaryPassword() {
 /** 0241234567 / +233 24 123 4567 -> 233241234567, or null when it isn't a Ghana number. */
 export function platformPhone(input: string | undefined | null): string | null {
   if (!input?.trim()) return null;
-  const phone = normalizeGhanaPhone(input);
+  // Saved contacts sometimes keep the 0 after the country code: +233 024...
+  const phone = normalizeGhanaPhone(input).replace(/^2330(?=\d{9}$)/, '233');
   return /^233\d{9}$/.test(phone) ? phone : null;
 }
 
