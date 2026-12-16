@@ -4,6 +4,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { randomBytes, randomInt, randomUUID } from 'crypto';
 import { SmsService } from '../sms/sms.service';
+import { HOME_CITY, matchCity } from './delivery-cities';
 import { PushService } from './push.service';
 import type {
   AssignRiderDto,
@@ -58,7 +59,7 @@ export class DeliveriesService {
       pickupCode: String(randomInt(1000, 10000)),
       status: 'new',
       timeline: [{ status: 'new', at: now }],
-      city: 'Sekondi-Takoradi',
+      city: matchCity(clean(dto.dropoffArea)) ?? HOME_CITY,
       businessName: clean(dto.businessName),
       businessPhone: clean(dto.businessPhone),
       pickupArea: clean(dto.pickupArea),

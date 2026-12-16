@@ -18,7 +18,7 @@ import {
   UserRound,
 } from "lucide-react";
 import { BrandMark } from "@/components/home/BrandMark";
-import { AREAS } from "@/components/home/PricingSection";
+import { AREAS, PlaceOptions } from "@/components/home/PricingSection";
 import { PlatformModalShell } from "@/components/platform/PlatformModalShell";
 import { BusinessOrderConnection } from "@/components/platform/BusinessOrderConnection";
 import {
@@ -427,9 +427,7 @@ function AddBusinessModal({
           <label>
             <span className={label}>Area (pickup)</span>
             <select className={field} value={form.area} onChange={(e) => set("area", e.target.value)}>
-              {AREAS.map((a) => (
-                <option key={a.name}>{a.name}</option>
-              ))}
+              <PlaceOptions />
             </select>
           </label>
           <label>

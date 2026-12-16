@@ -1,4 +1,4 @@
-/* Parcela Orders: push notifications + app icon badge for the Platform
+/* Parcela Admin: push notifications + app icon badge for the Platform
    Deliveries page. Scope is /platform/ only. It never caches pages or API
    calls; the dashboard always uses the network. */
 

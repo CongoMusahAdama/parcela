@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Loader2, MessageCircle, MessageSquareText, Phone, PlusCircle, Store } from "lucide-react";
-import { AREAS, SIZES, type SizeId } from "@/components/home/PricingSection";
+import { PlaceOptions, SIZES, type SizeId } from "@/components/home/PricingSection";
 import { PlatformModalShell } from "@/components/platform/PlatformModalShell";
 import {
   createTeamOrderApi,
@@ -255,9 +255,7 @@ export function TeamOrderModal({
                 <span className={label}>Pickup area</span>
                 <select value={form.pickupArea} onChange={(e) => set("pickupArea", e.target.value)} className={field}>
                   <option value="">Choose…</option>
-                  {AREAS.map((a) => (
-                    <option key={a.name}>{a.name}</option>
-                  ))}
+                  <PlaceOptions />
                 </select>
               </label>
               <label className="block">
@@ -294,9 +292,7 @@ export function TeamOrderModal({
               <span className={label}>Area</span>
               <select value={form.dropoffArea} onChange={(e) => set("dropoffArea", e.target.value)} className={field}>
                 <option value="">Choose…</option>
-                {AREAS.map((a) => (
-                  <option key={a.name}>{a.name}</option>
-                ))}
+                <PlaceOptions />
               </select>
             </label>
             <label className="block">

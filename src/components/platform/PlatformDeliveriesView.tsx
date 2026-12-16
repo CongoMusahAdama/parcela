@@ -639,7 +639,7 @@ type InstallPromptEvent =Event & { prompt: () => Promise<void>; userChoice: Prom
 
 /**
  * Website delivery bookings (/book). Refreshes every 30 seconds. Can be
- * installed on a phone as "Parcela Orders": push notification for every new
+ * installed on a phone as "Parcela Admin": push notification for every new
  * order, and the app icon shows how many orders are still unconfirmed.
  */
 export function PlatformDeliveriesView() {
@@ -807,14 +807,14 @@ export function PlatformDeliveriesView() {
     if (pushState === "needs-install") {
       await showValidationAlert({
         title: "Add to Home Screen first",
-        text: "On iPhone, tap the Share button in Safari, choose “Add to Home Screen”, open Parcela Orders from your Home Screen, sign in, then turn on alerts.",
+        text: "On iPhone, tap the Share button in Safari, choose “Add to Home Screen”, open Parcela Admin from your Home Screen, sign in, then turn on alerts.",
       });
       return;
     }
     if (pushState === "blocked") {
       await showValidationAlert({
         title: "Notifications are blocked",
-        text: "Allow notifications for this site (or the Parcela Orders app) in your phone or browser settings, then try again.",
+        text: "Allow notifications for this site (or the Parcela Admin app) in your phone or browser settings, then try again.",
       });
       return;
     }
@@ -952,7 +952,7 @@ export function PlatformDeliveriesView() {
           </p>
           <h1 className="font-display mt-1 hidden text-2xl font-bold tracking-tight text-stone-900 md:block">Deliveries</h1>
           <p className="font-body mt-1.5 hidden max-w-2xl text-sm text-stone-600 md:block">
-            Every delivery in Sekondi-Takoradi: booked on useparcela.com/book, sent by business websites and
+            Every delivery, in every city: booked on useparcela.com/book, sent by business websites and
             stores, booked on a shop&apos;s link, or entered by the team. Refreshes every 30 seconds.
           </p>
         </div>
@@ -1018,7 +1018,7 @@ export function PlatformDeliveriesView() {
             <Smartphone className="size-5" />
           </span>
           <div className="min-w-0 flex-1">
-            <p className="font-display text-sm font-bold text-stone-900">Install Parcela Orders on your phone</p>
+            <p className="font-display text-sm font-bold text-stone-900">Install Parcela Admin on your phone</p>
             <p className="font-body mt-0.5 text-xs leading-relaxed text-stone-600">
               {installEvent
                 ? "Get a notification for every new order, with the number of unconfirmed orders on the app icon."

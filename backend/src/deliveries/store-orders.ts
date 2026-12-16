@@ -1,3 +1,5 @@
+import { matchCity } from './delivery-cities';
+
 /**
  * Shopify and WooCommerce send every new order to the store's private Parcela link
  * (an order webhook). We keep only orders where the customer chose a delivery option
@@ -44,8 +46,10 @@ const str = (v: unknown) => (typeof v === 'string' ? v.trim() : typeof v === 'nu
 const join = (...parts: unknown[]) => parts.map(str).filter(Boolean).join(', ');
 const fullName = (a: Json) => join(a.first_name, a.last_name).replace(', ', ' ') || str(a.name);
 
-/** The first known area mentioned in the address, else the city they typed. */
+/** Another city we serve (the last text is the city), else the first known area mentioned, else what they typed. */
 export function matchArea(...texts: string[]) {
+  const city = matchCity(texts[texts.length - 1] ?? '');
+  if (city) return city;
   const haystack = texts.join(' ').toLowerCase();
   const found = AREAS.find((area) => haystack.includes(area.toLowerCase()));
   return found ?? (texts.find((t) => t.trim().length >= 2)?.trim() || 'Sekondi-Takoradi');

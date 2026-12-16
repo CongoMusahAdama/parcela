@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { ArrowRight, Bike, Clock3, MapPin } from "lucide-react";
+import { ArrowRight, Bike, MapPin } from "lucide-react";
 import Link from "next/link";
 import { BOOKING_PATH } from "@/lib/landing-contact";
 import { Reveal } from "@/components/home/Reveal";
@@ -12,11 +12,56 @@ import { cn } from "@/lib/utils";
 /* coverage and prices before going live. Everything else reads from these. */
 /* ------------------------------------------------------------------------ */
 
-/** The only city we serve right now. */
+/** Our home city: priced area by area. */
 export const SERVICE_CITY = "Sekondi-Takoradi";
 
-/** Cities on the roadmap: shown as "coming soon", not bookable yet. */
-export const COMING_SOON = ["Accra", "Kumasi", "Cape Coast", "Tema", "Tamale"] as const;
+/**
+ * Other cities we deliver to. `fromAccra` is the suggested door-to-door price
+ * range (GH₵) for a standard parcel sent from Accra. Routes without a price are
+ * quoted on WhatsApp. Keep the names in step with DELIVERY_CITIES in the API.
+ */
+export const CITIES: readonly { name: string; fromAccra?: readonly [number, number] }[] = [
+  { name: "Accra" },
+  { name: "Tema" },
+  { name: "Kasoa", fromAccra: [35, 50] },
+  { name: "Winneba", fromAccra: [35, 50] },
+  { name: "Cape Coast", fromAccra: [50, 60] },
+  { name: "Tarkwa", fromAccra: [50, 65] },
+  { name: "Kumasi", fromAccra: [50, 65] },
+  { name: "Sunyani", fromAccra: [55, 70] },
+  { name: "Koforidua", fromAccra: [45, 60] },
+  { name: "Ho", fromAccra: [50, 65] },
+  { name: "Tamale", fromAccra: [70, 90] },
+  { name: "Bolgatanga", fromAccra: [85, 110] },
+  { name: "Wa", fromAccra: [85, 110] },
+];
+
+/** Accra to any area of Sekondi-Takoradi (GH₵). */
+const ACCRA_TO_TAKORADI = [50, 65] as const;
+
+export const isCity = (place: string) => CITIES.some((c) => c.name === place);
+
+/** "Kumasi", or "Anaji, Sekondi-Takoradi" for an area of our home city. */
+export const placeLabel = (place: string) => (isCity(place) ? place : `${place}, ${SERVICE_CITY}`);
+
+/** Options for a place picker: areas of Sekondi-Takoradi, then the other cities. */
+export function PlaceOptions({ otherArea }: { otherArea?: string }) {
+  return (
+    <>
+      <optgroup label={SERVICE_CITY}>
+        {AREAS.map((a) => (
+          <option key={a.name}>{a.name}</option>
+        ))}
+        {otherArea && <option>{otherArea}</option>}
+      </optgroup>
+      <optgroup label="Other cities">
+        {CITIES.map((c) => (
+          <option key={c.name}>{c.name}</option>
+        ))}
+      </optgroup>
+    </>
+  );
+}
 
 /** Areas we cover in Sekondi-Takoradi, with rough coordinates for the estimate. */
 export const AREAS = [
@@ -75,8 +120,23 @@ function roadKm(a: (typeof AREAS)[number], b: (typeof AREAS)[number]) {
 
 const roundTo5 = (n: number) => Math.max(5, Math.round(n / 5) * 5);
 
-/** Price range between two areas, or null when either area is not on the list. */
-export function estimate(fromArea: string, toArea: string, size: SizeId) {
+/**
+ * Price range between two places, or null when we have no set price (we quote
+ * it on WhatsApp). `km` is only known inside Sekondi-Takoradi.
+ */
+export function estimate(
+  fromArea: string,
+  toArea: string,
+  size: SizeId,
+): { km: number | null; low: number; high: number } | null {
+  if (isCity(fromArea) || isCity(toArea)) {
+    // The intercity prices are for a standard parcel sent from Accra.
+    if (fromArea !== "Accra" || size === "large") return null;
+    const range = AREAS.some((a) => a.name === toArea)
+      ? ACCRA_TO_TAKORADI
+      : CITIES.find((c) => c.name === toArea)?.fromAccra;
+    return range ? { km: null, low: range[0], high: range[1] } : null;
+  }
   const from = AREAS.find((a) => a.name === fromArea);
   const to = AREAS.find((a) => a.name === toArea);
   if (!from || !to) return null;
@@ -88,11 +148,11 @@ export function estimate(fromArea: string, toArea: string, size: SizeId) {
 }
 
 const selectClass =
-  "font-body h-12 w-full appearance-none rounded-xl border border-white/15 bg-white/5 px-4 text-sm text-white outline-none transition-colors focus:border-leaf focus:ring-2 focus:ring-leaf/20 [&>option]:text-ink";
+  "font-body h-12 w-full appearance-none rounded-xl border border-white/15 bg-white/5 px-4 text-sm text-white outline-none transition-colors focus:border-leaf focus:ring-2 focus:ring-leaf/20 [&_optgroup]:text-ink [&_option]:text-ink";
 
 /**
- * Where we deliver + price estimate. Sekondi-Takoradi is live; other cities
- * show as "coming soon". The calculator works between areas of the city.
+ * Where we deliver + price estimate: between areas of Sekondi-Takoradi, and
+ * from Accra to other cities. Other routes are quoted on WhatsApp.
  */
 export function PricingSection() {
   const [from, setFrom] = useState<string>("Market Circle");
@@ -128,9 +188,9 @@ export function PricingSection() {
             Where we deliver, and what it costs
           </h2>
           <p className="font-body mt-3 max-w-xl text-sm leading-relaxed text-white/70 sm:text-base">
-            We&apos;re live in {SERVICE_CITY}. Our riders cover Takoradi, Sekondi and the areas
-            around them, and no delivery in the city costs more than GH₵ {MAX_PRICE}. Pick two
-            areas to see an estimate.
+            We&apos;re live in {SERVICE_CITY}, Accra, Kumasi and more cities across Ghana. No delivery
+            within {SERVICE_CITY} costs more than GH₵ {MAX_PRICE}. Pick two places to see an
+            estimate.
           </p>
         </Reveal>
 
@@ -172,44 +232,55 @@ export function PricingSection() {
             </div>
 
             <p className="font-body mt-5 text-xs font-semibold uppercase tracking-[0.12em] text-white/60">
-              Coming soon
+              Also live in
             </p>
             <ul className="mt-2.5 flex flex-wrap gap-2">
-              {COMING_SOON.map((city) => (
-                <li
-                  key={city}
-                  className="font-body inline-flex items-center gap-1.5 rounded-full border border-dashed border-white/25 px-3 py-1.5 text-[13px] text-white/55"
-                >
-                  <Clock3 className="size-3.5" />
-                  {city}
-                </li>
-              ))}
+              {CITIES.map(({ name }) => {
+                const selected = name === from || name === to;
+                return (
+                  <li key={name}>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        // Our set intercity prices start in Accra.
+                        if (name !== "Accra") setFrom("Accra");
+                        setTo(name);
+                      }}
+                      className={cn(
+                        "font-body inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[13px] transition-colors",
+                        selected
+                          ? "border-leaf bg-leaf text-ink"
+                          : "border-white/25 text-white/85 hover:border-leaf/60",
+                      )}
+                    >
+                      <MapPin className={cn("size-3.5", !selected && "text-leaf")} />
+                      {name}
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
             <p className="font-body mt-4 text-xs text-white/60">
-              Area not listed? Message us. If it&apos;s in Sekondi-Takoradi, we can probably reach it.
+              Place not listed? Message us and we&apos;ll tell you if we can reach it.
             </p>
           </Reveal>
 
           <Reveal delay={1}>
             <div className="rounded-[1.5rem] bg-[#0d2f2e] p-5 text-white shadow-[0_30px_70px_rgb(0_0_0/0.35)] ring-1 ring-white/10 sm:p-6">
               <h3 className="font-display text-lg font-medium">Estimate a delivery</h3>
-              <p className="font-body mt-1 text-xs text-white/55">Within {SERVICE_CITY}</p>
+              <p className="font-body mt-1 text-xs text-white/55">Within {SERVICE_CITY}, or between cities</p>
 
               <div className="mt-5 grid grid-cols-2 gap-3">
                 <label className="block">
                   <span className="font-body text-xs text-white/60">Pick up in</span>
                   <select value={from} onChange={(e) => setFrom(e.target.value)} className={cn(selectClass, "mt-1.5")}>
-                    {AREAS.map((a) => (
-                      <option key={a.name}>{a.name}</option>
-                    ))}
+                    <PlaceOptions />
                   </select>
                 </label>
                 <label className="block">
                   <span className="font-body text-xs text-white/60">Deliver to</span>
                   <select value={to} onChange={(e) => setTo(e.target.value)} className={cn(selectClass, "mt-1.5")}>
-                    {AREAS.map((a) => (
-                      <option key={a.name}>{a.name}</option>
-                    ))}
+                    <PlaceOptions />
                   </select>
                 </label>
               </div>
@@ -240,11 +311,15 @@ export function PricingSection() {
                 </p>
               </fieldset>
 
-              {result && (
+              {result ? (
                 <div className="mt-4 rounded-2xl bg-white/[0.06] p-4" aria-live="polite">
                   <div className="flex items-center gap-2 text-xs text-white/60">
-                    <Bike className="size-4 text-leaf" /> By rider
-                    {result.km >= 1 ? ` · about ${Math.round(result.km)} km` : " · same area"}
+                    <Bike className="size-4 text-leaf" />
+                    {result.km === null
+                      ? "Between cities · door to door"
+                      : result.km >= 1
+                        ? `By rider · about ${Math.round(result.km)} km`
+                        : "By rider · same area"}
                   </div>
                   <p className="font-display mt-1.5 text-[2rem] font-medium leading-none text-leaf">
                     GH₵ {result.low}
@@ -255,6 +330,10 @@ export function PricingSection() {
                     Estimate only. We confirm the exact price on WhatsApp before pickup.
                   </p>
                 </div>
+              ) : (
+                <p className="font-body mt-4 rounded-2xl bg-white/[0.06] p-4 text-sm text-white/75" aria-live="polite">
+                  We&apos;ll quote this route on WhatsApp before pickup.
+                </p>
               )}
 
               <Link

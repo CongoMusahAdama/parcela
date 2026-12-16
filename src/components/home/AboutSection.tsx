@@ -25,8 +25,8 @@ const FEATURES: Feature[] = [
   },
   {
     icon: Route,
-    title: "Live in Sekondi-Takoradi",
-    body: "Our riders cover Takoradi, Sekondi and the areas around them. More cities are coming soon.",
+    title: "Live across Ghana",
+    body: "We deliver in Sekondi-Takoradi, Accra, Kumasi, Cape Coast, Tema, Tamale and more cities.",
   },
   {
     icon: Navigation,

@@ -1,14 +1,14 @@
 {
   "id": "/platform/deliveries",
-  "name": "Parcela Orders",
-  "short_name": "Orders",
+  "name": "Parcela Admin",
+  "short_name": "Parcela Admin",
   "description": "Parcela delivery orders for the team, with alerts for every new booking.",
   "start_url": "/platform/deliveries?source=pwa",
   "scope": "/platform/",
   "display": "standalone",
   "background_color": "#133f3e",
   "theme_color": "#133f3e",
-  "orientation": "portrait",
+  "orientation": "any",
   "categories": ["business", "productivity"],
   "icons": [
     { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },

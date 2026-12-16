@@ -33,7 +33,7 @@ export const PLATFORM_NAV_SECTIONS: PlatformNavSection[] = [
         label: "Deliveries",
         href: "/platform/deliveries",
         icon: Bike,
-        description: "Delivery orders in Sekondi-Takoradi.",
+        description: "Delivery orders in every city.",
       },
       {
         label: "Businesses",

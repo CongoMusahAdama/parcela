@@ -119,7 +119,7 @@ export function PlatformOrderBell() {
     on: "Push alerts are on for this device.",
     off: "Push alerts are off on this device.",
     blocked: "Notifications are blocked in this browser's settings.",
-    "needs-install": "On iPhone, add Parcela Orders to the Home Screen first.",
+    "needs-install": "On iPhone, add Parcela Admin to the Home Screen first.",
     unsupported: "This browser can't show push alerts.",
   };
 

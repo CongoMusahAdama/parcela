@@ -5,7 +5,7 @@ import Link from "next/link";
 import { ArrowRight, Bike, CheckCircle2, Loader2, MapPin, Store } from "lucide-react";
 import { LandingFooter } from "@/components/home/LandingFooter";
 import { LandingNavbar } from "@/components/home/LandingNavbar";
-import { AREAS, estimate, MAX_PRICE, SIZES, type SizeId } from "@/components/home/PricingSection";
+import { estimate, isCity, MAX_PRICE, PlaceOptions, SIZES, type SizeId } from "@/components/home/PricingSection";
 import { apiFetch, ApiError } from "@/lib/api-client";
 import { BOOKING_PATH, WHATSAPP_DISPLAY, whatsappLink } from "@/lib/landing-contact";
 import { cn } from "@/lib/utils";
@@ -125,8 +125,8 @@ export function ShopBookingPage({ slug }: { slug: string }) {
           {shop && !booked && (
             <p className="font-body mt-3 text-sm leading-relaxed text-white/70 sm:text-base">
               <Store className="mr-1.5 inline size-4 -translate-y-px text-leaf" />
-              Picked up from {shop.name}, {shop.area}. No delivery in
-              Sekondi-Takoradi costs more than GH₵ {MAX_PRICE}.
+              Picked up from {shop.name}, {shop.area}.
+              {!isCity(shop.area) && ` No delivery within Sekondi-Takoradi costs more than GH₵ ${MAX_PRICE}.`}
             </p>
           )}
         </div>
@@ -208,16 +208,14 @@ export function ShopBookingPage({ slug }: { slug: string }) {
                   />
                 </label>
                 <label className="block">
-                  <span className={label}>Your area</span>
+                  <span className={label}>Your area or city</span>
                   <select
                     value={form.dropoffArea}
                     onChange={(e) => set("dropoffArea", e.target.value)}
                     className={cn(field, "appearance-none")}
                   >
                     <option value="">Choose your area…</option>
-                    {AREAS.map((a) => (
-                      <option key={a.name}>{a.name}</option>
-                    ))}
+                    <PlaceOptions />
                   </select>
                 </label>
                 <label className="block">
@@ -286,8 +284,10 @@ export function ShopBookingPage({ slug }: { slug: string }) {
                 <p className="font-body flex items-center gap-2 text-xs text-white/60">
                   <Bike className="size-4 text-leaf" />
                   {price
-                    ? `${shop.area} → ${form.dropoffArea}${price.km >= 1 ? ` · about ${Math.round(price.km)} km` : ""}`
-                    : "Choose your area to see the price"}
+                    ? `${shop.area} → ${form.dropoffArea}${price.km !== null && price.km >= 1 ? ` · about ${Math.round(price.km)} km` : ""}`
+                    : form.dropoffArea
+                      ? `${shop.area} → ${form.dropoffArea}`
+                      : "Choose your area to see the price"}
                 </p>
                 <p className="font-display mt-1.5 text-2xl font-medium text-leaf">
                   {price ? (
@@ -297,7 +297,10 @@ export function ShopBookingPage({ slug }: { slug: string }) {
                     </>
                   ) : (
                     <span className="flex items-center gap-1.5 text-base text-white/50">
-                      <MapPin className="size-4" /> Up to GH₵ {MAX_PRICE}
+                      <MapPin className="size-4" />
+                      {form.dropoffArea || isCity(shop.area)
+                        ? "We'll confirm the price before pickup"
+                        : `Up to GH₵ ${MAX_PRICE} in the city`}
                     </span>
                   )}
                 </p>

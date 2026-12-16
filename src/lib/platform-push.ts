@@ -4,7 +4,7 @@ import {
   unsubscribeDeliveryPushApi,
 } from "@/lib/platform-api";
 
-/** Service worker for the installable "Parcela Orders" app (push + badge). */
+/** Service worker for the installable "Parcela Admin" app (push + badge). */
 export const PLATFORM_SW_PATH = "/platform-sw.js";
 
 /** Window event the header bell sends so the Deliveries page opens an order. */

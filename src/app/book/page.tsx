@@ -27,7 +27,7 @@ export default function BookPage() {
             Tell us about the order. We&apos;ll handle the rest.
           </h1>
           <p className="font-body mt-4 max-w-xl text-sm leading-relaxed text-white/70 sm:text-base">
-            Deliveries anywhere in Sekondi-Takoradi. Fill in the pickup and delivery details; when
+            Deliveries in Sekondi-Takoradi, Accra, Kumasi and more cities. Fill in the pickup and delivery details; when
             you send, the order goes straight to our team and WhatsApp opens to confirm it.
           </p>
           <AssuranceBadges className="mt-6" />

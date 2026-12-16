@@ -76,7 +76,7 @@ export function LandingFooter({
               {whatsappDisplay}
             </a>
             <p className="font-body mt-4 hidden text-sm leading-relaxed text-white/65 sm:block">
-              Delivery for businesses in Sekondi-Takoradi. We pick up from online stores, shops and
+              Delivery for businesses in Sekondi-Takoradi, Accra, Kumasi and more cities. We pick up from online stores, shops and
               restaurants and deliver to their customers, with tracking all the way.
             </p>
           </div>

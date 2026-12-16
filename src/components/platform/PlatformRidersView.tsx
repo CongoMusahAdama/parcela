@@ -21,7 +21,7 @@ import {
   UserRound,
   Wallet,
 } from "lucide-react";
-import { AREAS } from "@/components/home/PricingSection";
+import { AREAS, PlaceOptions } from "@/components/home/PricingSection";
 import { PlatformModalShell } from "@/components/platform/PlatformModalShell";
 import { RiderAvatar, RiderCardBack, RiderCardFront, RiderCardPrintSheet } from "@/components/platform/RiderIdCard";
 import { buildSampleOrders, buildSampleRiders } from "@/lib/delivery-samples";
@@ -223,9 +223,7 @@ function RiderFormModal({
           <label>
             <span className={label}>Base area *</span>
             <select className={field} value={form.area} onChange={(e) => set("area", e.target.value)}>
-              {AREAS.map((a) => (
-                <option key={a.name}>{a.name}</option>
-              ))}
+              <PlaceOptions />
             </select>
           </label>
           <label>

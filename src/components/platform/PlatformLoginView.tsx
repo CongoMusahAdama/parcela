@@ -6,6 +6,7 @@ import { Lock, UserRound } from "lucide-react";
 import { Logo } from "@/components/brand/Logo";
 import { PlatformAuthBrandPanel } from "@/components/platform/PlatformAuthBrandPanel";
 import { PlatformAuthField } from "@/components/platform/PlatformAuthField";
+import { PlatformInstallButton } from "@/components/platform/PlatformInstallButton";
 import { useClientReady } from "@/hooks/use-client-ready";
 import {
   PLATFORM_DEMO_EMAIL,
@@ -123,6 +124,8 @@ export function PlatformLoginView() {
                 {isSubmitting ? "Signing in…" : "Sign in"}
               </button>
             </form>
+
+            <PlatformInstallButton />
 
             <p className="font-body mt-4 text-center text-xs leading-relaxed text-stone-500">
               Parcela team only. Got a temporary password? Sign in with it and you&apos;ll choose your

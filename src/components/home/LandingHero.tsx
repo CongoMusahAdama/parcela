@@ -18,7 +18,7 @@ const SLIDES = [
   },
   {
     src: "/landing/hero-bus-hd.jpg",
-    label: "More cities coming soon",
+    label: "Delivery between cities",
     position: "object-[75%_center] sm:object-[68%_center]",
   },
 ] as const;

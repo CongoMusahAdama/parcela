@@ -23,7 +23,7 @@ const STEPS: Array<{
     title: "Pick up",
     tag: "Rider",
     description:
-      "A Parcela rider collects it from your shop, anywhere in Sekondi-Takoradi.",
+      "A Parcela rider collects it from your shop.",
     icon: Bike,
     tone: "navy",
   },
@@ -171,7 +171,7 @@ export function HowItWorksSection() {
             <Reveal delay={2}>
               <p className="font-body mt-4 max-w-md text-sm leading-relaxed text-muted sm:text-base">
                 Every order gets a rider, a tracking code and a clear path from pickup to the
-                door, anywhere in Sekondi-Takoradi.
+                door, in your city or to another one.
               </p>
             </Reveal>
           </div>
@@ -184,7 +184,7 @@ export function HowItWorksSection() {
               </div>
               <div className="flex h-14 flex-col justify-center bg-[#eef3ee] px-5">
                 <span className="font-display text-sm font-semibold text-foreground">Between cities</span>
-                <span className="font-body text-xs text-muted">Coming soon</span>
+                <span className="font-body text-xs text-muted">Live now</span>
               </div>
             </div>
           </Reveal>

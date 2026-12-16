@@ -15,7 +15,7 @@ import {
   Store,
   UserRound,
 } from "lucide-react";
-import { AREAS, SERVICE_CITY, SIZES, estimate, type SizeId } from "@/components/home/PricingSection";
+import { AREAS, CITIES, PlaceOptions, SIZES, estimate, isCity, placeLabel, type SizeId } from "@/components/home/PricingSection";
 import { apiFetch } from "@/lib/api-client";
 import { WHATSAPP_DISPLAY, whatsappLink } from "@/lib/landing-contact";
 import { cn } from "@/lib/utils";
@@ -23,7 +23,7 @@ import { cn } from "@/lib/utils";
 type SavedOrder = { reference: string; pickupCode: string; trackUrl: string };
 
 const OTHER_AREA = "Other area (tell us in the address)";
-const AREA_OPTIONS = [...AREAS.map((a) => a.name), OTHER_AREA];
+const AREA_OPTIONS: string[] = [...AREAS.map((a) => a.name), OTHER_AREA, ...CITIES.map((c) => c.name)];
 
 const STEPS = [
   { title: "Pick up", hint: "Where should the rider collect the parcel?", icon: Store },
@@ -203,11 +203,11 @@ export function BookingForm() {
       "",
       `*Business:* ${v.business.trim()}, ${v.contactPhone.trim()}`,
       "",
-      `*Pick up:* ${v.fromArea}, ${SERVICE_CITY}`,
+      `*Pick up:* ${placeLabel(v.fromArea)}`,
       v.pickupAddress.trim(),
       "",
       `*Deliver to:* ${v.customerName.trim()}, ${v.customerPhone.trim()}`,
-      `${v.toArea}, ${SERVICE_CITY}`,
+      `${placeLabel(v.toArea)}`,
       v.deliveryAddress.trim(),
       "",
       `*Parcel:* ${v.item.trim()} (${sizeLabel})`,
@@ -379,15 +379,13 @@ export function BookingForm() {
                 <Field label="Your phone" error={errorFor("contactPhone")}>
                   <input {...input("contactPhone")} type="tel" inputMode="tel" autoComplete="tel" placeholder="024 123 4567" />
                 </Field>
-                <Field label="Area">
+                <Field label="Area or city">
                   <select
                     value={values.fromArea}
                     onChange={(e) => set("fromArea", e.target.value)}
                     className={cn(inputClass, "border-slate-900/12")}
                   >
-                    {AREA_OPTIONS.map((c) => (
-                      <option key={c}>{c}</option>
-                    ))}
+                    <PlaceOptions otherArea={OTHER_AREA} />
                   </select>
                 </Field>
                 <Field label="Pickup address or landmark" error={errorFor("pickupAddress")} className="sm:col-span-2">
@@ -404,15 +402,13 @@ export function BookingForm() {
                 <Field label="Customer's phone" error={errorFor("customerPhone")}>
                   <input {...input("customerPhone")} type="tel" inputMode="tel" placeholder="024 123 4567" />
                 </Field>
-                <Field label="Area">
+                <Field label="Area or city">
                   <select
                     value={values.toArea}
                     onChange={(e) => set("toArea", e.target.value)}
                     className={cn(inputClass, "border-slate-900/12")}
                   >
-                    {AREA_OPTIONS.map((c) => (
-                      <option key={c}>{c}</option>
-                    ))}
+                    <PlaceOptions otherArea={OTHER_AREA} />
                   </select>
                 </Field>
                 <Field label="Delivery address or landmark" error={errorFor("deliveryAddress")}>
@@ -575,7 +571,8 @@ export function BookingForm() {
                 {quote.high > quote.low && quote.high}
               </p>
               <p className="font-body mt-3 flex items-center gap-2 text-xs text-white/60">
-                <Bike className="size-4 shrink-0 text-leaf" /> {values.fromArea} to {values.toArea}, by rider
+                <Bike className="size-4 shrink-0 text-leaf" /> {values.fromArea} to {values.toArea}
+                {isCity(values.fromArea) || isCity(values.toArea) ? ", door to door" : ", by rider"}
               </p>
             </>
           ) : (
