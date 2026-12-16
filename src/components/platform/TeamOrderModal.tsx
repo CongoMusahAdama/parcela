@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { Loader2, MessageCircle, MessageSquareText, Phone, PlusCircle, Store } from "lucide-react";
-import { PlaceOptions, SIZES, type SizeId } from "@/components/home/PricingSection";
+import { SIZES, type SizeId } from "@/components/home/PricingSection";
+import { PlaceInput, PlaceSuggestions, pickupPointsOf, pickupSummary } from "@/components/platform/PickupPlaces";
 import { PlatformModalShell } from "@/components/platform/PlatformModalShell";
 import {
   createTeamOrderApi,
@@ -46,6 +47,7 @@ export function TeamOrderModal({
   const [businesses, setBusinesses] = useState<DeliveryBusinessRow[]>([]);
   const [businessId, setBusinessId] = useState<string>(presetBusinessId ?? "");
   const [channel, setChannel] = useState<TeamOrderChannel>("whatsapp");
+  const [pickupIndex, setPickupIndex] = useState<number | null>(null);
   const [saving, setSaving] = useState(false);
   const [form, setForm] = useState({
     businessName: "",
@@ -79,6 +81,10 @@ export function TeamOrderModal({
   }, [sample]);
 
   const business = useMemo(() => businesses.find((b) => b.id === businessId) ?? null, [businesses, businessId]);
+  const places = business ? pickupPointsOf(business) : [];
+  // With several places the team must say which one; with one there is nothing to ask.
+  const placeIndex = places.length === 1 ? 0 : pickupIndex;
+  const place = placeIndex === null ? null : (places[placeIndex] ?? null);
 
   // The channel the business normally uses.
   useEffect(() => {
@@ -92,8 +98,8 @@ export function TeamOrderModal({
       ? {
           businessName: business.name,
           businessPhone: business.phone,
-          pickupArea: business.area,
-          pickupAddress: business.address || business.area,
+          pickupArea: place?.area ?? "",
+          pickupAddress: place?.address || place?.area || "",
         }
       : {
           businessName: form.businessName.trim(),
@@ -103,13 +109,15 @@ export function TeamOrderModal({
         };
     const problem = !businessId
       ? "Choose the business, or pick “Not listed”."
+      : business && !place
+        ? "Choose which pickup place the rider should go to."
       : !pickup.businessName || !PHONE.test(pickup.businessPhone) || !pickup.pickupArea
         ? "Add the business name, phone and pickup area."
         : form.customerName.trim().length < 2
           ? "Add the customer's name."
           : !PHONE.test(form.customerPhone.trim())
             ? "Add the customer's phone number, so they get the tracking SMS."
-            : !form.dropoffArea || form.dropoffAddress.trim().length < 2
+            : form.dropoffArea.trim().length < 2 || form.dropoffAddress.trim().length < 2
               ? "Add where it goes: the area and the address or landmark."
               : form.item.trim().length < 2
                 ? "Say what the parcel is, e.g. “2 dresses”."
@@ -128,10 +136,11 @@ export function TeamOrderModal({
       const created = await createTeamOrderApi({
         ...pickup,
         businessId: business?.id,
+        pickupPoint: business && placeIndex !== null ? placeIndex : undefined,
         orderNumber: form.orderNumber.trim() || undefined,
         customerName: form.customerName.trim(),
         customerPhone: form.customerPhone.trim(),
-        dropoffArea: form.dropoffArea,
+        dropoffArea: form.dropoffArea.trim(),
         dropoffAddress: form.dropoffAddress.trim(),
         item: form.item.trim(),
         size: form.size,
@@ -184,6 +193,7 @@ export function TeamOrderModal({
       }
     >
       <form id="team-order-form" onSubmit={(e) => void submit(e)} className="space-y-5">
+        <PlaceSuggestions />
         <fieldset>
           <legend className={label}>Came in by</legend>
           <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
@@ -211,11 +221,14 @@ export function TeamOrderModal({
           <div className="mt-2 grid gap-3 sm:grid-cols-[1fr_9rem]">
             <label className="block">
               <span className={label}>Business</span>
-              <select value={businessId} onChange={(e) => setBusinessId(e.target.value)} className={field}>
+              <select value={businessId} onChange={(e) => {
+                  setBusinessId(e.target.value);
+                  setPickupIndex(null);
+                }} className={field}>
                 <option value="">Choose the business…</option>
                 {businesses.map((b) => (
                   <option key={b.id} value={b.id}>
-                    {b.name} · {b.area}
+                    {b.name} · {pickupSummary(b)}
                   </option>
                 ))}
                 <option value={OTHER}>Not listed: type it in</option>
@@ -231,9 +244,28 @@ export function TeamOrderModal({
               />
             </label>
           </div>
+          {business && places.length > 1 && (
+            <label className="mt-3 block">
+              <span className={label}>Which pickup place?</span>
+              <select
+                value={pickupIndex ?? ""}
+                onChange={(e) => setPickupIndex(e.target.value === "" ? null : Number(e.target.value))}
+                className={field}
+              >
+                <option value="">Choose the place…</option>
+                {places.map((p, i) => (
+                  <option key={i} value={i}>
+                    {p.area}
+                    {p.address ? ` · ${p.address}` : ""}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           {business && (
             <p className="font-body mt-2 text-xs text-stone-500">
-              {business.address || business.area} · {business.phone}
+              {place ? `${place.address || place.area} · ` : ""}
+              {business.phone}
             </p>
           )}
           {businessId === OTHER && (
@@ -253,10 +285,7 @@ export function TeamOrderModal({
               </label>
               <label className="block">
                 <span className={label}>Pickup area</span>
-                <select value={form.pickupArea} onChange={(e) => set("pickupArea", e.target.value)} className={field}>
-                  <option value="">Choose…</option>
-                  <PlaceOptions />
-                </select>
+                <PlaceInput value={form.pickupArea} onChange={(v) => set("pickupArea", v)} className={field} />
               </label>
               <label className="block">
                 <span className={label}>Pickup address</span>
@@ -290,10 +319,7 @@ export function TeamOrderModal({
             </label>
             <label className="block">
               <span className={label}>Area</span>
-              <select value={form.dropoffArea} onChange={(e) => set("dropoffArea", e.target.value)} className={field}>
-                <option value="">Choose…</option>
-                <PlaceOptions />
-              </select>
+              <PlaceInput value={form.dropoffArea} onChange={(v) => set("dropoffArea", v)} className={field} />
             </label>
             <label className="block">
               <span className={label}>Address or landmark</span>

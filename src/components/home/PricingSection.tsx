@@ -39,7 +39,17 @@ export const CITIES: readonly { name: string; fromAccra?: readonly [number, numb
 /** Accra to any area of Sekondi-Takoradi (GH₵). */
 const ACCRA_TO_TAKORADI = [50, 65] as const;
 
-export const isCity = (place: string) => CITIES.some((c) => c.name === place);
+/** Our city in a typed place: "Kumasi" or "Adum, Kumasi" -> "Kumasi". Null for areas of Sekondi-Takoradi. */
+export function cityOf(place: string): string | null {
+  const text = place.trim().toLowerCase();
+  const city = CITIES.find(({ name }) => {
+    const n = name.toLowerCase();
+    return text === n || text.endsWith(` ${n}`) || text.endsWith(`,${n}`);
+  });
+  return city?.name ?? null;
+}
+
+export const isCity = (place: string) => cityOf(place) !== null;
 
 /** "Kumasi", or "Anaji, Sekondi-Takoradi" for an area of our home city. */
 export const placeLabel = (place: string) => (isCity(place) ? place : `${place}, ${SERVICE_CITY}`);
@@ -129,12 +139,14 @@ export function estimate(
   toArea: string,
   size: SizeId,
 ): { km: number | null; low: number; high: number } | null {
-  if (isCity(fromArea) || isCity(toArea)) {
+  const fromCity = cityOf(fromArea);
+  const toCity = cityOf(toArea);
+  if (fromCity || toCity) {
     // The intercity prices are for a standard parcel sent from Accra.
-    if (fromArea !== "Accra" || size === "large") return null;
+    if (fromCity !== "Accra" || size === "large") return null;
     const range = AREAS.some((a) => a.name === toArea)
       ? ACCRA_TO_TAKORADI
-      : CITIES.find((c) => c.name === toArea)?.fromAccra;
+      : CITIES.find((c) => c.name === toCity)?.fromAccra;
     return range ? { km: null, low: range[0], high: range[1] } : null;
   }
   const from = AREAS.find((a) => a.name === fromArea);

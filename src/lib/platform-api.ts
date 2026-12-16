@@ -499,6 +499,9 @@ export async function updateDeliverySettingsApi(commissionPercent: number): Prom
 export type SetupType = "your-website" | "shopify-woocommerce" | "instagram" | "whatsapp" | "sms-alerts";
 export type BusinessStatus = "lead" | "setting_up" | "live" | "paused";
 
+/** A place riders collect from: an area or city (picked or typed) and the address there. */
+export type PickupPoint = { area: string; address?: string };
+
 export type DeliveryBusinessRow = {
   id: string;
   name: string;
@@ -507,6 +510,8 @@ export type DeliveryBusinessRow = {
   email: string | null;
   area: string;
   address: string | null;
+  /** All pickup places; the first is the main one (same as area + address). */
+  pickupPoints?: PickupPoint[];
   setupType: SetupType;
   status: BusinessStatus;
   checklist: string[];
@@ -533,6 +538,7 @@ export type BusinessInput = {
   email?: string;
   area: string;
   address?: string;
+  pickupPoints?: PickupPoint[];
   setupType: SetupType;
   storeLink?: string;
   notes?: string;
@@ -641,6 +647,8 @@ export async function sendBusinessTestOrderApi(id: string) {
 export type TeamOrderChannel = "whatsapp" | "sms" | "phone" | "walk-in";
 
 export type TeamOrderInput = {
+  /** Position of the chosen pickup place when a listed business has several. */
+  pickupPoint?: number;
   businessId?: string;
   businessName: string;
   businessPhone: string;

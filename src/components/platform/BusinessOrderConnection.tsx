@@ -57,6 +57,7 @@ await fetch("${incomingUrl()}", {
     orderNumber: order.number,          // their own order number (optional)
     customerName: order.customer.name,
     customerPhone: order.customer.phone,
+    pickupArea: order.branch,           // optional: one of their pickup places, e.g. "Adum, Kumasi"
     dropoffArea: order.delivery.area,   // e.g. "Anaji"
     dropoffAddress: order.delivery.address,
     item: order.summary,                // e.g. "2 dresses"

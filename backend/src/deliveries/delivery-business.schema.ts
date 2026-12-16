@@ -16,6 +16,8 @@ export type SetupType = (typeof SETUP_TYPES)[number];
 export const BUSINESS_STATUSES = ['lead', 'setting_up', 'live', 'paused'] as const;
 export type BusinessStatus = (typeof BUSINESS_STATUSES)[number];
 
+export type PickupPoint = { area: string; address?: string };
+
 /** A business onboarded to use Parcela delivery. */
 @Schema({ collection: 'delivery_businesses', timestamps: true })
 export class DeliveryBusiness {
@@ -39,6 +41,10 @@ export class DeliveryBusiness {
 
   @Prop()
   address?: string;
+
+  /** Every place riders can collect from. The first is the main one and matches area + address. */
+  @Prop({ type: [{ area: String, address: String, _id: false }], default: [] })
+  pickupPoints?: PickupPoint[];
 
   @Prop({ required: true, enum: SETUP_TYPES })
   setupType!: SetupType;

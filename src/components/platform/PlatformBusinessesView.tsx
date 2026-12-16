@@ -18,7 +18,13 @@ import {
   UserRound,
 } from "lucide-react";
 import { BrandMark } from "@/components/home/BrandMark";
-import { AREAS, PlaceOptions } from "@/components/home/PricingSection";
+import {
+  checkPickupPoints,
+  PickupPlacesCard,
+  PickupPlacesEditor,
+  pickupPointsOf,
+  pickupSummary,
+} from "@/components/platform/PickupPlaces";
 import { PlatformModalShell } from "@/components/platform/PlatformModalShell";
 import { BusinessOrderConnection } from "@/components/platform/BusinessOrderConnection";
 import {
@@ -40,6 +46,7 @@ import {
   type BusinessStatus,
   type DeliveryBusinessRow,
   type DeliveryOrderRow,
+  type PickupPoint,
   type SetupType,
 } from "@/lib/platform-api";
 import { formatPlatformWhen } from "@/lib/platform-demo";
@@ -119,7 +126,16 @@ function ProgressBar({ type, checklist }: { type: SetupType; checklist: string[]
   );
 }
 
-/** Checklist, status and setup guide for one business. */
+type BusinessPatch = {
+  status?: BusinessStatus;
+  checklist?: string[];
+  notes?: string;
+  area?: string;
+  address?: string;
+  pickupPoints?: PickupPoint[];
+};
+
+/** Checklist, pickup places, status and setup guide for one business. */
 function BusinessDetails({
   business,
   orders,
@@ -130,7 +146,7 @@ function BusinessDetails({
 }: {
   business: DeliveryBusinessRow;
   orders: DeliveryOrderRow[];
-  onSave: (patch: { status?: BusinessStatus; checklist?: string[]; notes?: string }) => void;
+  onSave: (patch: BusinessPatch) => void;
   onReplace: (row: DeliveryBusinessRow) => void;
   sample: boolean;
   saving: boolean;
@@ -149,6 +165,7 @@ function BusinessDetails({
 
   return (
     <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-[1.2fr_1fr] [&>*]:min-w-0">
+      <div className="space-y-3">
       <div className="rounded-xl border border-stone-200 bg-white p-4">
         <div className="flex items-center justify-between gap-2">
           <h3 className="font-display text-sm font-bold text-stone-900">Setup checklist</h3>
@@ -189,6 +206,12 @@ function BusinessDetails({
             );
           })}
         </ul>
+      </div>
+        <PickupPlacesCard
+          business={business}
+          saving={saving}
+          onSave={(points) => onSave({ pickupPoints: points, area: points[0]!.area, address: points[0]!.address ?? "" })}
+        />
       </div>
 
       <div className="space-y-3">
@@ -282,7 +305,7 @@ const EMPTY_FORM: BusinessInput = {
   contactName: "",
   phone: "",
   email: "",
-  area: AREAS[0].name,
+  area: "",
   address: "",
   setupType: "whatsapp",
   storeLink: "",
@@ -298,6 +321,7 @@ function AddBusinessModal({
   onCreate: (input: BusinessInput) => Promise<void>;
 }) {
   const [form, setForm] = useState<BusinessInput>(EMPTY_FORM);
+  const [points, setPoints] = useState<PickupPoint[]>([{ area: "", address: "" }]);
   const [saving, setSaving] = useState(false);
   const set = <K extends keyof BusinessInput>(key: K, value: BusinessInput[K]) => setForm((f) => ({ ...f, [key]: value }));
   const field =
@@ -316,10 +340,16 @@ function AddBusinessModal({
       await showValidationAlert({ title: "Add the basics", text: "Business name and a phone number like 024 123 4567 are required." });
       return;
     }
+    const pickup = checkPickupPoints(points);
+    if (pickup.problem) {
+      await showValidationAlert({ title: "Check the pickup places", text: pickup.problem });
+      return;
+    }
     setSaving(true);
     try {
+      const main = pickup.points[0]!;
       const clean = Object.fromEntries(
-        Object.entries(form).map(([k, v]) => [k, typeof v === "string" && v.trim() === "" ? undefined : v]),
+        Object.entries({ ...form, area: main.area, address: main.address, pickupPoints: pickup.points }).map(([k, v]) => [k, typeof v === "string" && v.trim() === "" ? undefined : v]),
       ) as BusinessInput;
       await onCreate(clean);
     } finally {
@@ -424,16 +454,14 @@ function AddBusinessModal({
             <span className={label}>Email</span>
             <input className={field} value={form.email} onChange={(e) => set("email", e.target.value)} type="email" />
           </label>
-          <label>
-            <span className={label}>Area (pickup)</span>
-            <select className={field} value={form.area} onChange={(e) => set("area", e.target.value)}>
-              <PlaceOptions />
-            </select>
-          </label>
-          <label>
-            <span className={label}>Pickup address</span>
-            <input className={field} value={form.address} onChange={(e) => set("address", e.target.value)} placeholder="Shop, street, landmark" />
-          </label>
+          <div className="sm:col-span-2">
+            <span className={label}>Pickup places *</span>
+            <p className="font-body mb-2 text-xs text-stone-500">
+              Pick from the list or type any place, like “Adum, Kumasi”. End with the city when it isn&apos;t in
+              Sekondi-Takoradi. Add every branch riders can collect from.
+            </p>
+            <PickupPlacesEditor points={points} onChange={setPoints} />
+          </div>
           {linkHint[form.setupType] && (
             <label className="sm:col-span-2">
               <span className={label}>{linkHint[form.setupType]}</span>
@@ -520,7 +548,7 @@ export function PlatformBusinessesView() {
     return rows.filter(
       (b) =>
         (filter === "all" || b.status === filter) &&
-        (!q || [b.name, b.contactName, b.phone, b.area, SETUP_LABEL[b.setupType]].join(" ").toLowerCase().includes(q)),
+        (!q || [b.name, b.contactName, b.phone, ...pickupPointsOf(b).flatMap((p) => [p.area, p.address]), SETUP_LABEL[b.setupType]].join(" ").toLowerCase().includes(q)),
     );
   }, [rows, filter, query]);
 
@@ -530,7 +558,7 @@ export function PlatformBusinessesView() {
     else setLiveRows(swap);
   }
 
-  async function save(b: DeliveryBusinessRow, patch: { status?: BusinessStatus; checklist?: string[]; notes?: string }) {
+  async function save(b: DeliveryBusinessRow, patch: BusinessPatch) {
     if (sample) {
       replace({
         ...b,
@@ -560,6 +588,7 @@ export function PlatformBusinessesView() {
         email: input.email ?? null,
         area: input.area,
         address: input.address ?? null,
+        pickupPoints: input.pickupPoints,
         setupType: input.setupType,
         status: "setting_up",
         checklist: [],
@@ -735,7 +764,7 @@ export function PlatformBusinessesView() {
                       <span className="font-display block truncate text-[15px] font-bold text-stone-900">{b.name}</span>
                       <span className="font-body block truncate text-xs text-stone-500">
                         {b.contactName ? `${b.contactName} · ` : ""}
-                        {b.area}
+                        {pickupSummary(b)}
                       </span>
                     </span>
                     <span className={cn("font-display shrink-0 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase tracking-wide", BUSINESS_STATUS_META[b.status].tone)}>
@@ -848,7 +877,7 @@ export function PlatformBusinessesView() {
                         <td className="px-3 py-3">
                           <SetupChip type={b.setupType} />
                         </td>
-                        <td className="font-body px-3 py-3 text-sm text-stone-700">{b.area}</td>
+                        <td className="font-body px-3 py-3 text-sm text-stone-700">{pickupSummary(b)}</td>
                         <td className="px-3 py-3">
                           <span className={cn("font-display whitespace-nowrap rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide", BUSINESS_STATUS_META[b.status].tone)}>
                             {BUSINESS_STATUS_META[b.status].label}

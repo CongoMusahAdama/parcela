@@ -18,8 +18,13 @@ export const DELIVERY_CITIES = [
   'Wa',
 ];
 
-/** The city name when the text is exactly one of our other cities. */
+/** Our city in a typed place: 'Kumasi' or 'Adum, Kumasi' -> 'Kumasi'. */
 export function matchCity(text: string) {
   const value = text.trim().toLowerCase();
-  return DELIVERY_CITIES.find((city) => city.toLowerCase() === value);
+  return DELIVERY_CITIES.find((name) => {
+    const city = name.toLowerCase();
+    return (
+      value === city || value.endsWith(` ${city}`) || value.endsWith(`,${city}`)
+    );
+  });
 }

@@ -10,7 +10,7 @@ import { apiFetch, ApiError } from "@/lib/api-client";
 import { BOOKING_PATH, WHATSAPP_DISPLAY, whatsappLink } from "@/lib/landing-contact";
 import { cn } from "@/lib/utils";
 
-type Shop = { slug: string; name: string; area: string; open: boolean };
+type Shop = { slug: string; name: string; area: string; areas?: string[]; open: boolean };
 type Booked = { reference: string; trackUrl: string };
 
 const PHONE = /^[+0-9 ]{9,16}$/;
@@ -37,6 +37,11 @@ export function ShopBookingPage({ slug }: { slug: string }) {
     size: "small" as SizeId,
     notes: "",
   });
+  /** Which of the shop's pickup places, when it has more than one. */
+  const [branch, setBranch] = useState<number | null>(null);
+  const branches = shop?.areas?.length ? shop.areas : shop ? [shop.area] : [];
+  const branchIndex = branches.length === 1 ? 0 : branch;
+  const from = branchIndex === null ? null : (branches[branchIndex] ?? null);
   const set = <K extends keyof typeof form>(key: K, value: (typeof form)[K]) => {
     setForm((f) => ({ ...f, [key]: value }));
     setError(null);
@@ -57,8 +62,8 @@ export function ShopBookingPage({ slug }: { slug: string }) {
   }, [slug]);
 
   const price = useMemo(
-    () => (shop && form.dropoffArea ? estimate(shop.area, form.dropoffArea, form.size) : null),
-    [shop, form.dropoffArea, form.size],
+    () => (from && form.dropoffArea ? estimate(from, form.dropoffArea, form.size) : null),
+    [from, form.dropoffArea, form.size],
   );
 
   async function submit(e: FormEvent) {
@@ -68,7 +73,9 @@ export function ShopBookingPage({ slug }: { slug: string }) {
         ? "Add your name."
         : !PHONE.test(form.customerPhone.trim())
           ? "Add your phone number. We text you the tracking link."
-          : !form.dropoffArea
+          : !from
+            ? "Choose the branch you bought from."
+            : !form.dropoffArea
             ? "Choose your area."
             : form.dropoffAddress.trim().length < 2
               ? "Add your address or a landmark, so the rider finds you."
@@ -91,6 +98,7 @@ export function ShopBookingPage({ slug }: { slug: string }) {
           item: form.item.trim(),
           size: form.size,
           notes: form.notes.trim() || undefined,
+          pickupPoint: branches.length > 1 ? branchIndex : undefined,
           estimateLow: price?.low,
           estimateHigh: price?.high,
         }),
@@ -125,8 +133,9 @@ export function ShopBookingPage({ slug }: { slug: string }) {
           {shop && !booked && (
             <p className="font-body mt-3 text-sm leading-relaxed text-white/70 sm:text-base">
               <Store className="mr-1.5 inline size-4 -translate-y-px text-leaf" />
-              Picked up from {shop.name}, {shop.area}.
-              {!isCity(shop.area) && ` No delivery within Sekondi-Takoradi costs more than GH₵ ${MAX_PRICE}.`}
+              Picked up from {shop.name}
+              {branches.length === 1 ? `, ${shop.area}.` : ". Choose the branch below."}
+              {branches.every((a) => !isCity(a)) && ` No delivery within Sekondi-Takoradi costs more than GH₵ ${MAX_PRICE}.`}
             </p>
           )}
         </div>
@@ -230,6 +239,30 @@ export function ShopBookingPage({ slug }: { slug: string }) {
                 </label>
               </div>
 
+              {branches.length > 1 && (
+                <label className="block">
+                  <span className={label}>Which branch did you buy from?</span>
+                  <select
+                    value={branch ?? ""}
+                    onChange={(e) => {
+                      setBranch(e.target.value === "" ? null : Number(e.target.value));
+                      setError(null);
+                    }}
+                    className={cn(field, "appearance-none")}
+                  >
+                    <option value="">Choose the branch…</option>
+                    {branches.map((area, i) => {
+                      const before = branches.slice(0, i).filter((a) => a === area).length;
+                      return (
+                        <option key={i} value={i}>
+                          {before > 0 ? `${area} (${before + 1})` : area}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </label>
+              )}
+
               <label className="block">
                 <span className={label}>What did you buy?</span>
                 <input
@@ -284,9 +317,9 @@ export function ShopBookingPage({ slug }: { slug: string }) {
                 <p className="font-body flex items-center gap-2 text-xs text-white/60">
                   <Bike className="size-4 text-leaf" />
                   {price
-                    ? `${shop.area} → ${form.dropoffArea}${price.km !== null && price.km >= 1 ? ` · about ${Math.round(price.km)} km` : ""}`
+                    ? `${from ?? shop.name} → ${form.dropoffArea}${price.km !== null && price.km >= 1 ? ` · about ${Math.round(price.km)} km` : ""}`
                     : form.dropoffArea
-                      ? `${shop.area} → ${form.dropoffArea}`
+                      ? `${from ?? shop.name} → ${form.dropoffArea}`
                       : "Choose your area to see the price"}
                 </p>
                 <p className="font-display mt-1.5 text-2xl font-medium text-leaf">
@@ -298,7 +331,7 @@ export function ShopBookingPage({ slug }: { slug: string }) {
                   ) : (
                     <span className="flex items-center gap-1.5 text-base text-white/50">
                       <MapPin className="size-4" />
-                      {form.dropoffArea || isCity(shop.area)
+                      {form.dropoffArea || branches.some(isCity)
                         ? "We'll confirm the price before pickup"
                         : `Up to GH₵ ${MAX_PRICE} in the city`}
                     </span>

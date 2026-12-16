@@ -1,5 +1,7 @@
+import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
+  ArrayMinSize,
   IsArray,
   IsEmail,
   IsIn,
@@ -8,10 +10,19 @@ import {
   Matches,
   MaxLength,
   MinLength,
+  ValidateNested,
 } from 'class-validator';
 import { BUSINESS_STATUSES, SETUP_TYPES } from './delivery-business.schema';
 
 const PHONE = /^[+0-9 ]{9,16}$/;
+
+export class PickupPointDto {
+  @IsString() @MinLength(2) @MaxLength(80)
+  area!: string;
+
+  @IsOptional() @IsString() @MaxLength(240)
+  address?: string;
+}
 
 export class CreateBusinessDto {
   @IsString() @MinLength(2) @MaxLength(120)
@@ -31,6 +42,10 @@ export class CreateBusinessDto {
 
   @IsOptional() @IsString() @MaxLength(240)
   address?: string;
+
+  /** All pickup places, main one first. Replaces area + address when sent. */
+  @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => PickupPointDto)
+  pickupPoints?: PickupPointDto[];
 
   @IsIn(SETUP_TYPES)
   setupType!: (typeof SETUP_TYPES)[number];
@@ -60,6 +75,10 @@ export class UpdateBusinessDto {
 
   @IsOptional() @IsString() @MaxLength(240)
   address?: string;
+
+  /** All pickup places, main one first. Replaces area + address when sent. */
+  @IsOptional() @IsArray() @ArrayMinSize(1) @ArrayMaxSize(30) @ValidateNested({ each: true }) @Type(() => PickupPointDto)
+  pickupPoints?: PickupPointDto[];
 
   @IsOptional() @IsIn(SETUP_TYPES)
   setupType?: (typeof SETUP_TYPES)[number];

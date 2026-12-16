@@ -106,6 +106,10 @@ export class DeliverySettingsDto {
  * name, phone and pickup address come from its Parcela profile.
  */
 export class IncomingOrderDto {
+  /** Which pickup place, by its area, when they have several. Otherwise the main one. */
+  @IsOptional() @IsString() @MaxLength(80)
+  pickupArea?: string;
+
   @IsString() @MinLength(2) @MaxLength(120)
   customerName!: string;
 
@@ -134,6 +138,10 @@ export class IncomingOrderDto {
 
 /** A customer booking from a business's own link (useparcela.com/shop/<slug>). */
 export class ShopOrderDto {
+  /** Which of the business's pickup places (0 is the main one). */
+  @IsOptional() @IsInt() @Min(0) @Max(29)
+  pickupPoint?: number;
+
   @IsString() @MinLength(2) @MaxLength(120)
   customerName!: string;
 
@@ -166,6 +174,10 @@ export const TEAM_ORDER_CHANNELS = ['whatsapp', 'sms', 'phone', 'walk-in'] as co
 
 /** An order the team types in (from WhatsApp, an SMS alert or a call). */
 export class TeamOrderDto extends CreateDeliveryOrderDto {
+  /** Which of the business's pickup places (0 is the main one). */
+  @IsOptional() @IsInt() @Min(0) @Max(29)
+  pickupPoint?: number;
+
   @IsOptional() @IsString() @MaxLength(80)
   businessId?: string;
 

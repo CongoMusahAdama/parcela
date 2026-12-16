@@ -18,7 +18,7 @@ import {
   UpdateDeliveryStatusDto,
 } from './delivery-order.dto';
 import { CreateBusinessDto, UpdateBusinessDto } from './delivery-business.dto';
-import { BusinessesService } from './businesses.service';
+import { BusinessesService, pickupFor, pickupPointsOf } from './businesses.service';
 import { CreateRiderDto, UpdateRiderDto } from './delivery-rider.dto';
 import { RidersService } from './riders.service';
 import { DeliveriesService } from './deliveries.service';
@@ -69,15 +69,14 @@ export class PlatformDeliveriesController {
   /** The team types in an order (WhatsApp, SMS alert, phone call). Same alerts as /book. */
   @Post()
   async createForTeam(@Body() dto: TeamOrderDto) {
-    const { businessId, orderNumber, channel, ...order } = dto;
+    const { businessId, orderNumber, channel, pickupPoint, ...order } = dto;
     if (businessId) {
       // Pickup details always come from the business's profile.
       const b = await this.businesses.findById(businessId);
       Object.assign(order, {
         businessName: b.name,
         businessPhone: b.phone,
-        pickupArea: b.area,
-        pickupAddress: b.address || b.area,
+        ...pickupFor(b, { index: pickupPoint }),
       });
     }
     const created = await this.deliveries.create(order, {
@@ -229,8 +228,7 @@ export class PlatformBusinessesController {
       {
         businessName: b.name,
         businessPhone: b.phone,
-        pickupArea: b.area,
-        pickupAddress: b.address || b.area,
+        ...pickupFor(b),
         customerName: `${b.name} (test)`,
         customerPhone: b.phone,
         dropoffArea: b.area,
@@ -267,8 +265,7 @@ export class IncomingOrdersController {
       {
         businessName: business.name,
         businessPhone: business.phone,
-        pickupArea: business.area,
-        pickupAddress: business.address || business.area,
+        ...pickupFor(business, { area: dto.pickupArea }),
         customerName: dto.customerName,
         customerPhone: dto.customerPhone,
         dropoffArea: dto.dropoffArea,
@@ -319,8 +316,7 @@ export class StoreOrdersController {
       {
         businessName: business.name,
         businessPhone: business.phone,
-        pickupArea: business.area,
-        pickupAddress: business.address || business.area,
+        ...pickupFor(business),
         customerName: order.customerName,
         customerPhone: order.customerPhone,
         dropoffArea: order.dropoffArea,
@@ -354,7 +350,7 @@ export class ShopLinkController {
   @SkipThrottle({ auth: true })
   async shop(@Param('slug') slug: string) {
     const b = await this.businesses.findBySlug(slug);
-    return { slug: b.bookingSlug, name: b.name, area: b.area, open: b.status !== 'paused' };
+    return { slug: b.bookingSlug, name: b.name, area: b.area, areas: pickupPointsOf(b).map((p) => p.area), open: b.status !== 'paused' };
   }
 
   @Post(':slug')
@@ -362,14 +358,14 @@ export class ShopLinkController {
   @SkipThrottle({ auth: true })
   async book(@Param('slug') slug: string, @Body() dto: ShopOrderDto) {
     const b = await this.businesses.findBySlug(slug);
+    const { pickupPoint, ...details } = dto;
     if (b.status === 'paused') throw new ForbiddenException('This shop is not taking Parcela deliveries right now.');
     const order = await this.deliveries.create(
       {
-        ...dto,
+        ...details,
         businessName: b.name,
         businessPhone: b.phone,
-        pickupArea: b.area,
-        pickupAddress: b.address || b.area,
+        ...pickupFor(b, { index: pickupPoint }),
       },
       { source: 'link', businessId: b.businessId },
     );
