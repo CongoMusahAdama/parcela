@@ -11,6 +11,7 @@ import type { CreateRiderDto, UpdateRiderDto } from './delivery-rider.dto';
 import { DeliveryRider, DeliveryRiderDocument, RIDER_STEPS, type RiderStatus } from './delivery-rider.schema';
 import { RiderDocumentDocument, RiderDocumentRecord, type RiderDocKind } from './rider-account.schema';
 import { completedSteps } from './rider-steps';
+import { findRiderByPhone } from './rider-lookup';
 import { openDocument, sealDocument } from '../common/utils/doc-crypto.util';
 
 /** What the team decides on an application or an active rider. */
@@ -114,6 +115,7 @@ export class RidersService {
     };
     const clean = note?.trim();
     if (clean) set.reviewNote = clean;
+    if (status === 'suspended' || status === 'rejected') set.sessionsValidAfter = new Date();
     if (decision === 'approve' && !current.policeDueAt) set.policeDueAt = new Date(Date.now() + 30 * 86_400_000);
     await this.riders.updateOne(
       { riderId },
@@ -144,7 +146,17 @@ export class RidersService {
     const password = useLocalDevCredentials() ? '123456' : String(randomInt(100000, 1000000));
     await this.riders.updateOne(
       { riderId },
-      { $set: { passwordHash: hashSecret(password), mustChangePassword: true, passwordResetRequestedAt: null, updatedBy: actorEmail } },
+      {
+        $set: {
+          passwordHash: hashSecret(password),
+          mustChangePassword: true,
+          passwordResetRequestedAt: null,
+          failedLogins: 0,
+          loginLockedUntil: null,
+          sessionsValidAfter: new Date(),
+          updatedBy: actorEmail,
+        },
+      },
     );
     const smsSent = await this.sms.sendSms(
       rider.phone,
@@ -169,6 +181,7 @@ export class RidersService {
       code: await this.nextCode(),
       name: dto.name.trim(),
       phone: dto.phone.trim(),
+      phoneKey: phoneKey(dto.phone),
       area: dto.area.trim(),
       ghanaCard: dto.ghanaCard?.trim().toUpperCase() || undefined,
       bikePlate: dto.bikePlate?.trim().toUpperCase() || undefined,
@@ -201,6 +214,7 @@ export class RidersService {
     if (dto.photo && !PHOTO.test(dto.photo)) throw new BadRequestException('Photo must be an image.');
 
     const set: Record<string, unknown> = { updatedBy: actorEmail };
+    if (dto.phone) set.phoneKey = phoneKey(dto.phone);
     const unset: Record<string, ''> = {};
     for (const [key, value] of Object.entries(dto)) {
       if (value === undefined) continue;
@@ -259,9 +273,7 @@ export class RidersService {
   }
 
   private async assertPhoneFree(phone: string) {
-    const key = phoneKey(phone);
-    const all = await this.riders.find().lean<RiderSource[]>();
-    if (all.some((r) => phoneKey(r.phone) === key)) {
+    if (await findRiderByPhone<RiderSource>(this.riders, phone)) {
       throw new BadRequestException('A rider with this phone number already exists.');
     }
   }
@@ -329,6 +341,8 @@ export class RidersService {
       guarantorRelation: row.guarantorRelation ?? null,
       steps: row.steps ?? [],
       submittedAt: row.submittedAt ? iso(row.submittedAt) : null,
+      termsVersion: row.termsVersion ?? null,
+      termsAcceptedAt: row.termsAcceptedAt ? iso(row.termsAcceptedAt) : null,
       reviewedAt: row.reviewedAt ? iso(row.reviewedAt) : null,
       reviewedBy: row.reviewedBy ?? null,
       reviewNote: row.reviewNote ?? null,

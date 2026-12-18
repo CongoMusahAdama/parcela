@@ -289,21 +289,30 @@ export class DeliveriesService {
   }
 
   /** Paystack confirmed a customer's payment. Checked again with Paystack before saving. */
-  async markPaidByPaystack(reference: string) {
-    const order = await this.orders.findOne({ payReference: reference }).lean<DeliveryRowSource | null>();
+  async markPaidByPaystack(reference: string, orderIdHint?: string) {
+    // Find the order by the id we put in the payment's metadata, so a customer who pays
+    // an older link (after a new one was sent) still counts.
+    const order =
+      (orderIdHint ? await this.orders.findOne({ orderId: orderIdHint }).lean<DeliveryRowSource | null>() : null) ??
+      (await this.orders.findOne({ payReference: reference }).lean<DeliveryRowSource | null>());
     if (!order || order.paymentStatus === 'paid') return;
     const tx = await this.paystack.verify(reference);
+    if (tx.metadata?.orderId && tx.metadata.orderId !== order.orderId) {
+      this.logger.warn(`Payment ${reference} is for another order, not ${order.reference}`);
+      return;
+    }
     if (tx.status !== 'success' || tx.currency !== 'GHS' || tx.amount < Math.round((order.price ?? 0) * 100)) {
       this.logger.warn(`Payment ${reference} for ${order.reference} not accepted: ${tx.status} ${tx.amount}`);
       return;
     }
-    const { commissionPercent } = await this.getSettings();
+    const commissionPercent = order.commissionPercent ?? (await this.getSettings()).commissionPercent;
     await this.orders.updateOne(
       { orderId: order.orderId },
       {
         $set: {
           paymentStatus: 'paid',
           paymentMethod: tx.channel === 'card' ? 'card' : 'momo',
+          payReference: reference,
           paidAt: new Date(),
           ...this.split(order.price!, commissionPercent),
           updatedBy: 'paystack',

@@ -10,6 +10,8 @@ import { ApiError } from "@/lib/api-client";
 import { riderApi, riderToken, type RiderMe, type Session } from "@/lib/rider-api";
 import { LiveJobs } from "./LiveJobs";
 import { LiveFace, LiveStepForm } from "./LiveSteps";
+import { LiveTerms } from "./LiveTerms";
+import { RIDER_TERMS_VERSION } from "@/lib/rider-terms";
 
 type View =
   | { at: "loading" }
@@ -232,6 +234,19 @@ export function RiderLive() {
   if (view.at === "step")
     return <LiveStepForm key={view.step} step={view.step} me={me} onBack={() => setView({ at: "home" })} onSaved={saved} />;
 
+  // Riders added by the team, or riders after the terms change, accept the terms first.
+  if (me.status !== "applicant" && !me.termsAccepted)
+    return (
+      <LiveTerms
+        title="Parcela rider terms"
+        intro="Please read and accept the rider terms before you continue."
+        action="Accept and continue"
+        onAccept={async () => {
+          setMe(await riderApi.acceptTerms(RIDER_TERMS_VERSION).catch((e) => Promise.reject(new Error(message(e)))));
+        }}
+      />
+    );
+
   // Home depends on where the rider is in the process.
   const status = me.status;
   if (status === "applicant") {
@@ -240,19 +255,13 @@ export function RiderLive() {
     const open = (id: StepId) => setView(id === "face" ? { at: "face" } : { at: "step", step: id });
     if (!next)
       return (
-        <StatusScreen
-          icon={Clock}
-          tone="bg-leaf/15 text-leaf"
+        <LiveTerms
           title="Ready to send"
-          text="Every step is done. By sending, you agree that Parcela checks your documents and keeps them private and encrypted, only to confirm who you are. We reply in 1 to 3 working days."
-          me={me}
-          onLogOut={logOut}
-          onRefresh={async () => {
-            try {
-              setMe(await riderApi.submit());
-            } catch (e) {
-              window.alert(message(e));
-            }
+          intro="Every step is done. Read the rider terms, tick the box and send. Parcela checks your documents, keeps them private and encrypted, and replies in 1 to 3 working days."
+          action="Send my application"
+          onAccept={async () => {
+            if (!me.termsAccepted) await riderApi.acceptTerms(RIDER_TERMS_VERSION).catch((e) => Promise.reject(new Error(message(e))));
+            setMe(await riderApi.submit().catch((e) => Promise.reject(new Error(message(e)))));
           }}
         />
       );

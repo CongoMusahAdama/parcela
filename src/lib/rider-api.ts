@@ -54,6 +54,9 @@ export type RiderMe = {
   guarantorPhone: string | null;
   guarantorRelation: string | null;
   submittedAt: string | null;
+  /** True when the rider accepted the current version of the rider terms. */
+  termsAccepted: boolean;
+  termsVersion: string;
   reviewNote: string | null;
   policeDueAt: string | null;
   createdAt: string;
@@ -134,6 +137,7 @@ export const riderApi = {
   saveStep: (step: string, fields: Record<string, string> = {}) =>
     authed<RiderMe>("/rider-app/me/steps", { method: "PATCH", body: JSON.stringify({ step, fields }) }),
   submit: () => authed<RiderMe>("/rider-app/me/submit", { method: "POST" }),
+  acceptTerms: (version: string) => authed<RiderMe>("/rider-app/me/terms", post({ version })),
   jobs: () => authed<RiderJob[]>("/rider-app/me/orders"),
   wallet: () => authed<RiderWallet>("/rider-app/me/wallet"),
   withdraw: (amount: number) => authed<RiderWallet>("/rider-app/me/wallet/withdraw", post({ amount })),

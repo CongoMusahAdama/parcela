@@ -14,6 +14,11 @@ type MnotifyQuickSmsResponse = {
   summary?: { _id?: string; message_id?: string };
 };
 
+const CREDITS_CACHE_MS = 5 * 60_000;
+/** Most texts one (non-team) number gets in 24 hours. */
+const DAILY_LIMIT = 15;
+const LOG_KEEP_MS = 90 * 86_400_000;
+
 @Injectable()
 export class SmsService {
   private readonly logger = new Logger(SmsService.name);
@@ -41,6 +46,10 @@ export class SmsService {
         error: error?.slice(0, 500),
         reference: message.match(/\b(?:PD|PB|PR)-[A-Z0-9]{4,10}\b/)?.[0],
       });
+      // Now and then, drop log lines older than 90 days so the table stays small.
+      if (Math.random() < 0.02) {
+        await this.logs.deleteMany({ createdAt: { $lt: new Date(Date.now() - LOG_KEEP_MS) } });
+      }
     } catch (e) {
       this.logger.warn(`SMS log not saved: ${String(e)}`);
     }
@@ -48,11 +57,8 @@ export class SmsService {
 
   /** Latest texts, newest first, for the dashboard. */
   async recent(limit = 300) {
-    const rows = await this.logs.find().lean<(SmsLog & { createdAt?: Date })[]>();
-    return rows
-      .sort((a, b) => new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime())
-      .slice(0, limit)
-      .map((r) => ({
+    const rows = await this.logs.find().sort({ createdAt: -1 }).limit(limit).lean<(SmsLog & { createdAt?: Date })[]>();
+    return rows.map((r) => ({
         id: r.logId,
         to: r.to,
         message: r.message,
@@ -64,12 +70,43 @@ export class SmsService {
   }
 
   /** SMS credits left on the mNotify account, or null when unknown. */
+  /**
+   * Stops anyone using our public forms to burn SMS credits on one number.
+   * The team's own phones (new-order alerts) are never limited.
+   */
+  private async overDailyLimit(recipient: string) {
+    const team = [this.config.get<string>('delivery.alertPhones') ?? '', this.config.get<string>('platform.adminPhone') ?? '']
+      .join(',')
+      .split(',')
+      .map((p) => p.trim())
+      .filter(Boolean)
+      .map((p) => normalizeGhanaPhone(p));
+    if (team.includes(recipient)) return false;
+    try {
+      const since = Date.now() - 86_400_000;
+      const sent = (await this.logs.find({ to: recipient }).lean<(SmsLog & { createdAt?: Date })[]>()).filter(
+        (r) => r.status === 'sent' && new Date(r.createdAt ?? 0).getTime() >= since,
+      ).length;
+      return sent >= DAILY_LIMIT;
+    } catch {
+      return false; // never block a text because the log couldn't be read
+    }
+  }
+
+  private creditsCache: { value: number | null; at: number } | null = null;
+
+  /** SMS credits left with mNotify, remembered for 5 minutes. */
   async credits(): Promise<number | null> {
     if (!this.enabled || !this.apiKey) return null;
+    if (this.creditsCache && Date.now() - this.creditsCache.at < CREDITS_CACHE_MS) return this.creditsCache.value;
     try {
-      const res = await fetch(`${this.baseUrl}/balance/sms?key=${encodeURIComponent(this.apiKey)}`);
+      const res = await fetch(`${this.baseUrl}/balance/sms?key=${encodeURIComponent(this.apiKey)}`, {
+        signal: AbortSignal.timeout(10_000),
+      });
       const data = (await res.json()) as { balance?: number };
-      return typeof data.balance === 'number' ? data.balance : null;
+      const value = typeof data.balance === 'number' ? data.balance : null;
+      this.creditsCache = { value, at: Date.now() };
+      return value;
     } catch {
       return null;
     }
@@ -102,6 +139,12 @@ export class SmsService {
       this.logger.log(`[SMS disabled] To ${recipient}: ${message}`);
       await this.record(recipient, message, 'off');
       return true;
+    }
+
+    if (await this.overDailyLimit(recipient)) {
+      this.logger.warn(`SMS to ${recipient} skipped: ${DAILY_LIMIT} texts to this number in 24 hours`);
+      await this.record(recipient, message, 'failed', `Limit of ${DAILY_LIMIT} texts a day to one number`);
+      return false;
     }
 
     if (!this.apiKey) {

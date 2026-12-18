@@ -9,7 +9,8 @@ export const LOCAL_DEV_HQ_PASSWORD = 'P@$$w0rd';
 export const LOCAL_DEV_LEAD_PIN = '123456';
 
 export function useLocalDevCredentials(): boolean {
-  return process.env.NODE_ENV !== 'production';
+  // Belt and braces: never on Vercel, even if NODE_ENV is ever wrong there.
+  return process.env.NODE_ENV !== 'production' && !process.env.VERCEL;
 }
 
 /** Short numeric one-time code for temporary logins (SMS-friendly). */

@@ -160,6 +160,9 @@ export interface UpdateResultLike {
   upsertedId: unknown;
 }
 
+/** Timestamps are stored as ISO strings, which sort correctly as text. */
+const DATE_SORT_KEYS = new Set(['createdAt', 'updatedAt']);
+
 export class PgQuery implements PromiseLike<any> {
   private sortSpec: unknown;
   private skipCount = 0;
@@ -198,8 +201,22 @@ export class PgQuery implements PromiseLike<any> {
   }
 
   async exec(): Promise<any> {
-    let rows = await this.model._load(this.filter);
     const sort = parseSort(this.sortSpec);
+    // Common "latest N" query with no filter: let Postgres sort and cut, instead of loading every row.
+    const [only] = sort;
+    if (
+      sort.length === 1 &&
+      only &&
+      DATE_SORT_KEYS.has(only[0]) &&
+      !this.single &&
+      this.limitCount !== undefined &&
+      Object.keys(this.filter ?? {}).length === 0
+    ) {
+      const rows = await this.model._loadLatest(only[0], only[1], this.skipCount, this.limitCount);
+      const projection = parseProjection(this.projection);
+      return rows.map((r) => (this.isLean ? applyProjection(r.obj, projection) : r.doc));
+    }
+    let rows = await this.model._load(this.filter);
     if (sort.length) {
       rows = [...rows].sort((a, b) => {
         for (const [path, dir] of sort) {
@@ -426,6 +443,17 @@ export class PgModel {
   }
 
   /** @internal Load + match documents (insertion order). */
+  /** Newest (or oldest) rows by a timestamp field, sorted and limited in SQL. */
+  async _loadLatest(path: string, dir: 1 | -1, skip: number, limit: number): Promise<Loaded[]> {
+    await this.ensureReady();
+    const order = dir === -1 ? 'DESC' : 'ASC';
+    const result = await this.sql(
+      `SELECT doc FROM ${this.table} ORDER BY doc->>'${path.replace(/[^A-Za-z]/g, '')}' ${order} NULLS LAST, seq ${order} OFFSET $1 LIMIT $2`,
+      [skip, limit],
+    );
+    return result.rows.map((row) => this.hydrate(row.doc as AnyObj));
+  }
+
   async _load(filter: AnyObj | undefined): Promise<Loaded[]> {
     await this.ensureReady();
     const casted = objectIdsToStrings(this.castFilter(filter)) as AnyObj;

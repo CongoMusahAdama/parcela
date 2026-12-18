@@ -223,6 +223,17 @@ function ProfileModal({
         </div>
       }
     >
+      <p
+        className={cn(
+          "font-body mb-4 rounded-xl px-3 py-2 text-xs ring-1",
+          rider.termsAcceptedAt ? "bg-stone-50 text-stone-700 ring-stone-200" : "bg-amber-50 text-amber-900 ring-amber-200",
+        )}
+      >
+        <b className="font-display">Rider terms:</b>{" "}
+        {rider.termsAcceptedAt
+          ? `accepted ${formatPlatformWhen(rider.termsAcceptedAt)} (version ${rider.termsVersion ?? "?"})`
+          : "not accepted yet. The app asks them to accept before their first order."}
+      </p>
       {canApprove && (
         <label className="font-body mb-4 flex cursor-pointer items-start gap-2.5 rounded-xl bg-emerald-50 px-3 py-2.5 text-xs text-emerald-950 ring-1 ring-emerald-200">
           <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} className="mt-0.5 size-4 shrink-0 accent-emerald-600" />
@@ -409,6 +420,12 @@ export function PlatformRidersView() {
 
   useEffect(() => {
     void load();
+    // ?rider=… comes from the Delivery overview's action buttons.
+    const fromUrl = new URLSearchParams(window.location.search).get("rider");
+    if (fromUrl) {
+      setViewId(fromUrl);
+      window.history.replaceState(null, "", window.location.pathname);
+    }
   }, [load]);
 
   // Print once the print sheet (and its QR codes) has rendered.

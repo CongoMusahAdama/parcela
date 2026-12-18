@@ -625,6 +625,9 @@ export type DeliveryRiderRow = {
   /** Kinds of document photos uploaded. */
   documents?: string[];
   submittedAt?: string | null;
+  /** Rider terms version the rider accepted, and when. */
+  termsVersion?: string | null;
+  termsAcceptedAt?: string | null;
   reviewedAt?: string | null;
   reviewedBy?: string | null;
   reviewNote?: string | null;

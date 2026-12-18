@@ -10,6 +10,13 @@ const MOMO_BANK_CODE: Record<string, string> = { MTN: 'MTN', Telecel: 'VOD', AT:
 type PaystackResponse<T> = { status: boolean; message: string; data: T };
 
 /**
+ * Paystack didn't answer (timeout, network, or its own 5xx), so we can't tell
+ * whether the request went through. Money calls must treat this as "unknown",
+ * never as "failed".
+ */
+export class PaystackUnreachableError extends Error {}
+
+/**
  * Talks to Paystack: payment links (customers, cash hand-ins), and transfers
  * to riders' MoMo. Off until PAYSTACK_SECRET_KEY is set on the server.
  */
@@ -35,12 +42,22 @@ export class PaystackService {
 
   private async call<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
     if (!this.enabled) throw new BadRequestException('Paystack is not set up yet.');
-    const res = await fetch(`${API}${path}`, {
-      method: init.method ?? 'GET',
-      headers: { Authorization: `Bearer ${this.secret}`, 'Content-Type': 'application/json' },
-      body: init.body ? JSON.stringify(init.body) : undefined,
-      signal: AbortSignal.timeout(20_000),
-    });
+    let res: Response;
+    try {
+      res = await fetch(`${API}${path}`, {
+        method: init.method ?? 'GET',
+        headers: { Authorization: `Bearer ${this.secret}`, 'Content-Type': 'application/json' },
+        body: init.body ? JSON.stringify(init.body) : undefined,
+        signal: AbortSignal.timeout(20_000),
+      });
+    } catch (err) {
+      this.logger.warn(`Paystack ${path} did not answer: ${String(err)}`);
+      throw new PaystackUnreachableError('Paystack did not answer.');
+    }
+    if (res.status >= 500) {
+      this.logger.warn(`Paystack ${path} answered ${res.status}`);
+      throw new PaystackUnreachableError(`Paystack error ${res.status}`);
+    }
     const json = (await res.json().catch(() => null)) as PaystackResponse<T> | null;
     if (!res.ok || !json?.status) {
       const message = json?.message ?? `Paystack error ${res.status}`;
@@ -101,6 +118,11 @@ export class PaystackService {
         currency: 'GHS',
       },
     });
+  }
+
+  /** How a transfer ended, asked from Paystack by our own reference. */
+  async verifyTransfer(reference: string) {
+    return this.call<{ status: string; transfer_code: string }>(`/transfer/verify/${encodeURIComponent(reference)}`);
   }
 
   /** True when the webhook really came from Paystack (signed with our secret key). */

@@ -37,6 +37,10 @@ export class DeliveryRider {
   @Prop({ required: true })
   phone!: string;
 
+  /** The phone in one form (0XXXXXXXXX), indexed for quick lookups. */
+  @Prop({ index: true })
+  phoneKey?: string;
+
   /** Where they usually work from. */
   @Prop({ required: true })
   area!: string;
@@ -77,6 +81,17 @@ export class DeliveryRider {
 
   @Prop()
   passwordHash?: string;
+
+  /** Wrong passwords in a row; 5 locks the login for 15 minutes. */
+  @Prop()
+  failedLogins?: number;
+
+  @Prop()
+  loginLockedUntil?: Date;
+
+  /** App sessions started before this are no longer valid (new password, suspended, rejected). */
+  @Prop()
+  sessionsValidAfter?: Date;
 
   /** Admin-made accounts log in with an SMS password, then choose their own. */
   @Prop({ default: false })
@@ -153,6 +168,13 @@ export class DeliveryRider {
   /** When the rider agreed to Parcela checking and storing their documents. */
   @Prop()
   consentAt?: Date;
+
+  /** Which version of the rider terms the rider accepted, and when. */
+  @Prop()
+  termsVersion?: string;
+
+  @Prop()
+  termsAcceptedAt?: Date;
 
   /** A MoMo number the rider asked to switch to; the team approves it. */
   @Prop()

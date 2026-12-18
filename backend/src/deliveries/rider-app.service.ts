@@ -28,7 +28,8 @@ import {
   type RiderDocKind,
 } from './rider-account.schema';
 import { RidersService } from './riders.service';
-import { FIELD_RULES, phoneKey, STEP_SPEC } from './rider-steps';
+import { FIELD_RULES, phoneKey, STEP_SPEC, RIDER_TERMS_VERSION } from './rider-steps';
+import { findRiderByPhone } from './rider-lookup';
 
 type RiderSource = DeliveryRider & { createdAt?: Date; updatedAt?: Date };
 
@@ -39,6 +40,10 @@ const OTP_MINUTES = 10;
 const SESSION_DAYS = 60;
 /** Fixed code on localhost, where SMS is usually off. */
 const DEV_CODE = '123456';
+/** Wrong passwords in a row before the login locks, and for how long. */
+const MAX_FAILED_LOGINS = 5;
+const LOCK_MS = 15 * 60_000;
+
 @Injectable()
 export class RiderAppService {
   private readonly logger = new Logger(RiderAppService.name);
@@ -66,6 +71,7 @@ export class RiderAppService {
     const fields = {
       name: `${dto.firstName.trim()} ${dto.lastName.trim()}`,
       phone,
+      phoneKey: phone,
       area: dto.area.trim(),
       experience: dto.experience,
       bikeOwnership: dto.bikeOwnership,
@@ -135,17 +141,39 @@ export class RiderAppService {
 
   async login(rawPhone: string, password: string) {
     const rider = await this.findByPhone(phoneKey(rawPhone));
+    const lockedFor = rider?.loginLockedUntil ? new Date(rider.loginLockedUntil).getTime() - Date.now() : 0;
+    if (lockedFor > 0) {
+      throw new UnauthorizedException(
+        `Too many wrong passwords. Try again in ${Math.ceil(lockedFor / 60_000)} minutes, or tap Forgot password.`,
+      );
+    }
     if (!rider?.passwordHash || !verifySecret(password, rider.passwordHash)) {
+      if (rider) {
+        const failed = (rider.failedLogins ?? 0) + 1;
+        const lock = failed >= MAX_FAILED_LOGINS;
+        await this.riders.updateOne(
+          { riderId: rider.riderId },
+          { $set: { failedLogins: lock ? 0 : failed, loginLockedUntil: lock ? new Date(Date.now() + LOCK_MS) : null } },
+        );
+      }
       throw new UnauthorizedException('Phone number or password is not right.');
+    }
+    if (rider.failedLogins || rider.loginLockedUntil) {
+      await this.riders.updateOne({ riderId: rider.riderId }, { $set: { failedLogins: 0, loginLockedUntil: null } });
     }
     return this.startSession(rider.riderId);
   }
 
-  async setPassword(rider: RiderSource, password: string) {
+  async setPassword(rider: RiderSource, password: string, currentToken: string) {
     await this.riders.updateOne(
       { riderId: rider.riderId },
       { $set: { passwordHash: hashSecret(password), mustChangePassword: false } },
     );
+    // Sign out any other phone that was logged in with the old password.
+    const others = (await this.sessions.find({ riderId: rider.riderId }).lean<RiderSession[]>()).filter(
+      (s) => s.tokenHash !== sha256(currentToken),
+    );
+    for (const s of others) await this.sessions.deleteOne({ tokenHash: s.tokenHash });
     return this.me(await this.reload(rider.riderId));
   }
 
@@ -156,6 +184,13 @@ export class RiderAppService {
     }
     const rider = await this.riders.findOne({ riderId: session.riderId }).lean<RiderSource | null>();
     if (!rider) throw new UnauthorizedException('Please log in again.');
+    const started = new Date((session as RiderSession & { createdAt?: Date }).createdAt ?? 0).getTime();
+    if (rider.sessionsValidAfter && started < new Date(rider.sessionsValidAfter).getTime()) {
+      throw new UnauthorizedException('Please log in again.');
+    }
+    if (rider.status === 'suspended' || rider.status === 'rejected') {
+      throw new UnauthorizedException('Your rider account is closed. Call Parcela.');
+    }
     return rider;
   }
 
@@ -200,6 +235,8 @@ export class RiderAppService {
       guarantorPhone: rider.guarantorPhone ?? null,
       guarantorRelation: rider.guarantorRelation ?? null,
       submittedAt: rider.submittedAt ? new Date(rider.submittedAt).toISOString() : null,
+      termsAccepted: rider.termsVersion === RIDER_TERMS_VERSION,
+      termsVersion: RIDER_TERMS_VERSION,
       reviewNote: rider.reviewNote ?? null,
       policeDueAt: rider.policeDueAt ? new Date(rider.policeDueAt).toISOString() : null,
       createdAt: new Date(rider.createdAt ?? Date.now()).toISOString(),
@@ -276,10 +313,26 @@ export class RiderAppService {
     return this.me(await this.reload(rider.riderId));
   }
 
+  /** The rider ticked "I accept the rider terms". Saved with the version and time. */
+  async acceptTerms(rider: RiderSource, version: string) {
+    if (version !== RIDER_TERMS_VERSION) {
+      throw new BadRequestException('The rider terms have changed. Close the app, open it again and read the new terms.');
+    }
+    await this.riders.updateOne(
+      { riderId: rider.riderId },
+      { $set: { termsVersion: RIDER_TERMS_VERSION, termsAcceptedAt: new Date() } },
+    );
+    this.logger.log(`Rider ${rider.code} accepted rider terms ${RIDER_TERMS_VERSION}`);
+    return this.me(await this.reload(rider.riderId));
+  }
+
   async submit(rider: RiderSource) {
     if (rider.status !== 'applicant') return this.me(rider);
     const missing = RIDER_STEPS.filter((s) => !(rider.steps ?? []).includes(s));
     if (missing.length) throw new BadRequestException('Finish every step before you send your application.');
+    if (rider.termsVersion !== RIDER_TERMS_VERSION) {
+      throw new BadRequestException('Read and accept the rider terms before you send your application.');
+    }
     await this.riders.updateOne(
       { riderId: rider.riderId },
       { $set: { status: 'pending', submittedAt: new Date(), consentAt: new Date() }, $unset: { reviewNote: 1 } },
@@ -400,8 +453,7 @@ export class RiderAppService {
     return rider;
   }
 
-  private async findByPhone(phone: string) {
-    const all = await this.riders.find().lean<RiderSource[]>();
-    return all.find((r) => phoneKey(r.phone) === phone) ?? null;
+  private findByPhone(phone: string) {
+    return findRiderByPhone<RiderSource>(this.riders, phone);
   }
 }

@@ -30,6 +30,7 @@ import {
   RiderPhotoDto,
   OptionalAmountDto,
   WalletAmountDto,
+  AcceptTermsDto,
 } from './rider-app.dto';
 import { RiderAppService } from './rider-app.service';
 import { PushService } from './push.service';
@@ -114,7 +115,7 @@ export class RiderMeController {
 
   @Post('password')
   setPassword(@Req() req: RiderRequest, @Body() dto: RiderPasswordDto) {
-    return this.app.setPassword(req.rider, dto.password);
+    return this.app.setPassword(req.rider, dto.password, req.riderToken);
   }
 
   @Post('logout')
@@ -184,6 +185,11 @@ export class RiderMeController {
   @Patch('steps')
   saveStep(@Req() req: RiderRequest, @Body() dto: RiderStepDto) {
     return this.app.saveStep(req.rider, dto.step, dto.fields);
+  }
+
+  @Post('terms')
+  acceptTerms(@Req() req: RiderRequest, @Body() dto: AcceptTermsDto) {
+    return this.app.acceptTerms(req.rider, dto.version);
   }
 
   @Post('submit')

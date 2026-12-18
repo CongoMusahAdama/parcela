@@ -34,7 +34,7 @@ import { cn } from "@/lib/utils";
 import { CITY_NAMES, cleanPlace, joinPlace, placesIn } from "@/lib/city-places";
 import { CAMERA_HELP, CameraView, useFrontCamera } from "@/components/ride/face-camera";
 import { resizePhoto } from "@/lib/rider-card";
-import { BigButton, Card, Chip, CodeBoxes, Field, Mark, Screen } from "@/components/ride/ui";
+import { BigButton, Card, Chip, CodeBoxes, Field, Mark, Screen, Sheet } from "@/components/ride/ui";
 import { AREAS } from "@/components/home/PricingSection";
 import { RIDER_SUPPORT, WHATSAPP_DISPLAY, WHATSAPP_NUMBER, whatsappLink } from "@/components/ride/support";
 import { RIDER, RIDER_SHARE, SIGNUP_STEPS, type StepId } from "@/components/ride/mock";
@@ -204,12 +204,12 @@ export function Welcome({ onSignUp, onLogin }: { onSignUp: () => void; onLogin: 
           <button
             type="button"
             onClick={() => go(index + 1)}
-            className="mt-5 flex h-16 w-full items-center justify-between rounded-full bg-r-card p-2 pr-6 shadow-[0_10px_30px_rgb(0_0_0/0.3)] transition active:scale-[0.99]"
+            className="mt-5 flex h-16 w-full items-center justify-between rounded-full bg-[#ffffff] p-2 pr-6 shadow-[0_10px_30px_rgb(0_0_0/0.3)] transition active:scale-[0.99]"
           >
             <span className="font-body flex h-full items-center rounded-full bg-leaf px-8 text-[17px] font-semibold text-r-onleaf">
               {index === 0 ? "Get started" : "Next"}
             </span>
-            <span className="flex items-center text-r-fg" aria-hidden>
+            <span className="flex items-center text-[#0e100f]" aria-hidden>
               <ChevronRight className="-mr-2.5 size-5 opacity-40" />
               <ChevronRight className="-mr-2.5 size-5 opacity-70" />
               <ChevronRight className="size-5" />
@@ -541,7 +541,11 @@ export function PhoneStep({
         </button>
         {problem && <p className="text-center text-[14px] text-rose-300">{problem}</p>}
         <p className="text-center text-[12px] text-r-fg/45">
-          We&apos;ll text you a code. By continuing you agree to our <span className="underline">rider terms</span>.
+          We&apos;ll text you a code. You&apos;ll read and accept our{" "}
+          <a href="/ride/terms" target="_blank" rel="noopener noreferrer" className="underline">
+            rider terms
+          </a>{" "}
+          before you send your application.
         </p>
       </div>
     </div>
@@ -1367,7 +1371,7 @@ export function Login({
     return true;
   };
   return (
-    <div className="flex h-full min-h-0 flex-col bg-r-app text-r-fg">
+    <div className="relative flex h-full min-h-0 flex-col bg-r-app text-r-fg">
       <WizardTop onClose={onBack} />
       <div className="min-h-0 flex-1 animate-[ride-in_.25s_ease-out] overflow-y-auto px-5 pb-6 pt-3">
         <PhotoCard src="/ride/rider-helmet.jpg" position="object-[50%_30%]" tag="Good to see you again" />
@@ -1379,41 +1383,17 @@ export function Login({
         </div>
         {problem && <p className="mt-4 text-[15px] text-rose-300">{problem}</p>}
         {onUseCode ? (
-          !forgot ? (
-            <button type="button" onClick={() => setForgot(true)} className="mx-auto mt-6 block text-[15px] font-semibold text-leaf">
-              Forgot your password?
-            </button>
-          ) : asked ? (
-            <p className="mt-6 rounded-2xl bg-leaf/10 p-4 text-[14px] text-r-fg/80">
-              Sent. Parcela will reset your password and text or call you with a new one. Log in with it, then choose your own.
-            </p>
-          ) : (
-            <div className="mt-6 rounded-2xl bg-r-card p-4 ring-1 ring-white/[0.06]">
-              <p className="text-[15px] font-semibold">Forgot your password?</p>
-              <p className="mt-1 text-[13px] text-r-fg/55">Type your phone number above, then choose one:</p>
-              <button
-                type="button"
-                disabled={busy}
-                onClick={() => !needPhone() && void run(() => onUseCode(phone))}
-                className="mt-3 flex h-11 w-full items-center justify-center rounded-full bg-leaf text-[14px] font-semibold text-r-onleaf disabled:opacity-50"
-              >
-                Text me a code
-              </button>
-              {onAskReset && (
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={async () => {
-                    if (needPhone()) return;
-                    if (await run(() => onAskReset(phone))) setAsked(true);
-                  }}
-                  className="mt-2 flex h-11 w-full items-center justify-center rounded-full text-[14px] font-semibold text-leaf ring-1 ring-leaf/40 disabled:opacity-50"
-                >
-                  Ask Parcela to reset it
-                </button>
-              )}
-            </div>
-          )
+          <button
+            type="button"
+            onClick={() => {
+              setProblem("");
+              setAsked(false);
+              setForgot(true);
+            }}
+            className="mx-auto mt-6 block text-[15px] font-semibold text-leaf"
+          >
+            Forgot your password?
+          </button>
         ) : (
           <button type="button" onClick={() => setPass("839201")} className="mx-auto mt-6 block text-sm text-r-fg/40 underline">
             Fill in a sample password
@@ -1431,6 +1411,56 @@ export function Login({
           </button>
         </p>
       </div>
+
+      {onUseCode && (
+        <Sheet open={forgot} onClose={() => !busy && setForgot(false)} title={asked ? "Request sent" : "Forgot your password?"}>
+          {asked ? (
+            <div className="pb-2">
+              <span className="mx-auto flex size-16 items-center justify-center rounded-full bg-leaf/15 text-leaf">
+                <CheckCircle2 className="size-8" />
+              </span>
+              <p className="mt-4 text-center text-[15px] text-r-fg/75">
+                Parcela will reset your password and text or call you with a new one. Log in with it, then choose your own.
+              </p>
+              <BigButton onClick={() => setForgot(false)} className="mt-6">
+                OK
+              </BigButton>
+            </div>
+          ) : (
+            <div className="pb-2">
+              <p className="text-[15px] text-r-fg/60">Enter your phone number and choose how to get back in.</p>
+              <div className="mt-4">
+                <Field label="Phone number" value={phone} onChange={setPhone} type="tel" inputMode="tel" />
+              </div>
+              {problem && <p className="mt-3 text-[14px] text-rose-300">{problem}</p>}
+              <button
+                type="button"
+                disabled={busy}
+                onClick={async () => {
+                  if (needPhone()) return;
+                  if (await run(() => onUseCode(phone))) setForgot(false);
+                }}
+                className="mt-5 flex h-14 w-full items-center justify-center gap-2 rounded-full bg-leaf text-[16px] font-semibold text-r-onleaf disabled:opacity-50"
+              >
+                {busy ? <Loader2 className="size-5 animate-spin" /> : null} Text me a code
+              </button>
+              {onAskReset && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    if (needPhone()) return;
+                    if (await run(() => onAskReset(phone))) setAsked(true);
+                  }}
+                  className="mt-3 flex h-14 w-full items-center justify-center rounded-full text-[16px] font-semibold text-leaf ring-1 ring-leaf/40 disabled:opacity-50"
+                >
+                  Ask Parcela to reset it
+                </button>
+              )}
+            </div>
+          )}
+        </Sheet>
+      )}
     </div>
   );
 }

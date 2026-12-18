@@ -123,3 +123,8 @@ export class SettleWithdrawalDto {
   @IsIn(['done', 'failed'])
   result!: 'done' | 'failed';
 }
+
+export class AcceptTermsDto {
+  @IsString() @MaxLength(20)
+  version!: string;
+}

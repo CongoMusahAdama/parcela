@@ -40,7 +40,7 @@ export class PaystackWebhookController {
       if (event === 'charge.success') {
         const kind = data.metadata?.kind;
         if (kind === 'order') {
-          await this.deliveries.markPaidByPaystack(reference);
+          await this.deliveries.markPaidByPaystack(reference, data.metadata?.orderId);
         } else if (kind === 'handin' && data.metadata?.riderId) {
           // Check with Paystack before counting the money.
           const tx = await this.paystack.verify(reference);
@@ -56,6 +56,7 @@ export class PaystackWebhookController {
     } catch (err) {
       // Answer 200 anyway so Paystack doesn't retry forever; the log shows what went wrong.
       this.logger.error(`Paystack ${event} ${reference} failed: ${String(err)}`);
+      this.wallet.alertTeam(`Paystack ${event} not saved`, `${reference}: ${String(err)}. Check it in Paystack.`);
     }
     return { ok: true };
   }
