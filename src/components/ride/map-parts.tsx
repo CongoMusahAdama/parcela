@@ -1,7 +1,9 @@
 "use client";
 
 import L from "leaflet";
+import { useEffect, useRef } from "react";
 import { TileLayer } from "react-leaflet";
+import { currentMode } from "@/components/ride/theme";
 
 /** Turns the light street map dark while keeping names readable. */
 const DARK = "invert(1) hue-rotate(180deg) brightness(0.92) contrast(0.92) saturate(0.55)";
@@ -43,12 +45,23 @@ export const DROP_ICON = L.divIcon({
 });
 
 /**
- * OpenStreetMap streets, turned dark to match the app. Every street and place
- * name OpenStreetMap has is shown, up to the closest zoom.
+ * OpenStreetMap streets: dark in the dark theme, the normal light map in the
+ * light theme. Every street and place name OpenStreetMap has is shown.
  */
 export function DarkStreetTiles() {
+  const layer = useRef<L.TileLayer | null>(null);
+  useEffect(() => {
+    const paint = () => {
+      const box = layer.current?.getContainer();
+      if (box) box.style.filter = currentMode() === "dark" ? DARK : "";
+    };
+    paint();
+    window.addEventListener("ride-theme", paint);
+    return () => window.removeEventListener("ride-theme", paint);
+  }, []);
   return (
     <TileLayer
+      ref={layer}
       url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
       maxZoom={19}
       maxNativeZoom={19}
@@ -56,7 +69,7 @@ export function DarkStreetTiles() {
       eventHandlers={{
         add: (e) => {
           const box = (e.target as L.TileLayer).getContainer();
-          if (box) box.style.filter = DARK;
+          if (box) box.style.filter = currentMode() === "dark" ? DARK : "";
         },
       }}
     />

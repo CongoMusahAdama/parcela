@@ -61,7 +61,7 @@ export function LiveMapInner({
   );
 
   return (
-    <div className="relative isolate z-0 size-full bg-[#1a1d1c]">
+    <div className="relative isolate z-0 size-full bg-r-card2">
       <MapContainer center={fallback} zoom={14} zoomControl={false} attributionControl={false} className="size-full" style={{ background: "#1a1d1c" }}>
         <DarkStreetTiles />
         {leg === "pickup" && pickup && drop && (

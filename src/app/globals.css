@@ -735,3 +735,8 @@
   --color-sky-300: #74d4ff;
   color-scheme: dark;
 }
+
+/* Native controls (scrollbars, date pickers) match the dark theme too. */
+.ride-root[data-ride-theme="dark"] {
+  color-scheme: dark;
+}

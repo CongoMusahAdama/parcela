@@ -1,8 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Bike, Camera, Check, Loader2, Pencil, Plus, RefreshCw } from "lucide-react";
-import { PlaceOptions, AREAS } from "@/components/home/PricingSection";
+import { ArrowLeft, ArrowRight, Bike, Camera, Check, ChevronRight, Loader2, Pencil, RefreshCw, Send } from "lucide-react";
+import { CITY_NAMES, cleanPlace, joinPlace, placesIn, splitPlace } from "@/lib/city-places";
 import { PlatformModalShell } from "@/components/platform/PlatformModalShell";
 import { riderDocumentsApi, type DeliveryRiderRow, type RiderInput } from "@/lib/platform-api";
 import { resizePhoto } from "@/lib/rider-card";
@@ -107,7 +107,7 @@ function toFields(r?: DeliveryRiderRow): Fields {
     firstName: first ?? "",
     lastName: rest.join(" "),
     phone: r?.phone ?? "",
-    area: r?.area ?? AREAS[0]!.name,
+    area: r?.area ?? joinPlace(CITY_NAMES[0]!, ""),
     experience: r?.experience ?? "",
     bikeOwnership: r?.bikeOwnership ?? "",
     dateOfBirth: r?.dateOfBirth ?? "",
@@ -128,8 +128,8 @@ function toFields(r?: DeliveryRiderRow): Fields {
 }
 
 const field =
-  "font-body h-11 w-full rounded-xl border border-stone-200 bg-white px-3 text-sm text-stone-900 outline-none transition focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10";
-const labelCls = "font-display mb-1 block text-[11px] font-bold text-stone-600";
+  "font-body h-12 w-full rounded-xl border border-stone-200 bg-white px-3 text-base text-stone-900 sm:h-11 sm:text-sm outline-none transition focus:border-emerald-500 focus:ring-4 focus:ring-emerald-500/10";
+const labelCls = "font-display mb-1.5 block text-xs font-bold text-stone-600";
 
 function Box({ label, children, className }: { label: string; children: React.ReactNode; className?: string }) {
   return (
@@ -216,7 +216,10 @@ export function RiderFormModal({
   const [docs, setDocs] = useState<Record<string, string>>({});
   const [busyKind, setBusyKind] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [at, setAt] = useState(0);
+  const body = useRef<HTMLDivElement>(null);
   const set = (k: keyof Fields, v: string) => setF((p) => ({ ...p, [k]: v }));
+  const home = splitPlace(f.area);
 
   useEffect(() => {
     if (!rider || rider.id.startsWith("s-")) return;
@@ -232,7 +235,7 @@ export function RiderFormModal({
   const imageOf = (kind: string) => docs[kind] ?? existing[kind] ?? null;
   const stepDone = (s: (typeof STEPS)[number]) =>
     s.id === "details"
-      ? Boolean(f.firstName.trim() && f.lastName.trim() && f.phone.trim())
+      ? Boolean(f.firstName.trim() && f.lastName.trim() && f.phone.trim() && splitPlace(f.area).place.trim())
       : s.fields.every((k) => f[k].trim()) && s.docs.every((d) => imageOf(d.kind));
   const doneCount = STEPS.filter(stepDone).length;
 
@@ -250,6 +253,11 @@ export function RiderFormModal({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
+    // Enter in a field moves to the next step; only the last page saves.
+    if (at < STEPS.length) {
+      void next();
+      return;
+    }
     const problem =
       f.firstName.trim().length < 2 || f.lastName.trim().length < 1
         ? "Add the rider's first and last name, as on their Ghana Card."
@@ -272,6 +280,7 @@ export function RiderFormModal({
       const t = v.trim();
       input[k] = t === "" ? (rider ? "" : undefined) : t;
     }
+    input.area = cleanPlace(f.area);
     setSaving(true);
     try {
       await onSubmit({ input: input as unknown as RiderInput, docs });
@@ -280,196 +289,267 @@ export function RiderFormModal({
     }
   }
 
+  const last = STEPS.length; // the final "Check and send" page
+  const step = at < last ? STEPS[at] : null;
+
+  async function next() {
+    if (at === 0) {
+      const problem =
+        f.firstName.trim().length < 2 || f.lastName.trim().length < 1
+          ? "Add the rider's first and last name, as on their Ghana Card."
+          : !PHONE.test(f.phone.trim())
+            ? "Add a phone number like 024 123 4567. They log in with it."
+            : !splitPlace(f.area).place.trim()
+              ? "Choose the city and town they live in."
+              : null;
+      if (problem) {
+        await showValidationAlert({ title: "Check the details", text: problem });
+        return;
+      }
+    }
+    setAt((i) => Math.min(last, i + 1));
+    body.current?.scrollIntoView({ block: "start" });
+  }
+
   return (
     <PlatformModalShell
       onClose={onClose}
       eyebrow={rider ? `Rider ${rider.code}` : "Riders"}
       title={rider ? `Edit ${rider.name}` : "Onboard a rider"}
-      subtitle={
-        rider
-          ? "Same steps as the rider app. Changes are saved to their application."
-          : "Same steps as the rider app. Fill in what you collected; they finish the rest in the app."
-      }
-      maxWidthClass="max-w-3xl"
+      subtitle={rider ? "Change what you need, then save." : "Fill in what you collected. They finish the rest in the app."}
+      maxWidthClass="max-w-xl"
       leading={
         <span className="flex size-10 items-center justify-center rounded-xl bg-white/15">
           <Bike className="size-5" />
         </span>
       }
-      footer={
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="min-w-[180px] flex-1">
-            <p className="font-body text-xs text-stone-600">
-              <b className="font-display text-stone-900">
-                {doneCount} of {STEPS.length}
-              </b>{" "}
-              steps complete
+      headerExtra={
+        <div>
+          <div className="flex items-center justify-between gap-3">
+            <p className="font-display text-sm font-bold text-stone-900">{step ? step.title : "Check and send"}</p>
+            <p className="font-body shrink-0 text-xs text-stone-500">
+              Step {at + 1} of {last + 1}
             </p>
-            <div className="mt-1 h-1.5 w-full max-w-[220px] overflow-hidden rounded-full bg-stone-200">
-              <div className="h-full rounded-full bg-emerald-500 transition-all" style={{ width: `${(doneCount / STEPS.length) * 100}%` }} />
-            </div>
           </div>
-          <div className="flex gap-2">
-            <button type="button" onClick={onClose} className="font-display rounded-xl border border-stone-200 px-4 py-2.5 text-xs font-bold text-stone-700">
+          <div className="mt-2.5 flex gap-1">
+            {[...STEPS, null].map((s, i) => (
+              <button
+                key={s?.id ?? "review"}
+                type="button"
+                aria-label={s ? s.title : "Check and send"}
+                onClick={() => (i === 0 || f.firstName.trim()) && setAt(i)}
+                className={cn(
+                  "h-1.5 flex-1 rounded-full transition-colors",
+                  i === at ? "bg-emerald-600" : s && stepDone(s) ? "bg-emerald-300" : i < at ? "bg-stone-300" : "bg-stone-200",
+                )}
+              />
+            ))}
+          </div>
+        </div>
+      }
+      footer={
+        <div className="flex items-center gap-2">
+          {at > 0 ? (
+            <button
+              type="button"
+              onClick={() => setAt((i) => Math.max(0, i - 1))}
+              className="font-display inline-flex h-12 items-center gap-1.5 rounded-xl border border-stone-200 px-4 text-sm font-bold text-stone-700"
+            >
+              <ArrowLeft className="size-4" /> Back
+            </button>
+          ) : (
+            <button type="button" onClick={onClose} className="font-display h-12 rounded-xl border border-stone-200 px-4 text-sm font-bold text-stone-700">
               Cancel
             </button>
+          )}
+          {at < last ? (
+            <button
+              type="button"
+              onClick={() => void next()}
+              disabled={busyKind !== null}
+              className="font-display ml-auto inline-flex h-12 flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-600 px-5 text-sm font-bold text-white disabled:opacity-60 sm:flex-none"
+            >
+              {at > 0 && step && !stepDone(step) ? "Skip for now" : "Next"} <ArrowRight className="size-4" />
+            </button>
+          ) : (
             <button
               type="submit"
               form="rider-form"
               disabled={saving || busyKind !== null}
-              className="font-display inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold text-white disabled:opacity-60"
-              style={{ background: "var(--platform-header-gradient)" }}
+              className="font-display ml-auto inline-flex h-12 flex-1 items-center justify-center gap-2 rounded-xl bg-[#12324a] px-5 text-sm font-bold text-white disabled:opacity-60 sm:flex-none"
             >
-              {saving ? <Loader2 className="size-4 animate-spin" /> : rider ? <Pencil className="size-4" /> : <Plus className="size-4" />}
+              {saving ? <Loader2 className="size-4 animate-spin" /> : rider ? <Pencil className="size-4" /> : <Send className="size-4" />}
               {saving ? "Saving…" : rider ? "Save changes" : "Add rider and text login"}
             </button>
-          </div>
+          )}
         </div>
       }
     >
-      <form id="rider-form" onSubmit={(e) => void submit(e)} className="space-y-3">
-        {STEPS.map((s, i) => {
-          const done = stepDone(s);
-          return (
-            <section key={s.id} className="rounded-2xl border border-stone-200 bg-white p-4">
-              <header className="mb-3 flex items-start gap-3">
-                <span
-                  className={cn(
-                    "font-display flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-bold",
-                    done ? "bg-emerald-600 text-white" : "bg-stone-100 text-stone-500",
-                  )}
-                >
-                  {done ? <Check className="size-3.5" /> : i + 1}
-                </span>
-                <span>
-                  <span className="font-display block text-sm font-bold text-stone-900">{s.title}</span>
-                  <span className="font-body block text-xs text-stone-500">{s.hint}</span>
-                </span>
-              </header>
+      <form id="rider-form" onSubmit={(e) => void submit(e)}>
+        <div ref={body} />
+        {step && <p className="font-body mb-4 text-sm text-stone-600">{step.hint}</p>}
 
-              {s.id === "details" && (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <Box label="First name *">
-                    <input className={field} value={f.firstName} onChange={(e) => set("firstName", e.target.value)} autoComplete="off" />
-                  </Box>
-                  <Box label="Last name *">
-                    <input className={field} value={f.lastName} onChange={(e) => set("lastName", e.target.value)} autoComplete="off" />
-                  </Box>
-                  <Box label="Phone number *">
-                    <input className={field} value={f.phone} onChange={(e) => set("phone", e.target.value)} type="tel" placeholder="024 123 4567" />
-                  </Box>
-                  <Box label="Area they live in *">
-                    <select className={field} value={f.area} onChange={(e) => set("area", e.target.value)}>
-                      <PlaceOptions />
-                    </select>
-                  </Box>
-                  <Box label="Riding experience">
-                    <select className={field} value={f.experience} onChange={(e) => set("experience", e.target.value)}>
-                      <option value="">Choose</option>
-                      {EXPERIENCE.map((o) => (
-                        <option key={o.value} value={o.value}>
-                          {o.label}
-                        </option>
-                      ))}
-                    </select>
-                  </Box>
-                  <Box label="Do they have a motorbike?">
-                    <select className={field} value={f.bikeOwnership} onChange={(e) => set("bikeOwnership", e.target.value)}>
-                      <option value="">Choose</option>
-                      {OWNERSHIP.map((o) => (
-                        <option key={o.value} value={o.value}>
-                          {o.label}
-                        </option>
-                      ))}
-                    </select>
-                  </Box>
-                  <Box label="Date of birth">
-                    <input className={field} type="date" value={f.dateOfBirth} onChange={(e) => set("dateOfBirth", e.target.value)} />
-                  </Box>
-                </div>
-              )}
+        {step?.id === "details" && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Box label="First name *">
+              <input className={field} value={f.firstName} onChange={(e) => set("firstName", e.target.value)} autoComplete="off" autoFocus />
+            </Box>
+            <Box label="Last name *">
+              <input className={field} value={f.lastName} onChange={(e) => set("lastName", e.target.value)} autoComplete="off" />
+            </Box>
+            <Box label="Phone number *">
+              <input className={field} value={f.phone} onChange={(e) => set("phone", e.target.value)} type="tel" inputMode="tel" placeholder="024 123 4567" />
+            </Box>
+            <Box label="City they live in *">
+              <select className={field} value={home.city} onChange={(e) => set("area", joinPlace(e.target.value, ""))}>
+                {CITY_NAMES.map((c) => (
+                  <option key={c}>{c}</option>
+                ))}
+              </select>
+            </Box>
+            <Box label="Town *">
+              <select className={field} value={home.place} onChange={(e) => set("area", joinPlace(home.city, e.target.value))}>
+                <option value="">Choose a town</option>
+                {placesIn(home.city).map((p) => (
+                  <option key={p}>{p}</option>
+                ))}
+                {home.place && !placesIn(home.city).includes(home.place) && <option>{home.place}</option>}
+              </select>
+            </Box>
+            <Box label="Riding experience">
+              <select className={field} value={f.experience} onChange={(e) => set("experience", e.target.value)}>
+                <option value="">Choose</option>
+                {EXPERIENCE.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </Box>
+            <Box label="Do they have a motorbike?">
+              <select className={field} value={f.bikeOwnership} onChange={(e) => set("bikeOwnership", e.target.value)}>
+                <option value="">Choose</option>
+                {OWNERSHIP.map((o) => (
+                  <option key={o.value} value={o.value}>
+                    {o.label}
+                  </option>
+                ))}
+              </select>
+            </Box>
+            <Box label="Date of birth">
+              <input className={field} type="date" value={f.dateOfBirth} onChange={(e) => set("dateOfBirth", e.target.value)} />
+            </Box>
+          </div>
+        )}
 
-              {s.id === "ghana-card" && (
-                <Box label="Ghana Card number" className="mb-3 sm:max-w-[50%]">
-                  <input className={field} value={f.ghanaCard} onChange={(e) => set("ghanaCard", e.target.value.toUpperCase())} placeholder="GHA-123456789-0" />
-                </Box>
-              )}
-              {s.id === "licence" && (
-                <div className="mb-3 grid gap-3 sm:grid-cols-2">
-                  <Box label="Licence number">
-                    <input className={field} value={f.licenceNumber} onChange={(e) => set("licenceNumber", e.target.value.toUpperCase())} />
-                  </Box>
-                  <Box label="Expiry date">
-                    <input className={field} type="date" value={f.licenceExpiry} onChange={(e) => set("licenceExpiry", e.target.value)} />
-                  </Box>
-                </div>
-              )}
-              {s.id === "bike" && (
-                <div className="mb-3 grid gap-3 sm:grid-cols-2">
-                  <Box label="Number plate">
-                    <input className={field} value={f.bikePlate} onChange={(e) => set("bikePlate", e.target.value.toUpperCase())} placeholder="WR 1234-23" />
-                  </Box>
-                  <Box label="Make and model (optional)">
-                    <input className={field} value={f.bikeModel} onChange={(e) => set("bikeModel", e.target.value)} placeholder="e.g. Honda Ace 125" />
-                  </Box>
-                  <Box label="Insurance expires">
-                    <input className={field} type="date" value={f.insuranceExpiry} onChange={(e) => set("insuranceExpiry", e.target.value)} />
-                  </Box>
-                  <Box label="Roadworthy expires">
-                    <input className={field} type="date" value={f.roadworthyExpiry} onChange={(e) => set("roadworthyExpiry", e.target.value)} />
-                  </Box>
-                </div>
-              )}
-              {s.id === "momo" && (
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <Box label="Network">
-                    <select className={field} value={f.momoNetwork} onChange={(e) => set("momoNetwork", e.target.value)}>
-                      <option value="">Choose</option>
-                      <option value="MTN">MTN MoMo</option>
-                      <option value="Telecel">Telecel Cash</option>
-                      <option value="AT">AT Money</option>
-                    </select>
-                  </Box>
-                  <Box label="MoMo number">
-                    <input className={field} value={f.momoNumber} onChange={(e) => set("momoNumber", e.target.value)} type="tel" placeholder="024 123 4567" />
-                  </Box>
-                </div>
-              )}
-              {s.id === "guarantor" && (
-                <div className="mb-3 grid gap-3 sm:grid-cols-3">
-                  <Box label="Full name">
-                    <input className={field} value={f.guarantorName} onChange={(e) => set("guarantorName", e.target.value)} />
-                  </Box>
-                  <Box label="Phone number">
-                    <input className={field} value={f.guarantorPhone} onChange={(e) => set("guarantorPhone", e.target.value)} type="tel" />
-                  </Box>
-                  <Box label="Relationship">
-                    <select className={field} value={f.guarantorRelation} onChange={(e) => set("guarantorRelation", e.target.value)}>
-                      <option value="">Choose</option>
-                      {RELATIONS.map((r) => (
-                        <option key={r}>{r}</option>
-                      ))}
-                    </select>
-                  </Box>
-                </div>
-              )}
-
-              {s.docs.length > 0 && (
-                <div className={cn("grid gap-3", s.docs.length === 1 ? "grid-cols-2 sm:grid-cols-4" : "grid-cols-2 sm:grid-cols-3")}>
-                  {s.docs.map((d) => (
-                    <PhotoTile key={d.kind} label={d.label} image={imageOf(d.kind)} busy={busyKind === d.kind} onPick={(file) => void pick(d.kind, file)} />
-                  ))}
-                </div>
-              )}
-            </section>
-          );
-        })}
-
-        <section className="rounded-2xl border border-stone-200 bg-white p-4">
-          <Box label="Notes for the team (optional)">
-            <textarea className={cn(field, "h-auto resize-y py-2")} rows={2} value={f.notes} onChange={(e) => set("notes", e.target.value)} />
+        {step?.id === "ghana-card" && (
+          <Box label="Ghana Card number" className="mb-4">
+            <input className={field} value={f.ghanaCard} onChange={(e) => set("ghanaCard", e.target.value.toUpperCase())} placeholder="GHA-123456789-0" />
           </Box>
-        </section>
+        )}
+        {step?.id === "licence" && (
+          <div className="mb-4 grid gap-4 sm:grid-cols-2">
+            <Box label="Licence number">
+              <input className={field} value={f.licenceNumber} onChange={(e) => set("licenceNumber", e.target.value.toUpperCase())} />
+            </Box>
+            <Box label="Expiry date">
+              <input className={field} type="date" value={f.licenceExpiry} onChange={(e) => set("licenceExpiry", e.target.value)} />
+            </Box>
+          </div>
+        )}
+        {step?.id === "bike" && (
+          <div className="mb-4 grid gap-4 sm:grid-cols-2">
+            <Box label="Number plate">
+              <input className={field} value={f.bikePlate} onChange={(e) => set("bikePlate", e.target.value.toUpperCase())} placeholder="WR 1234-23" />
+            </Box>
+            <Box label="Make and model (optional)">
+              <input className={field} value={f.bikeModel} onChange={(e) => set("bikeModel", e.target.value)} placeholder="e.g. Honda Ace 125" />
+            </Box>
+            <Box label="Insurance expires">
+              <input className={field} type="date" value={f.insuranceExpiry} onChange={(e) => set("insuranceExpiry", e.target.value)} />
+            </Box>
+            <Box label="Roadworthy expires">
+              <input className={field} type="date" value={f.roadworthyExpiry} onChange={(e) => set("roadworthyExpiry", e.target.value)} />
+            </Box>
+          </div>
+        )}
+        {step?.id === "momo" && (
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Box label="Network">
+              <select className={field} value={f.momoNetwork} onChange={(e) => set("momoNetwork", e.target.value)}>
+                <option value="">Choose</option>
+                <option value="MTN">MTN MoMo</option>
+                <option value="Telecel">Telecel Cash</option>
+                <option value="AT">AT Money</option>
+              </select>
+            </Box>
+            <Box label="MoMo number">
+              <input className={field} value={f.momoNumber} onChange={(e) => set("momoNumber", e.target.value)} type="tel" inputMode="tel" placeholder="024 123 4567" />
+            </Box>
+          </div>
+        )}
+        {step?.id === "guarantor" && (
+          <div className="mb-4 grid gap-4 sm:grid-cols-2">
+            <Box label="Full name">
+              <input className={field} value={f.guarantorName} onChange={(e) => set("guarantorName", e.target.value)} />
+            </Box>
+            <Box label="Phone number">
+              <input className={field} value={f.guarantorPhone} onChange={(e) => set("guarantorPhone", e.target.value)} type="tel" inputMode="tel" />
+            </Box>
+            <Box label="Relationship" className="sm:col-span-2">
+              <select className={field} value={f.guarantorRelation} onChange={(e) => set("guarantorRelation", e.target.value)}>
+                <option value="">Choose</option>
+                {RELATIONS.map((r) => (
+                  <option key={r}>{r}</option>
+                ))}
+              </select>
+            </Box>
+          </div>
+        )}
+
+        {step && step.docs.length > 0 && (
+          <div className={cn("grid gap-3", step.docs.length === 1 ? "grid-cols-1 sm:max-w-[60%]" : "grid-cols-2")}>
+            {step.docs.map((d) => (
+              <PhotoTile key={d.kind} label={d.label} image={imageOf(d.kind)} busy={busyKind === d.kind} onPick={(file) => void pick(d.kind, file)} />
+            ))}
+          </div>
+        )}
+
+        {!step && (
+          <div className="space-y-4">
+            <p className="font-body text-sm text-stone-600">
+              <b className="font-display text-stone-900">
+                {doneCount} of {STEPS.length}
+              </b>{" "}
+              steps done. Anything missing, the rider adds in the app after logging in.
+            </p>
+            <ul className="divide-y divide-stone-100 overflow-hidden rounded-2xl border border-stone-200 bg-white">
+              {STEPS.map((s, i) => {
+                const done = stepDone(s);
+                return (
+                  <li key={s.id}>
+                    <button type="button" onClick={() => setAt(i)} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-stone-50">
+                      <span
+                        className={cn(
+                          "flex size-7 shrink-0 items-center justify-center rounded-full text-xs font-bold",
+                          done ? "bg-emerald-600 text-white" : "bg-stone-100 text-stone-500",
+                        )}
+                      >
+                        {done ? <Check className="size-3.5" /> : i + 1}
+                      </span>
+                      <span className="font-display flex-1 text-sm font-bold text-stone-900">{s.title}</span>
+                      <span className={cn("font-body text-xs", done ? "text-emerald-700" : "text-amber-700")}>{done ? "Done" : "Rider adds it"}</span>
+                      <ChevronRight className="size-4 text-stone-400" />
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+            <Box label="Notes for the team (optional)">
+              <textarea className={cn(field, "h-auto resize-y py-2")} rows={3} value={f.notes} onChange={(e) => set("notes", e.target.value)} />
+            </Box>
+          </div>
+        )}
       </form>
     </PlatformModalShell>
   );

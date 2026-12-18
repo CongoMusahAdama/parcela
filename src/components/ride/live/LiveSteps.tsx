@@ -363,8 +363,8 @@ export function LiveFace({ onSaved, onBack }: { onSaved: (me: RiderMe) => void; 
 
   const live = cam.state === "live";
   return (
-    <div className="ride-keep-dark flex h-full min-h-0 flex-col bg-r-app text-r-fg">
-      <div className="relative flex h-[56%] shrink-0 flex-col items-center justify-center rounded-b-[34px] bg-black">
+    <div className="flex h-full min-h-0 flex-col bg-r-app text-r-fg">
+      <div className="ride-keep-dark relative flex h-[56%] shrink-0 flex-col items-center justify-center rounded-b-[34px] bg-black text-white">
         <button
           type="button"
           onClick={() => {

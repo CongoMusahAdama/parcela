@@ -31,6 +31,8 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { ThemeSwitch } from "@/components/ride/ThemeSwitch";
+import { CITY_NAMES, cleanPlace, joinPlace, placesIn } from "@/lib/city-places";
 import { CAMERA_HELP, CameraView, useFrontCamera } from "@/components/ride/face-camera";
 import { resizePhoto } from "@/lib/rider-card";
 import { BigButton, Card, Chip, CodeBoxes, Field, Mark, Screen } from "@/components/ride/ui";
@@ -159,11 +161,12 @@ export function Welcome({ onSignUp, onLogin }: { onSignUp: () => void; onLogin: 
       <header className="relative flex items-center gap-2.5 px-5 pt-[max(1.25rem,env(safe-area-inset-top))]">
         <Mark className="size-9" />
         <span className="font-body text-lg font-semibold">Parcela</span>
+        <ThemeSwitch className="ml-auto" />
         {index < last && (
           <button
             type="button"
             onClick={() => go(last)}
-            className="ml-auto rounded-full px-3 py-2 text-sm font-semibold text-white/85 hover:text-white"
+            className="rounded-full px-2 py-2 text-sm font-semibold text-white/85 hover:text-white"
           >
             Skip
           </button>
@@ -453,6 +456,7 @@ export function PhoneStep({
   const [first, setFirst] = useState("");
   const [last, setLast] = useState("");
   const [phone, setPhone] = useState("");
+  const [city, setCity] = useState("");
   const [town, setTown] = useState("");
   const [years, setYears] = useState("");
   const [bike, setBike] = useState("");
@@ -463,6 +467,7 @@ export function PhoneStep({
     first: !first.trim() ? "Required field" : "",
     last: !last.trim() ? "Required field" : "",
     phone: !digits ? "Required field" : digits < 9 || digits > 12 ? "Enter a valid number" : "",
+    city: !city ? "Required field" : "",
     town: !town ? "Required field" : "",
     years: !years ? "Required field" : "",
     bike: !bike ? "Required field" : "",
@@ -483,7 +488,28 @@ export function PhoneStep({
           <PillField label="First name" value={first} onChange={setFirst} error={show("first")} />
           <PillField label="Last name" value={last} onChange={setLast} error={show("last")} />
           <PillField label="Phone number" value={phone} onChange={setPhone} type="tel" inputMode="tel" error={phone && digits < 9 && tried ? "Enter a valid number" : show("phone")} />
-          <PillSelect label="Area you live in" value={town} onChange={setTown} options={AREAS.map((a) => ({ value: a.name, label: a.name }))} error={show("town")} search />
+          <PillSelect
+            label="City you live in"
+            value={city}
+            onChange={(v) => {
+              setCity(v);
+              setTown("");
+            }}
+            options={CITY_NAMES.map((c) => ({ value: c, label: c }))}
+            error={show("city")}
+            search
+          />
+          {city && (
+            <PillSelect
+              key={city}
+              label={`Town in ${city}`}
+              value={town}
+              onChange={setTown}
+              options={placesIn(city).map((p) => ({ value: p, label: p }))}
+              error={show("town")}
+              search
+            />
+          )}
           <PillSelect label="Riding experience" value={years} onChange={setYears} options={EXPERIENCE} error={show("years")} />
           <PillSelect label="Do you have a motorbike?" value={bike} onChange={setBike} options={BIKE} error={show("bike")} />
         </div>
@@ -505,7 +531,7 @@ export function PhoneStep({
             if (!onSubmit) return onNext();
             setBusy(true);
             setProblem("");
-            const err = await onSubmit({ firstName: first.trim(), lastName: last.trim(), phone, area: town, experience: years, bikeOwnership: bike });
+            const err = await onSubmit({ firstName: first.trim(), lastName: last.trim(), phone, area: cleanPlace(joinPlace(city, town)), experience: years, bikeOwnership: bike });
             setBusy(false);
             if (err) setProblem(err);
           }}
@@ -1096,9 +1122,9 @@ export function FaceCheck({ mode, onDone, onBack }: { mode: "signup" | "shift"; 
     stage === "scanning" ? PROMPTS[Math.min(prompt, PROMPTS.length - 1)] : stage === "matched" ? "Match found" : "Hold your phone at eye level";
 
   return (
-    <div className="ride-keep-dark flex h-full min-h-0 flex-col bg-r-app text-r-fg">
+    <div className="flex h-full min-h-0 flex-col bg-r-app text-r-fg">
       {/* The scanner */}
-      <div className="relative flex h-[56%] shrink-0 flex-col items-center justify-center overflow-hidden rounded-b-[34px] bg-black">
+      <div className="ride-keep-dark relative flex h-[56%] shrink-0 flex-col items-center justify-center overflow-hidden rounded-b-[34px] bg-black text-white">
         <button
           type="button"
           onClick={onBack}

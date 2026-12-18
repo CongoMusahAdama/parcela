@@ -14,7 +14,7 @@ import { enableRiderPush, riderPushState, type RiderPushState } from "./rider-pu
 
 const LiveMap = dynamic(() => import("@/components/ride/live/LiveMapInner").then((m) => m.LiveMapInner), {
   ssr: false,
-  loading: () => <div className="size-full animate-pulse bg-[#1a1d1c]" />,
+  loading: () => <div className="size-full animate-pulse bg-r-card2" />,
 });
 
 /** The rider's position from their phone's GPS while they have an order. */

@@ -90,7 +90,7 @@ function Row({
 }
 
 function ThemePicker() {
-  const [theme, setLocal] = useState<RideTheme>("dark");
+  const [theme, setLocal] = useState<RideTheme>("system");
   useEffect(() => setLocal(getTheme()), []);
   const options: { value: RideTheme; label: string; icon: ReactNode }[] = [
     { value: "dark", label: "Dark", icon: <Moon className="size-4" /> },

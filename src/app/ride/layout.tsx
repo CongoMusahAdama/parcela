@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { InstallFirst } from "@/components/ride/InstallFirst";
 import { THEME_BOOT } from "@/components/ride/theme";
 import { RideServiceWorker } from "./RideServiceWorker";
+import { ThemeWatcher } from "@/components/ride/ThemeSwitch";
 
 export const metadata: Metadata = {
   title: "Ride with Parcela",
@@ -25,9 +26,10 @@ export const viewport: Viewport = {
 export default function RideLayout({ children }: { children: React.ReactNode }) {
   // Onest for headings too: Syne is too wide for small screens. Syne stays for brand moments (.ride-brand).
   return (
-    <div suppressHydrationWarning className="ride-root min-h-dvh bg-[#dfe7e3] font-body text-r-fg antialiased [color-scheme:dark] [--font-display:var(--font-onest)]">
+    <div suppressHydrationWarning className="ride-root min-h-dvh bg-[#dfe7e3] font-body text-r-fg antialiased [--font-display:var(--font-onest)]">
       <script dangerouslySetInnerHTML={{ __html: THEME_BOOT }} />
       <RideServiceWorker />
+      <ThemeWatcher />
       <InstallFirst>{children}</InstallFirst>
     </div>
   );
