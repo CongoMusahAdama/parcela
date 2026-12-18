@@ -6,7 +6,9 @@ import { useEffect } from "react";
 export function RideServiceWorker() {
   useEffect(() => {
     if (!("serviceWorker" in navigator)) return;
-    navigator.serviceWorker.register("/ride-sw.js", { scope: "/ride" }).catch(() => {});
+    // On rider.useparcela.com the app is at "/", on the main site under /ride.
+    const scope = location.hostname.startsWith("rider.") ? "/" : "/ride";
+    navigator.serviceWorker.register("/ride-sw.js", { scope }).catch(() => {});
   }, []);
   return null;
 }

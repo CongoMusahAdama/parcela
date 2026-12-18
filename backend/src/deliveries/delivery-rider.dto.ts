@@ -2,6 +2,8 @@ import { IsIn, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class
 import { RIDER_STATUSES } from './delivery-rider.schema';
 
 const PHONE = /^[+0-9 ]{9,16}$/;
+const PHONE_OR_EMPTY = /^([+0-9 ]{9,16})?$/;
+const DATE_OR_EMPTY = /^(\d{4}-\d{2}-\d{2})?$/;
 /** A small JPEG/PNG/WebP data URL, about 200 KB at most. */
 const PHOTO = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 
@@ -35,6 +37,42 @@ export class CreateRiderDto {
 
   @IsOptional() @IsString() @MaxLength(1000)
   notes?: string;
+
+  @IsOptional() @IsIn(['', '1-2', '3-5', '5+'])
+  experience?: string;
+
+  @IsOptional() @IsIn(['', 'own', 'owner'])
+  bikeOwnership?: string;
+
+  @IsOptional() @IsString() @Matches(DATE_OR_EMPTY, { message: 'Use a full date for date of birth.' })
+  dateOfBirth?: string;
+
+  @IsOptional() @IsString() @MaxLength(40)
+  licenceNumber?: string;
+
+  @IsOptional() @IsString() @Matches(DATE_OR_EMPTY, { message: 'Use a full date for the licence expiry.' })
+  licenceExpiry?: string;
+
+  @IsOptional() @IsString() @Matches(DATE_OR_EMPTY, { message: 'Use a full date for the insurance expiry.' })
+  insuranceExpiry?: string;
+
+  @IsOptional() @IsString() @Matches(DATE_OR_EMPTY, { message: 'Use a full date for the roadworthy expiry.' })
+  roadworthyExpiry?: string;
+
+  @IsOptional() @IsIn(['', 'MTN', 'Telecel', 'AT'])
+  momoNetwork?: string;
+
+  @IsOptional() @IsString() @Matches(PHONE_OR_EMPTY, { message: 'Enter a valid MoMo number.' })
+  momoNumber?: string;
+
+  @IsOptional() @IsString() @MaxLength(80)
+  guarantorName?: string;
+
+  @IsOptional() @IsString() @Matches(PHONE_OR_EMPTY, { message: "Enter a valid phone number for the guarantor." })
+  guarantorPhone?: string;
+
+  @IsOptional() @IsString() @MaxLength(40)
+  guarantorRelation?: string;
 }
 
 export class UpdateRiderDto {
@@ -71,4 +109,40 @@ export class UpdateRiderDto {
 
   @IsOptional() @IsString() @MaxLength(1000)
   notes?: string;
+
+  @IsOptional() @IsIn(['', '1-2', '3-5', '5+'])
+  experience?: string;
+
+  @IsOptional() @IsIn(['', 'own', 'owner'])
+  bikeOwnership?: string;
+
+  @IsOptional() @IsString() @Matches(DATE_OR_EMPTY, { message: 'Use a full date for date of birth.' })
+  dateOfBirth?: string;
+
+  @IsOptional() @IsString() @MaxLength(40)
+  licenceNumber?: string;
+
+  @IsOptional() @IsString() @Matches(DATE_OR_EMPTY, { message: 'Use a full date for the licence expiry.' })
+  licenceExpiry?: string;
+
+  @IsOptional() @IsString() @Matches(DATE_OR_EMPTY, { message: 'Use a full date for the insurance expiry.' })
+  insuranceExpiry?: string;
+
+  @IsOptional() @IsString() @Matches(DATE_OR_EMPTY, { message: 'Use a full date for the roadworthy expiry.' })
+  roadworthyExpiry?: string;
+
+  @IsOptional() @IsIn(['', 'MTN', 'Telecel', 'AT'])
+  momoNetwork?: string;
+
+  @IsOptional() @IsString() @Matches(PHONE_OR_EMPTY, { message: 'Enter a valid MoMo number.' })
+  momoNumber?: string;
+
+  @IsOptional() @IsString() @MaxLength(80)
+  guarantorName?: string;
+
+  @IsOptional() @IsString() @Matches(PHONE_OR_EMPTY, { message: "Enter a valid phone number for the guarantor." })
+  guarantorPhone?: string;
+
+  @IsOptional() @IsString() @MaxLength(40)
+  guarantorRelation?: string;
 }

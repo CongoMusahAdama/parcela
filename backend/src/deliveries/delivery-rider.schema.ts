@@ -3,7 +3,19 @@ import { HydratedDocument } from 'mongoose';
 
 export type DeliveryRiderDocument = HydratedDocument<DeliveryRider>;
 
-export const RIDER_STATUSES = ['active', 'suspended'] as const;
+/**
+ * applicant: signed up, still filling in the application
+ * pending:   application sent, waiting for the team
+ * active:    approved, can take orders
+ * paused:    temporarily off (e.g. a document expired)
+ * suspended: stopped by the team
+ * rejected:  application turned down
+ */
+export const RIDER_STATUSES = ['applicant', 'pending', 'active', 'paused', 'suspended', 'rejected'] as const;
+
+/** Application steps, in order. "details" is done at sign-up. */
+export const RIDER_STEPS = ['details', 'ghana-card', 'licence', 'bike', 'ppe', 'momo', 'guarantor', 'face'] as const;
+export type RiderStep = (typeof RIDER_STEPS)[number];
 export type RiderStatus = (typeof RIDER_STATUSES)[number];
 
 /**
@@ -56,6 +68,83 @@ export class DeliveryRider {
 
   @Prop()
   updatedBy?: string;
+
+  /* ---- Rider app account ---- */
+
+  /** signup: joined on the website · admin: added by the team. */
+  @Prop({ default: 'admin' })
+  source!: string;
+
+  @Prop()
+  passwordHash?: string;
+
+  /** Admin-made accounts log in with an SMS password, then choose their own. */
+  @Prop({ default: false })
+  mustChangePassword!: boolean;
+
+  @Prop()
+  phoneVerifiedAt?: Date;
+
+  /* ---- Application ---- */
+
+  /** 1-2, 3-5, 5+ years. */
+  @Prop()
+  experience?: string;
+
+  /** own · owner (rides for the owner). */
+  @Prop()
+  bikeOwnership?: string;
+
+  @Prop()
+  dateOfBirth?: string;
+
+  @Prop()
+  licenceNumber?: string;
+
+  @Prop()
+  licenceExpiry?: string;
+
+  @Prop()
+  insuranceExpiry?: string;
+
+  @Prop()
+  roadworthyExpiry?: string;
+
+  @Prop()
+  momoNetwork?: string;
+
+  @Prop()
+  momoNumber?: string;
+
+  @Prop()
+  guarantorName?: string;
+
+  @Prop()
+  guarantorPhone?: string;
+
+  @Prop()
+  guarantorRelation?: string;
+
+  /** Steps the rider has finished. */
+  @Prop({ type: [String], default: [] })
+  steps!: string[];
+
+  @Prop()
+  submittedAt?: Date;
+
+  @Prop()
+  reviewedAt?: Date;
+
+  @Prop()
+  reviewedBy?: string;
+
+  /** Why the team rejected, paused or suspended the rider (shown to the rider). */
+  @Prop()
+  reviewNote?: string;
+
+  /** Police clearance is due 30 days after approval. */
+  @Prop()
+  policeDueAt?: Date;
 }
 
 export const DeliveryRiderSchema = SchemaFactory.createForClass(DeliveryRider);

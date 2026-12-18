@@ -431,7 +431,20 @@ function AuthTop({ mode, onSwitch, onClose }: { mode: "join" | "login"; onSwitch
  * Sign-up form: one short form with rounded fields. Missing answers are
  * marked when the rider taps Continue; then an SMS code confirms the phone.
  */
-export function PhoneStep({ onNext, onBack, onLogin }: { onNext: () => void; onBack: () => void; onLogin: () => void }) {
+export function PhoneStep({
+  onNext,
+  onBack,
+  onLogin,
+  onSubmit,
+}: {
+  onNext: () => void;
+  onBack: () => void;
+  onLogin: () => void;
+  /** Real app: send the form; return an error message to show, or nothing. */
+  onSubmit?: (v: { firstName: string; lastName: string; phone: string; area: string; experience: string; bikeOwnership: string }) => Promise<string | void>;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
   const [first, setFirst] = useState("");
   const [last, setLast] = useState("");
   const [phone, setPhone] = useState("");
@@ -481,11 +494,21 @@ export function PhoneStep({ onNext, onBack, onLogin }: { onNext: () => void; onB
       <div className="shrink-0 space-y-2.5 border-t border-white/[0.06] px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
         <button
           type="button"
-          onClick={() => (ok ? onNext() : setTried(true))}
+          disabled={busy}
+          onClick={async () => {
+            if (!ok) return setTried(true);
+            if (!onSubmit) return onNext();
+            setBusy(true);
+            setProblem("");
+            const err = await onSubmit({ firstName: first.trim(), lastName: last.trim(), phone, area: town, experience: years, bikeOwnership: bike });
+            setBusy(false);
+            if (err) setProblem(err);
+          }}
           className="flex h-14 w-full items-center justify-center gap-2 rounded-full bg-leaf text-[16px] font-semibold text-r-onleaf transition-transform active:scale-[0.99]"
         >
-          Continue <ArrowRight className="size-5" />
+          {busy ? "Sending the code…" : "Continue"} {!busy && <ArrowRight className="size-5" />}
         </button>
+        {problem && <p className="text-center text-[14px] text-rose-300">{problem}</p>}
         <p className="text-center text-[12px] text-r-fg/45">
           We&apos;ll text you a code. By continuing you agree to our <span className="underline">rider terms</span>.
         </p>
@@ -558,34 +581,63 @@ export function ThankYou({ onNext, onClose }: { onNext: () => void; onClose: () 
   );
 }
 
-export function CodeStep({ onNext, onBack }: { onNext: () => void; onBack: () => void }) {
+export function CodeStep({
+  onNext,
+  onBack,
+  phone = RIDER.phone,
+  onVerify,
+  onResend,
+  sampleCode,
+}: {
+  onNext: () => void;
+  onBack: () => void;
+  phone?: string;
+  /** Real app: check the code; return an error message, or nothing when it's right. */
+  onVerify?: (code: string) => Promise<string | void>;
+  onResend?: () => Promise<void>;
+  /** Shown on localhost, where SMS is off. */
+  sampleCode?: string;
+}) {
   const [code, setCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  async function go() {
+    if (!onVerify) return onNext();
+    setBusy(true);
+    setProblem("");
+    const err = await onVerify(code);
+    setBusy(false);
+    if (err) setProblem(err);
+  }
   const [seconds, setSeconds] = useState(45);
   useEffect(() => {
     const id = setInterval(() => setSeconds((s) => Math.max(0, s - 1)), 1000);
     return () => clearInterval(id);
   }, []);
   return (
-    <Screen onBack={onBack} footer={<BigButton onClick={onNext} disabled={code.length < 6}>Continue</BigButton>}>
+    <Screen onBack={onBack} footer={<BigButton onClick={go} disabled={code.length < 6 || busy}>{busy ? "Checking…" : "Continue"}</BigButton>}>
       <h1 className="font-display mt-2 text-3xl font-semibold leading-tight">Enter the code</h1>
       <p className="mt-2 text-[17px] text-r-fg/65">
-        Sent by SMS to <b className="text-r-fg">{RIDER.phone}</b>.
+        Sent by SMS to <b className="text-r-fg">{phone}</b>.
       </p>
       <div className="mt-8">
         <CodeBoxes length={6} value={code} onChange={setCode} />
       </div>
+      {problem && <p className="mt-4 text-center text-[15px] text-rose-300">{problem}</p>}
       <p className="mt-6 text-center text-[15px] text-r-fg/60">
         {seconds > 0 ? (
           <>Didn&apos;t get it? Send again in 0:{String(seconds).padStart(2, "0")}</>
         ) : (
-          <button type="button" className="font-semibold text-leaf underline" onClick={() => setSeconds(45)}>
+          <button type="button" className="font-semibold text-leaf underline" onClick={() => { setSeconds(45); void onResend?.(); }}>
             Send the code again
           </button>
         )}
       </p>
-      <button type="button" onClick={() => setCode("482913")} className="mx-auto mt-8 block text-sm text-r-fg/40 underline">
-        Fill in a sample code
-      </button>
+      {(!onVerify || sampleCode) && (
+        <button type="button" onClick={() => setCode(sampleCode ?? "482913")} className="mx-auto mt-8 block text-sm text-r-fg/40 underline">
+          Fill in the test code
+        </button>
+      )}
     </Screen>
   );
 }
@@ -604,16 +656,24 @@ export function ApplicantHome({
   onContinue,
   onOpen,
   onLogOut,
+  rider = RIDER,
+  createdAt,
 }: {
   done: StepId[];
   onContinue: () => void;
   onOpen: (id: StepId) => void;
   onLogOut: () => void;
+  rider?: { name: string; firstName: string; phone: string };
+  /** When the rider signed up: the 7 days count from here. */
+  createdAt?: string;
 }) {
+  const RIDER = rider;
   const total = SIGNUP_STEPS.length;
   const count = SIGNUP_STEPS.filter((s) => done.includes(s.id)).length;
   const next = SIGNUP_STEPS.find((s) => !done.includes(s.id));
-  const deadline = new Date(Date.now() + FINISH_WITHIN_DAYS * 86_400_000).toLocaleDateString("en-GB", {
+  const dueMs = (createdAt ? new Date(createdAt).getTime() : Date.now()) + FINISH_WITHIN_DAYS * 86_400_000;
+  const daysLeft = Math.max(0, Math.ceil((dueMs - Date.now()) / 86_400_000));
+  const deadline = new Date(dueMs).toLocaleDateString("en-GB", {
     weekday: "long",
     day: "numeric",
     month: "long",
@@ -648,7 +708,7 @@ export function ApplicantHome({
           <div className="flex items-center gap-4">
             <div className="min-w-0 flex-1">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-amber-400/15 px-2.5 py-1 text-[12px] font-semibold text-amber-300">
-                <Clock className="size-3.5" /> {FINISH_WITHIN_DAYS} days left
+                <Clock className="size-3.5" /> {daysLeft === 1 ? "1 day left" : `${daysLeft} days left`}
               </span>
               <h1 className="font-display mt-3 text-[1.45rem] font-semibold leading-tight tracking-[-0.01em]">Finish your application</h1>
               <p className="mt-1 text-[14px] text-r-fg/55">Due by {deadline}</p>
@@ -1168,9 +1228,33 @@ export function Pending({ onApproved }: { onApproved: () => void }) {
 /* ------------------------------------------------------------------ */
 
 /** For riders the team signed up: log in with the one-time password from the SMS. */
-export function Login({ onNext, onBack, onSignUp }: { onNext: () => void; onBack: () => void; onSignUp: () => void }) {
-  const [phone, setPhone] = useState(RIDER.phone);
+export function Login({
+  onNext,
+  onBack,
+  onSignUp,
+  onLogin,
+  onUseCode,
+}: {
+  onNext: () => void;
+  onBack: () => void;
+  onSignUp: () => void;
+  /** Real app: log in; return an error message, or nothing. */
+  onLogin?: (phone: string, password: string) => Promise<string | void>;
+  /** Real app: forgot password, log in with an SMS code instead. */
+  onUseCode?: (phone: string) => Promise<string | void>;
+}) {
+  const real = Boolean(onLogin);
+  const [phone, setPhone] = useState(real ? "" : RIDER.phone);
   const [pass, setPass] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
+  async function run(fn: () => Promise<string | void>) {
+    setBusy(true);
+    setProblem("");
+    const err = await fn();
+    setBusy(false);
+    if (err) setProblem(err);
+  }
   return (
     <div className="flex h-full min-h-0 flex-col bg-r-app text-r-fg">
       <WizardTop onClose={onBack} />
@@ -1182,13 +1266,25 @@ export function Login({ onNext, onBack, onSignUp }: { onNext: () => void; onBack
           <Field label="Phone number" value={phone} onChange={setPhone} type="tel" inputMode="tel" />
           <Field label="Password" value={pass} onChange={setPass} type="password" placeholder="••••••" hint="Signed up by Parcela? Use the password we sent by SMS." />
         </div>
-        <button type="button" onClick={() => setPass("839201")} className="mx-auto mt-6 block text-sm text-r-fg/40 underline">
-          Fill in a sample password
-        </button>
+        {problem && <p className="mt-4 text-[15px] text-rose-300">{problem}</p>}
+        {onUseCode ? (
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => (phone.replace(/\D/g, "").length < 9 ? setProblem("Type your phone number first.") : run(() => onUseCode(phone)))}
+            className="mx-auto mt-6 block text-[15px] font-semibold text-leaf"
+          >
+            Forgot your password? Log in with an SMS code
+          </button>
+        ) : (
+          <button type="button" onClick={() => setPass("839201")} className="mx-auto mt-6 block text-sm text-r-fg/40 underline">
+            Fill in a sample password
+          </button>
+        )}
       </div>
       <div className="shrink-0 space-y-3 px-5 pb-[max(1rem,env(safe-area-inset-bottom))] pt-3">
-        <BigButton onClick={onNext} disabled={pass.length < 4}>
-          Log in
+        <BigButton onClick={() => (onLogin ? run(() => onLogin(phone, pass)) : onNext())} disabled={pass.length < 4 || busy}>
+          {busy ? "Logging in…" : "Log in"}
         </BigButton>
         <p className="text-center text-[14px] text-r-fg/55">
           New to Parcela?{" "}
@@ -1201,14 +1297,34 @@ export function Login({ onNext, onBack, onSignUp }: { onNext: () => void; onBack
   );
 }
 
-export function NewPassword({ onDone }: { onDone: () => void }) {
+export function NewPassword({
+  onDone,
+  onSave,
+  intro = "The password from the SMS works only once. Choose your own to keep your wallet safe.",
+}: {
+  onDone: () => void;
+  /** Real app: save it; return an error message, or nothing. */
+  onSave?: (password: string) => Promise<string | void>;
+  intro?: string;
+}) {
   const [a, setA] = useState("");
   const [b, setB] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [problem, setProblem] = useState("");
   const long = a.length >= 6;
   const same = a.length > 0 && a === b;
+  async function save() {
+    if (!onSave) return onDone();
+    setBusy(true);
+    setProblem("");
+    const err = await onSave(a);
+    setBusy(false);
+    if (err) setProblem(err);
+  }
   return (
-    <Screen title="Choose your password" footer={<BigButton onClick={onDone} disabled={!long || !same}>Save password</BigButton>}>
-      <p className="text-[17px] text-r-fg/65">The password from the SMS works only once. Choose your own to keep your wallet safe.</p>
+    <Screen title="Choose your password" footer={<BigButton onClick={save} disabled={!long || !same || busy}>{busy ? "Saving…" : "Save password"}</BigButton>}>
+      <p className="text-[17px] text-r-fg/65">{intro}</p>
+      {problem && <p className="mt-3 text-[15px] text-rose-300">{problem}</p>}
       <div className="mt-6 space-y-5">
         <Field label="New password" value={a} onChange={setA} type="password" />
         <Field label="Type it again" value={b} onChange={setB} type="password" />

@@ -135,3 +135,33 @@ export async function showPasswordPrompt<T>(options: {
   });
   return result.isConfirmed ? (result.value as T) : null;
 }
+
+/** Ask for a short written note (a reason). Resolves with the text, "" if left empty, or null on cancel. */
+export async function showNotePrompt(options: {
+  title: string;
+  text: string;
+  confirmText: string;
+  placeholder?: string;
+  required?: boolean;
+  danger?: boolean;
+}): Promise<string | null> {
+  const Swal = await getSwal();
+  const result = await Swal.fire({
+    ...baseOptions,
+    icon: options.danger ? "warning" : "question",
+    title: options.title,
+    text: options.text,
+    input: "textarea",
+    inputPlaceholder: options.placeholder ?? "Reason (the rider sees this in an SMS)",
+    inputAttributes: { maxlength: "300" },
+    showCancelButton: true,
+    confirmButtonText: options.confirmText,
+    cancelButtonText: "Cancel",
+    confirmButtonColor: options.danger ? "#be123c" : "#0d9488",
+    cancelButtonColor: "#64748b",
+    reverseButtons: true,
+    inputValidator: (v: string) => (options.required && !v.trim() ? "Please write a short reason." : undefined),
+  });
+  if (!result.isConfirmed) return null;
+  return String(result.value ?? "").trim();
+}

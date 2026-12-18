@@ -16,7 +16,7 @@ export class SmsService {
 
   constructor(private readonly config: ConfigService) {}
 
-  private get enabled() {
+  get enabled() {
     return this.config.get<boolean>('mnotify.enabled') === true;
   }
 

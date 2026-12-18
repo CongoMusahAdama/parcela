@@ -1,11 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Bike,
-  Camera,
   Eye,
-  Fuel,
   IdCard,
   Loader2,
   MessageCircle,
@@ -17,11 +15,9 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
-  Trash2,
   UserRound,
   Wallet,
 } from "lucide-react";
-import { AREAS, PlaceOptions } from "@/components/home/PricingSection";
 import { PlatformModalShell } from "@/components/platform/PlatformModalShell";
 import { RiderAvatar, RiderCardBack, RiderCardFront, RiderCardPrintSheet } from "@/components/platform/RiderIdCard";
 import { buildSampleOrders, buildSampleRiders } from "@/lib/delivery-samples";
@@ -32,25 +28,45 @@ import {
   updateRiderApi,
   type DeliveryOrderRow,
   type DeliveryRiderRow,
-  type RiderInput,
+  type RiderDecision,
   type RiderStatus,
+  reviewRiderApi,
+  sendRiderLoginApi,
+  saveRiderDocumentApi,
 } from "@/lib/platform-api";
+import { RiderFormModal, type RiderFormResult } from "@/components/platform/AdminRiderForm";
+import { RiderApplication } from "@/components/platform/RiderApplication";
 import { formatPlatformWhen } from "@/lib/platform-demo";
-import { resizePhoto } from "@/lib/rider-card";
-import { showSuccessAlert, showValidationAlert } from "@/lib/sweetalert";
+import { showConfirmDialog, showNotePrompt, showSuccessAlert, showValidationAlert } from "@/lib/sweetalert";
 import { cn } from "@/lib/utils";
 
 const TABLE_HEAD_BG = "linear-gradient(135deg, #12324a 0%, #1b4d66 55%, #1f7a6c 100%)";
 
 const STATUS_FILTERS: { id: RiderStatus | "all"; label: string }[] = [
   { id: "all", label: "All" },
+  { id: "pending", label: "To review" },
+  { id: "applicant", label: "Still applying" },
   { id: "active", label: "Active" },
+  { id: "paused", label: "Paused" },
   { id: "suspended", label: "Suspended" },
+  { id: "rejected", label: "Rejected" },
 ];
 
 const STATUS_META: Record<RiderStatus, { label: string; tone: string; row: string }> = {
   active: { label: "Active", tone: "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200", row: "border-l-emerald-500" },
   suspended: { label: "Suspended", tone: "bg-rose-50 text-rose-700 ring-1 ring-rose-200", row: "border-l-rose-400" },
+  pending: { label: "To review", tone: "bg-sky-50 text-sky-800 ring-1 ring-sky-200", row: "border-l-sky-500" },
+  applicant: { label: "Still applying", tone: "bg-stone-100 text-stone-600 ring-1 ring-stone-200", row: "border-l-stone-300" },
+  paused: { label: "Paused", tone: "bg-amber-50 text-amber-800 ring-1 ring-amber-200", row: "border-l-amber-400" },
+  rejected: { label: "Rejected", tone: "bg-stone-100 text-stone-500 ring-1 ring-stone-200", row: "border-l-stone-400" },
+};
+
+const DECISION_LABEL: Record<RiderDecision, string> = {
+  approve: "Approved",
+  reject: "Rejected",
+  pause: "Paused",
+  suspend: "Suspended",
+  reactivate: "Active again",
 };
 
 const money = (n: number) => `GH₵ ${Number.isInteger(n) ? n : n.toFixed(2)}`;
@@ -82,194 +98,6 @@ function statsFor(orders: DeliveryOrderRow[]): RiderStats {
 
 // ── Add / edit form ─────────────────────────────────────────────────────────
 
-type FormState = Required<Omit<RiderInput, "photo">> & { photo: string };
-
-function toForm(r?: DeliveryRiderRow): FormState {
-  return {
-    name: r?.name ?? "",
-    phone: r?.phone ?? "",
-    area: r?.area ?? AREAS[0]!.name,
-    ghanaCard: r?.ghanaCard ?? "",
-    bikePlate: r?.bikePlate ?? "",
-    bikeModel: r?.bikeModel ?? "",
-    emergencyName: r?.emergencyName ?? "",
-    emergencyPhone: r?.emergencyPhone ?? "",
-    photo: r?.photo ?? "",
-    notes: r?.notes ?? "",
-  };
-}
-
-function RiderFormModal({
-  rider,
-  onClose,
-  onSubmit,
-}: {
-  rider?: DeliveryRiderRow;
-  onClose: () => void;
-  onSubmit: (input: FormState) => Promise<void>;
-}) {
-  const [form, setForm] = useState<FormState>(() => toForm(rider));
-  const [saving, setSaving] = useState(false);
-  const fileRef = useRef<HTMLInputElement>(null);
-  const set = <K extends keyof FormState>(key: K, value: FormState[K]) => setForm((f) => ({ ...f, [key]: value }));
-  const field =
-    "font-body w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 text-sm text-stone-900 outline-none focus:border-[var(--platform-orange)] focus:bg-white";
-  const label = "font-display mb-1 block text-[11px] font-bold uppercase tracking-wide text-stone-500";
-  const PHONE = /^[+0-9 ]{9,16}$/;
-
-  async function pickPhoto(file?: File) {
-    if (!file) return;
-    try {
-      set("photo", await resizePhoto(file));
-    } catch (err) {
-      await showValidationAlert({ title: "Photo not added", text: err instanceof Error ? err.message : "Try another photo." });
-    }
-  }
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
-    if (form.name.trim().length < 2 || !PHONE.test(form.phone.trim())) {
-      await showValidationAlert({ title: "Add the basics", text: "The rider's name and a phone number like 024 123 4567 are required." });
-      return;
-    }
-    if (form.emergencyPhone.trim() && !PHONE.test(form.emergencyPhone.trim())) {
-      await showValidationAlert({ title: "Check the emergency number", text: "Use a phone number like 024 123 4567." });
-      return;
-    }
-    setSaving(true);
-    try {
-      await onSubmit(form);
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <PlatformModalShell
-      onClose={onClose}
-      eyebrow={rider ? `Rider ${rider.code}` : "Riders"}
-      title={rider ? `Edit ${rider.name}` : "Add a rider"}
-      subtitle={rider ? "Update the profile. Reprint the ID card if the photo or bike changes." : "A short profile. The ID card is made automatically."}
-      maxWidthClass="max-w-2xl"
-      leading={
-        <span className="flex size-10 items-center justify-center rounded-xl bg-white/15">
-          <Bike className="size-5" />
-        </span>
-      }
-      footer={
-        <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="font-display rounded-xl border border-stone-200 px-4 py-2.5 text-xs font-bold text-stone-700">
-            Cancel
-          </button>
-          <button
-            type="submit"
-            form="rider-form"
-            disabled={saving}
-            className="font-display inline-flex items-center gap-2 rounded-xl px-4 py-2.5 text-xs font-bold text-white disabled:opacity-60"
-            style={{ background: "var(--platform-header-gradient)" }}
-          >
-            {saving ? <Loader2 className="size-4 animate-spin" /> : rider ? <Pencil className="size-4" /> : <Plus className="size-4" />}
-            {rider ? "Save changes" : "Add rider"}
-          </button>
-        </div>
-      }
-    >
-      <form id="rider-form" onSubmit={(e) => void submit(e)} className="space-y-5">
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
-          <RiderAvatar rider={{ name: form.name || "?", photo: form.photo || null }} className="size-24 rounded-2xl text-2xl ring-1 ring-stone-200" />
-          <div className="space-y-2">
-            <p className="font-body text-xs text-stone-600">A clear face photo for the ID card, like a passport photo.</p>
-            <div className="flex flex-wrap gap-2">
-              <button
-                type="button"
-                onClick={() => fileRef.current?.click()}
-                className="font-display inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs font-bold text-stone-700 hover:border-stone-300"
-              >
-                <Camera className="size-3.5" /> {form.photo ? "Change photo" : "Add photo"}
-              </button>
-              {form.photo && (
-                <button
-                  type="button"
-                  onClick={() => set("photo", "")}
-                  className="font-display inline-flex items-center gap-1.5 rounded-lg border border-stone-200 bg-white px-3 py-2 text-xs font-bold text-stone-500 hover:border-stone-300"
-                >
-                  <Trash2 className="size-3.5" /> Remove
-                </button>
-              )}
-            </div>
-            <input
-              ref={fileRef}
-              type="file"
-              accept="image/*"
-              capture="user"
-              className="hidden"
-              onChange={(e) => {
-                void pickPhoto(e.target.files?.[0]);
-                e.target.value = "";
-              }}
-            />
-          </div>
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label>
-            <span className={label}>Full name *</span>
-            <input className={field} value={form.name} onChange={(e) => set("name", e.target.value)} placeholder="As on the Ghana Card" />
-          </label>
-          <label>
-            <span className={label}>Phone *</span>
-            <input className={field} value={form.phone} onChange={(e) => set("phone", e.target.value)} type="tel" placeholder="024 123 4567" />
-          </label>
-          <label>
-            <span className={label}>Base area *</span>
-            <select className={field} value={form.area} onChange={(e) => set("area", e.target.value)}>
-              <PlaceOptions />
-            </select>
-          </label>
-          <label>
-            <span className={label}>Ghana Card number</span>
-            <input className={field} value={form.ghanaCard} onChange={(e) => set("ghanaCard", e.target.value)} placeholder="GHA-000000000-0" />
-          </label>
-        </div>
-
-        <div className="rounded-xl border border-stone-200 bg-white p-3">
-          <p className="font-display flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wide text-stone-500">
-            <Fuel className="size-3.5" /> Their motorbike
-          </p>
-          <p className="font-body mt-0.5 text-[11px] text-stone-500">
-            Riders use their own motorbike and fuel. Parcela sends them deliveries and pays their share of each one.
-          </p>
-          <div className="mt-2.5 grid gap-3 sm:grid-cols-2">
-            <label>
-              <span className={label}>Number plate</span>
-              <input className={field} value={form.bikePlate} onChange={(e) => set("bikePlate", e.target.value)} placeholder="WR 1234-23" />
-            </label>
-            <label>
-              <span className={label}>Make / model</span>
-              <input className={field} value={form.bikeModel} onChange={(e) => set("bikeModel", e.target.value)} placeholder="e.g. Honda Ace 125" />
-            </label>
-          </div>
-        </div>
-
-        <div className="grid gap-3 sm:grid-cols-2">
-          <label>
-            <span className={label}>Emergency contact</span>
-            <input className={field} value={form.emergencyName} onChange={(e) => set("emergencyName", e.target.value)} placeholder="Name" />
-          </label>
-          <label>
-            <span className={label}>Emergency phone</span>
-            <input className={field} value={form.emergencyPhone} onChange={(e) => set("emergencyPhone", e.target.value)} type="tel" placeholder="024 123 4567" />
-          </label>
-          <label className="sm:col-span-2">
-            <span className={label}>Notes</span>
-            <textarea className={cn(field, "resize-y")} rows={2} value={form.notes} onChange={(e) => set("notes", e.target.value)} />
-          </label>
-        </div>
-      </form>
-    </PlatformModalShell>
-  );
-}
-
 // ── Profile + ID card ───────────────────────────────────────────────────────
 
 function ProfileModal({
@@ -278,7 +106,8 @@ function ProfileModal({
   saving,
   onEdit,
   onPrint,
-  onStatus,
+  onDecision,
+  onSendLogin,
   onClose,
 }: {
   rider: DeliveryRiderRow;
@@ -286,10 +115,36 @@ function ProfileModal({
   saving: boolean;
   onEdit: () => void;
   onPrint: () => void;
-  onStatus: (status: RiderStatus) => void;
+  onDecision: (decision: RiderDecision) => void;
+  onSendLogin: () => void;
   onClose: () => void;
 }) {
-  const meta = STATUS_META[rider.status];
+  const meta = STATUS_META[rider.status] ?? STATUS_META.applicant;
+  const isApplication = rider.source === "signup" || ["applicant", "pending", "rejected"].includes(rider.status);
+  const btn = "font-display inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold disabled:opacity-60";
+  const good = cn(btn, "border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700");
+  const bad = cn(btn, "border-rose-200 bg-white text-rose-700 hover:bg-rose-50");
+  const warn = cn(btn, "border-amber-200 bg-white text-amber-800 hover:bg-amber-50");
+  const plain = cn(btn, "border-stone-200 bg-white text-stone-700 hover:border-stone-300");
+  const actions: { decision: RiderDecision; label: string; cls: string; icon: typeof ShieldCheck }[] =
+    rider.status === "pending"
+      ? [
+          { decision: "reject", label: "Reject", cls: bad, icon: ShieldAlert },
+          { decision: "approve", label: "Approve rider", cls: good, icon: ShieldCheck },
+        ]
+      : rider.status === "applicant"
+        ? [
+            { decision: "reject", label: "Reject", cls: bad, icon: ShieldAlert },
+            ...(rider.source === "signup" ? [] : [{ decision: "approve" as const, label: "Approve rider", cls: good, icon: ShieldCheck }]),
+          ]
+        : rider.status === "active"
+          ? [
+              { decision: "pause", label: "Pause", cls: warn, icon: ShieldAlert },
+              { decision: "suspend", label: "Suspend", cls: bad, icon: ShieldAlert },
+            ]
+          : rider.status === "paused" || rider.status === "suspended"
+            ? [{ decision: "reactivate", label: "Make active", cls: good, icon: ShieldCheck }]
+            : [];
   const info: [string, string | null][] = [
     ["Phone", rider.phone],
     ["Base area", rider.area],
@@ -311,18 +166,17 @@ function ProfileModal({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className={cn("font-display rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide", meta.tone)}>{meta.label}</span>
           <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              disabled={saving}
-              onClick={() => onStatus(rider.status === "active" ? "suspended" : "active")}
-              className={cn(
-                "font-display inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold disabled:opacity-60",
-                rider.status === "active" ? "border-rose-200 bg-white text-rose-700 hover:bg-rose-50" : "border-emerald-200 bg-white text-emerald-800 hover:bg-emerald-50",
-              )}
-            >
-              {rider.status === "active" ? <ShieldAlert className="size-3.5" /> : <ShieldCheck className="size-3.5" />}
-              {rider.status === "active" ? "Suspend" : "Make active"}
-            </button>
+            {saving && <Loader2 className="size-4 animate-spin self-center text-stone-400" />}
+            {actions.map((a) => (
+              <button key={a.decision} type="button" disabled={saving} onClick={() => onDecision(a.decision)} className={a.cls}>
+                <a.icon className="size-3.5" /> {a.label}
+              </button>
+            ))}
+            {rider.status === "active" && (
+              <button type="button" disabled={saving} onClick={onSendLogin} className={plain} title="Text the rider a new password for the rider app">
+                <MessageCircle className="size-3.5" /> {rider.hasLogin ? "Send new password" : "Send app login"}
+              </button>
+            )}
             <button
               type="button"
               onClick={onEdit}
@@ -344,6 +198,27 @@ function ProfileModal({
         </div>
       }
     >
+      {rider.status === "pending" && (
+        <p className="font-body mb-4 rounded-xl bg-sky-50 px-3 py-2 text-xs text-sky-900 ring-1 ring-sky-200">
+          <b className="font-display">Ready to review.</b> Check the photos match the person and the details, call the guarantor, then approve or
+          reject. The rider gets an SMS either way.
+        </p>
+      )}
+      {rider.status === "applicant" && rider.source === "signup" && (
+        <p className="font-body mb-4 rounded-xl bg-stone-100 px-3 py-2 text-xs text-stone-700">
+          This rider is still filling in their application. You can approve once they send it.
+        </p>
+      )}
+      {rider.reviewNote && rider.status !== "active" && (
+        <p className="font-body mb-4 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">
+          <b className="font-display">Reason given:</b> {rider.reviewNote}
+        </p>
+      )}
+      {isApplication && (
+        <div className="mb-5">
+          <RiderApplication rider={rider} />
+        </div>
+      )}
       <div className="grid gap-5 lg:grid-cols-[1fr_auto]">
         <div className="space-y-4">
           <div className="grid grid-cols-3 gap-2">
@@ -517,72 +392,112 @@ export function PlatformRidersView() {
   }
 
   /** Empty optional fields are sent as "" on edit (clears them) and left out on create. */
-  function payload(form: FormState, forUpdate: boolean): RiderInput {
-    const out: Record<string, string | undefined> = {};
-    for (const [k, v] of Object.entries(form)) {
-      const t = v.trim();
-      out[k] = t === "" ? (forUpdate ? "" : undefined) : t;
-    }
-    return out as RiderInput;
-  }
-
-  async function submitForm(form: FormState) {
+  async function submitForm({ input, docs }: RiderFormResult) {
     const target = editing;
     if (!target) return;
     const isNew = target === "new";
     if (sample) {
       const now = new Date().toISOString();
-      const fields = {
-        ...form,
-        ghanaCard: form.ghanaCard || null,
-        bikePlate: form.bikePlate.toUpperCase() || null,
-        bikeModel: form.bikeModel || null,
-        emergencyName: form.emergencyName || null,
-        emergencyPhone: form.emergencyPhone || null,
-        photo: form.photo || null,
-        notes: form.notes || null,
-      };
+      const clean = Object.fromEntries(Object.entries(input).map(([k, v]) => [k, v ? v : null]));
+      const fields = { ...clean, name: input.name, phone: input.phone, area: input.area, photo: docs.selfie ?? (isNew ? null : target.photo) };
       if (isNew) {
-        const row: DeliveryRiderRow = {
+        const row = {
+          ghanaCard: null,
+          bikePlate: null,
+          bikeModel: null,
+          emergencyName: null,
+          emergencyPhone: null,
+          notes: null,
           ...fields,
           id: `s-${Date.now()}`,
           code: `PR-${String(rows.length + 1).padStart(4, "0")}`,
-          status: "active",
+          status: "applicant",
+          source: "admin",
           createdAt: now,
           updatedAt: now,
-        };
+        } as DeliveryRiderRow;
         setSampleRows((prev) => [row, ...(prev ?? [])]);
         setViewId(row.id);
       } else {
-        replace({ ...target, ...fields, updatedAt: now });
+        replace({ ...target, ...(fields as Partial<DeliveryRiderRow>), updatedAt: now });
       }
       setEditing(null);
       return;
     }
+    let saved: DeliveryRiderRow | null = null;
     try {
+      saved = isNew ? await createRiderApi(input) : await updateRiderApi(target.id, input);
+      // Photos go up one at a time (each one is a few hundred KB).
+      const kinds = Object.keys(docs);
+      for (const kind of kinds) saved = await saveRiderDocumentApi(saved.id, kind, docs[kind]!);
+      const row = saved;
+      if (isNew) setLiveRows((prev) => [row, ...prev]);
+      else replace(row);
+      setEditing(null);
+      setViewId(row.id);
       if (isNew) {
-        const row = await createRiderApi(payload(form, false));
-        setLiveRows((prev) => [row, ...prev]);
-        setEditing(null);
-        setViewId(row.id);
-        await showSuccessAlert({ title: `${row.name} added`, text: `Rider ID ${row.code}. Their ID card is ready to print.` });
-      } else {
-        replace(await updateRiderApi(target.id, payload(form, true)));
-        setEditing(null);
+        const sms = (row as DeliveryRiderRow & { loginSmsSent?: boolean }).loginSmsSent;
+        await showSuccessAlert({
+          title: `${row.name} added (${row.code})`,
+          text:
+            row.status === "pending"
+              ? "Everything is in. Review their application and approve them when training is done."
+              : `${(row.steps ?? []).length} of 8 steps done. ${sms === false ? "SMS is off, so give them their login yourself." : "We texted their login; they finish the rest in the rider app."}`,
+        });
       }
     } catch (err) {
-      await showValidationAlert({ title: "Could not save", text: err instanceof Error ? err.message : "Try again." });
+      if (saved && isNew) {
+        const row = saved;
+        setLiveRows((prev) => (prev.some((x) => x.id === row.id) ? prev : [row, ...prev]));
+        setEditing(row);
+      }
+      await showValidationAlert({
+        title: saved ? "Some photos did not save" : "Could not save",
+        text: (err instanceof Error ? err.message : "Try again.") + (saved ? " The rider is saved; add the missing photos again." : ""),
+      });
     }
   }
 
-  async function setStatus(r: DeliveryRiderRow, status: RiderStatus) {
+  async function decide(r: DeliveryRiderRow, decision: RiderDecision) {
+    const first = r.name.split(/\s+/)[0];
+    let note: string | undefined;
+    if (decision === "approve" || decision === "reactivate") {
+      const ok = await showConfirmDialog({
+        title: decision === "approve" ? `Approve ${first}?` : `Make ${first} active again?`,
+        text:
+          decision === "approve"
+            ? "They can go online and get orders straight away. We'll text them. Only approve after training and the guarantor call."
+            : "They can go online and get orders again. We'll text them.",
+        confirmText: decision === "approve" ? "Approve" : "Make active",
+      });
+      if (!ok) return;
+    } else {
+      const text = await showNotePrompt({
+        title: decision === "reject" ? `Reject ${first}'s application?` : decision === "pause" ? `Pause ${first}?` : `Suspend ${first}?`,
+        text:
+          decision === "reject"
+            ? "Say why, so they know what to fix. They get it by SMS."
+            : "They won't get new orders until you make them active again. Add a reason (optional).",
+        confirmText: decision === "reject" ? "Reject" : decision === "pause" ? "Pause" : "Suspend",
+        required: decision === "reject",
+        danger: true,
+      });
+      if (text === null) return;
+      note = text || undefined;
+    }
+    const status: RiderStatus = { approve: "active", reactivate: "active", reject: "rejected", pause: "paused", suspend: "suspended" }[decision] as RiderStatus;
     if (sample) {
-      replace({ ...r, status });
+      replace({ ...r, status, reviewNote: note ?? null });
       return;
     }
     setSavingId(r.id);
     try {
-      replace(await updateRiderApi(r.id, { status }));
+      const { smsSent, ...row } = await reviewRiderApi(r.id, decision, note);
+      replace({ ...r, ...row });
+      await showSuccessAlert({
+        title: `${DECISION_LABEL[decision]}: ${r.name}`,
+        text: smsSent ? "We texted them." : "SMS is off, so call or WhatsApp them to let them know.",
+      });
     } catch (err) {
       await showValidationAlert({ title: "Could not save", text: err instanceof Error ? err.message : "Try again." });
     } finally {
@@ -590,7 +505,30 @@ export function PlatformRidersView() {
     }
   }
 
+  async function sendLogin(r: DeliveryRiderRow) {
+    if (sample) return;
+    const ok = await showConfirmDialog({
+      title: `Text ${r.name.split(/\s+/)[0]} a new password?`,
+      text: "Their old password stops working. They log in to the rider app with it and choose their own.",
+      confirmText: "Send password",
+    });
+    if (!ok) return;
+    setSavingId(r.id);
+    try {
+      const { smsSent } = await sendRiderLoginApi(r.id);
+      await (smsSent
+        ? showSuccessAlert({ title: "Password sent", text: "We texted the new password." })
+        : showValidationAlert({ title: "SMS is off", text: "The password was changed but no SMS went out. Turn on SMS, then send again." }));
+      void load();
+    } catch (err) {
+      await showValidationAlert({ title: "Could not send", text: err instanceof Error ? err.message : "Try again." });
+    } finally {
+      setSavingId(null);
+    }
+  }
+
   const activeRows = rows.filter((r) => r.status === "active");
+  const pendingCount = rows.filter((r) => r.status === "pending").length;
 
   return (
     <main className="operator-portal-main space-y-4 sm:space-y-6">
@@ -646,6 +584,22 @@ export function PlatformRidersView() {
         </div>
       )}
 
+      {pendingCount > 0 && filter !== "pending" && (
+        <button
+          type="button"
+          onClick={() => setFilter("pending")}
+          className="flex w-full items-center justify-between gap-3 rounded-2xl border border-sky-200 bg-sky-50 px-4 py-3 text-left"
+        >
+          <span className="font-body text-sm text-sky-900">
+            <b className="font-display">
+              {pendingCount} rider application{pendingCount === 1 ? "" : "s"} waiting for review.
+            </b>{" "}
+            Check their documents and approve or reject.
+          </span>
+          <span className="font-display shrink-0 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-bold text-white">Review</span>
+        </button>
+      )}
+
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
         {[
           { label: "Active riders", value: String(totals.active), icon: ShieldCheck, tone: "text-emerald-700" },
@@ -675,6 +629,16 @@ export function PlatformRidersView() {
               )}
             >
               {f.label}
+              {f.id !== "all" && rows.some((x) => x.status === f.id) && (
+                <span
+                  className={cn(
+                    "ml-1.5 rounded-full px-1.5 text-[10px]",
+                    f.id === "pending" ? "bg-sky-500 text-white" : filter === f.id ? "bg-white/20" : "bg-stone-100 text-stone-500",
+                  )}
+                >
+                  {rows.filter((x) => x.status === f.id).length}
+                </span>
+              )}
             </button>
           ))}
         </div>
@@ -732,7 +696,7 @@ export function PlatformRidersView() {
                 <tbody>
                   {visible.map((r) => {
                     const s = statsOf(r);
-                    const meta = STATUS_META[r.status];
+                    const meta = STATUS_META[r.status] ?? STATUS_META.applicant;
                     return (
                       <tr
                         key={r.id}
@@ -816,7 +780,7 @@ export function PlatformRidersView() {
           <ul className="space-y-3 md:hidden">
             {visible.map((r) => {
               const s = statsOf(r);
-              const meta = STATUS_META[r.status];
+              const meta = STATUS_META[r.status] ?? STATUS_META.applicant;
               return (
                 <li key={r.id}>
                   <button
@@ -851,7 +815,8 @@ export function PlatformRidersView() {
           saving={savingId === viewing.id}
           onEdit={() => setEditing(viewing)}
           onPrint={() => setPrinting([viewing])}
-          onStatus={(st) => void setStatus(viewing, st)}
+          onDecision={(d) => void decide(viewing, d)}
+          onSendLogin={() => void sendLogin(viewing)}
           onClose={() => setViewId(null)}
         />
       )}

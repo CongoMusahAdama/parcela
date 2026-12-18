@@ -18,6 +18,16 @@ import {
 import { BusinessesService } from '../deliveries/businesses.service';
 import { DeliveryRider, DeliveryRiderSchema } from '../deliveries/delivery-rider.schema';
 import { RidersService } from '../deliveries/riders.service';
+import { RiderAppService } from '../deliveries/rider-app.service';
+import { RiderAuthController, RiderAuthGuard, RiderMeController } from '../deliveries/rider-app.controller';
+import {
+  RiderDocumentRecord,
+  RiderDocumentSchema,
+  RiderOtp,
+  RiderOtpSchema,
+  RiderSession,
+  RiderSessionSchema,
+} from '../deliveries/rider-account.schema';
 import { DeliveryBusiness, DeliveryBusinessSchema } from '../deliveries/delivery-business.schema';
 import { DeliverySettings, DeliverySettingsSchema } from '../deliveries/delivery-settings.schema';
 import { DeliveriesService } from '../deliveries/deliveries.service';
@@ -59,6 +69,9 @@ import { PlatformWorkspaceService } from './services/platform-workspace.service'
       { name: DeliverySettings.name, schema: DeliverySettingsSchema },
       { name: DeliveryBusiness.name, schema: DeliveryBusinessSchema },
       { name: DeliveryRider.name, schema: DeliveryRiderSchema },
+      { name: RiderDocumentRecord.name, schema: RiderDocumentSchema },
+      { name: RiderOtp.name, schema: RiderOtpSchema },
+      { name: RiderSession.name, schema: RiderSessionSchema },
       { name: PushSubscriptionRecord.name, schema: PushSubscriptionSchema },
     ]),
     PortalUpdatesModule,
@@ -77,6 +90,8 @@ import { PlatformWorkspaceService } from './services/platform-workspace.service'
     PlatformBusinessesController,
     PublicRidersController,
     PlatformRidersController,
+    RiderAuthController,
+    RiderMeController,
     IncomingOrdersController,
     StoreOrdersController,
     ShopLinkController,
@@ -92,6 +107,8 @@ import { PlatformWorkspaceService } from './services/platform-workspace.service'
     DeliveriesService,
     BusinessesService,
     RidersService,
+    RiderAppService,
+    RiderAuthGuard,
     PushService,
   ],
   exports: [PlatformOperatorsService, PlatformAuditService],

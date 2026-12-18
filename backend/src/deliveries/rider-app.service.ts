@@ -1,0 +1,353 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
+import { createHash, randomBytes, randomInt, randomUUID } from 'crypto';
+import { keepAlive } from '../common/utils/background.util';
+import { hashSecret, verifySecret } from '../common/utils/password.util';
+import { useLocalDevCredentials } from '../common/utils/temp-password.util';
+import { SmsService } from '../sms/sms.service';
+import { DeliveriesService } from './deliveries.service';
+import { DeliveryRider, DeliveryRiderDocument, RIDER_STEPS, type RiderStep } from './delivery-rider.schema';
+import { PushService } from './push.service';
+import type { RiderRegisterDto } from './rider-app.dto';
+import {
+  RiderDocumentDocument,
+  RiderDocumentRecord,
+  RiderOtp,
+  RiderOtpDocument,
+  RiderSession,
+  RiderSessionDocument,
+  type RiderDocKind,
+} from './rider-account.schema';
+import { RidersService } from './riders.service';
+import { FIELD_RULES, phoneKey, STEP_SPEC } from './rider-steps';
+
+type RiderSource = DeliveryRider & { createdAt?: Date; updatedAt?: Date };
+
+export { phoneKey } from './rider-steps';
+
+const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
+const OTP_MINUTES = 10;
+const SESSION_DAYS = 60;
+/** Fixed code on localhost, where SMS is usually off. */
+const DEV_CODE = '123456';
+@Injectable()
+export class RiderAppService {
+  private readonly logger = new Logger(RiderAppService.name);
+
+  constructor(
+    @InjectModel(DeliveryRider.name) private readonly riders: Model<DeliveryRiderDocument>,
+    @InjectModel(RiderDocumentRecord.name) private readonly docs: Model<RiderDocumentDocument>,
+    @InjectModel(RiderOtp.name) private readonly otps: Model<RiderOtpDocument>,
+    @InjectModel(RiderSession.name) private readonly sessions: Model<RiderSessionDocument>,
+    private readonly ridersService: RidersService,
+    private readonly deliveries: DeliveriesService,
+    private readonly sms: SmsService,
+    private readonly push: PushService,
+  ) {}
+
+  /* ------------------------------ sign-up and log-in ------------------------------ */
+
+  async register(dto: RiderRegisterDto) {
+    const phone = phoneKey(dto.phone);
+    if (phone.length !== 10) throw new BadRequestException('Enter a valid phone number.');
+    const existing = await this.findByPhone(phone);
+    if (existing && (existing.passwordHash || existing.status !== 'applicant')) {
+      throw new BadRequestException('This number already has a Parcela rider account. Log in instead.');
+    }
+    const fields = {
+      name: `${dto.firstName.trim()} ${dto.lastName.trim()}`,
+      phone,
+      area: dto.area.trim(),
+      experience: dto.experience,
+      bikeOwnership: dto.bikeOwnership,
+    };
+    if (existing) {
+      await this.riders.updateOne({ riderId: existing.riderId }, { $set: fields });
+    } else {
+      await this.riders.create({
+        ...fields,
+        riderId: randomUUID(),
+        code: await this.ridersService.nextCode(),
+        status: 'applicant',
+        source: 'signup',
+        steps: ['details'],
+        updatedBy: 'rider sign-up',
+      });
+    }
+    return this.issueCode(phone);
+  }
+
+  /** Log in (or reset a password) with an SMS code. */
+  async requestCode(rawPhone: string) {
+    const phone = phoneKey(rawPhone);
+    const rider = await this.findByPhone(phone);
+    // Same answer either way, so nobody can test which numbers are riders.
+    if (!rider) return { sent: true, devCode: useLocalDevCredentials() ? DEV_CODE : undefined };
+    return this.issueCode(phone);
+  }
+
+  async verifyCode(rawPhone: string, code: string) {
+    const phone = phoneKey(rawPhone);
+    const otp = await this.otps
+      .findOne({ phone, used: false })
+      .sort({ createdAt: -1 })
+      .lean<(RiderOtp & { createdAt?: Date }) | null>();
+    if (!otp || new Date(otp.expiresAt).getTime() < Date.now()) {
+      throw new BadRequestException('This code has expired. Ask for a new one.');
+    }
+    if (otp.attempts >= 5) throw new BadRequestException('Too many tries. Ask for a new code.');
+    if (!verifySecret(code, otp.codeHash)) {
+      await this.otps.updateOne({ otpId: otp.otpId }, { $set: { attempts: otp.attempts + 1 } });
+      throw new BadRequestException('That code is not right. Check the SMS and try again.');
+    }
+    await this.otps.updateOne({ otpId: otp.otpId }, { $set: { used: true } });
+    const rider = await this.findByPhone(phone);
+    if (!rider) throw new NotFoundException('No rider account for this number.');
+    await this.riders.updateOne({ riderId: rider.riderId }, { $set: { phoneVerifiedAt: new Date() } });
+    return this.startSession(rider.riderId);
+  }
+
+  async login(rawPhone: string, password: string) {
+    const rider = await this.findByPhone(phoneKey(rawPhone));
+    if (!rider?.passwordHash || !verifySecret(password, rider.passwordHash)) {
+      throw new UnauthorizedException('Phone number or password is not right.');
+    }
+    return this.startSession(rider.riderId);
+  }
+
+  async setPassword(rider: RiderSource, password: string) {
+    await this.riders.updateOne(
+      { riderId: rider.riderId },
+      { $set: { passwordHash: hashSecret(password), mustChangePassword: false } },
+    );
+    return this.me(await this.reload(rider.riderId));
+  }
+
+  async resolve(token: string): Promise<RiderSource> {
+    const session = await this.sessions.findOne({ tokenHash: sha256(token) }).lean<RiderSession | null>();
+    if (!session || new Date(session.expiresAt).getTime() < Date.now()) {
+      throw new UnauthorizedException('Please log in again.');
+    }
+    const rider = await this.riders.findOne({ riderId: session.riderId }).lean<RiderSource | null>();
+    if (!rider) throw new UnauthorizedException('Please log in again.');
+    return rider;
+  }
+
+  async logout(token: string) {
+    await this.sessions.deleteOne({ tokenHash: sha256(token) });
+    return { ok: true };
+  }
+
+  /* ------------------------------ application ------------------------------ */
+
+  async me(rider: RiderSource) {
+    const kinds = (await this.docs.find({ riderId: rider.riderId }).lean<RiderDocumentRecord[]>()).map((d) => d.kind);
+    return {
+      id: rider.riderId,
+      code: rider.code,
+      name: rider.name,
+      firstName: rider.name.split(/\s+/)[0] ?? rider.name,
+      phone: rider.phone,
+      area: rider.area,
+      status: rider.status,
+      source: rider.source ?? 'admin',
+      hasPassword: Boolean(rider.passwordHash),
+      mustChangePassword: Boolean(rider.mustChangePassword),
+      steps: rider.steps ?? [],
+      documents: kinds,
+      photo: rider.photo ?? null,
+      experience: rider.experience ?? null,
+      bikeOwnership: rider.bikeOwnership ?? null,
+      dateOfBirth: rider.dateOfBirth ?? null,
+      ghanaCard: rider.ghanaCard ?? null,
+      licenceNumber: rider.licenceNumber ?? null,
+      licenceExpiry: rider.licenceExpiry ?? null,
+      bikePlate: rider.bikePlate ?? null,
+      bikeModel: rider.bikeModel ?? null,
+      insuranceExpiry: rider.insuranceExpiry ?? null,
+      roadworthyExpiry: rider.roadworthyExpiry ?? null,
+      momoNetwork: rider.momoNetwork ?? null,
+      momoNumber: rider.momoNumber ?? null,
+      guarantorName: rider.guarantorName ?? null,
+      guarantorPhone: rider.guarantorPhone ?? null,
+      guarantorRelation: rider.guarantorRelation ?? null,
+      submittedAt: rider.submittedAt ? new Date(rider.submittedAt).toISOString() : null,
+      reviewNote: rider.reviewNote ?? null,
+      policeDueAt: rider.policeDueAt ? new Date(rider.policeDueAt).toISOString() : null,
+      createdAt: new Date(rider.createdAt ?? Date.now()).toISOString(),
+    };
+  }
+
+  async uploadDocument(rider: RiderSource, kind: RiderDocKind, image: string) {
+    if (rider.status === 'rejected' || rider.status === 'suspended') {
+      throw new ForbiddenException('Your account cannot be changed. Call Parcela for help.');
+    }
+    const current = await this.docs.findOne({ riderId: rider.riderId, kind }).lean<RiderDocumentRecord | null>();
+    if (current) await this.docs.updateOne({ docId: current.docId }, { $set: { image } });
+    else await this.docs.create({ docId: randomUUID(), riderId: rider.riderId, kind, image });
+    // The live selfie becomes the profile photo (on the ID card) when it is small enough.
+    if (kind === 'selfie' && image.length <= 280_000) {
+      await this.riders.updateOne({ riderId: rider.riderId }, { $set: { photo: image } });
+    }
+    return { kind, saved: true };
+  }
+
+  async saveStep(rider: RiderSource, step: RiderStep, raw: Record<string, string> = {}) {
+    if (rider.status !== 'applicant') {
+      throw new ForbiddenException('Your application was already sent. Call Parcela to change it.');
+    }
+    const spec = STEP_SPEC[step];
+    const set: Record<string, string> = {};
+    for (const key of [...spec.fields, ...(spec.optional ?? [])]) {
+      const value = String(raw[key] ?? '').trim();
+      if (!value) {
+        if (spec.fields.includes(key)) throw new BadRequestException('Fill in every box on this step.');
+        continue;
+      }
+      const problem = FIELD_RULES[key]?.(value);
+      if (problem) throw new BadRequestException(problem);
+      set[key] =
+        key === 'ghanaCard' || key === 'bikePlate' || key === 'licenceNumber'
+          ? value.toUpperCase()
+          : key === 'momoNumber' || key === 'guarantorPhone'
+            ? phoneKey(value)
+            : value.slice(0, 120);
+    }
+    if (spec.docs.length) {
+      const have = new Set(
+        (await this.docs.find({ riderId: rider.riderId }).lean<RiderDocumentRecord[]>()).map((d) => d.kind),
+      );
+      const missing = spec.docs.filter((k) => !have.has(k));
+      if (missing.length) throw new BadRequestException('Add every photo on this step first.');
+    }
+    const steps = Array.from(new Set([...(rider.steps ?? []), step]));
+    await this.riders.updateOne({ riderId: rider.riderId }, { $set: { ...set, steps } });
+    return this.me(await this.reload(rider.riderId));
+  }
+
+  async submit(rider: RiderSource) {
+    if (rider.status !== 'applicant') return this.me(rider);
+    const missing = RIDER_STEPS.filter((s) => !(rider.steps ?? []).includes(s));
+    if (missing.length) throw new BadRequestException('Finish every step before you send your application.');
+    await this.riders.updateOne(
+      { riderId: rider.riderId },
+      { $set: { status: 'pending', submittedAt: new Date() }, $unset: { reviewNote: 1 } },
+    );
+    const firstName = rider.name.split(/\s+/)[0];
+    keepAlive(
+      Promise.all([
+        this.sms.sendSms(
+          rider.phone,
+          `Parcela: thanks ${firstName}, we got your rider application. We'll check it in 1 to 3 working days and call you.`,
+        ),
+        this.push.sendToAll({
+          title: 'New rider application',
+          body: `${rider.name} · ${rider.area}. Open Riders to review.`,
+          url: '/platform/riders',
+          tag: `rider-${rider.riderId}`,
+        }),
+      ]),
+    ).catch((err) => this.logger.error(`Application alerts failed: ${String(err)}`));
+    return this.me(await this.reload(rider.riderId));
+  }
+
+  /* ------------------------------ orders ------------------------------ */
+
+  /** Orders the team assigned to this rider (matched by phone number). */
+  async orders(rider: RiderSource) {
+    const key = phoneKey(rider.phone);
+    const all = await this.deliveries.list();
+    return all
+      .filter((o) => o.riderPhone && phoneKey(o.riderPhone) === key)
+      .map((o) => ({
+        id: o.id,
+        reference: o.reference,
+        status: o.status,
+        businessName: o.businessName,
+        businessPhone: o.businessPhone,
+        pickupArea: o.pickupArea,
+        pickupAddress: o.pickupAddress,
+        pickupCode: o.pickupCode,
+        customerName: o.customerName,
+        customerPhone: o.customerPhone,
+        dropoffArea: o.dropoffArea,
+        dropoffAddress: o.dropoffAddress,
+        item: o.item,
+        size: o.size,
+        notes: o.notes,
+        price: o.price ?? o.estimateHigh ?? null,
+        paymentStatus: o.paymentStatus,
+        riderShare: o.riderShare,
+        riderAssignedAt: o.riderAssignedAt,
+        timeline: o.timeline,
+        createdAt: o.createdAt,
+        updatedAt: o.updatedAt,
+      }));
+  }
+
+  async updateOrderStatus(rider: RiderSource, orderId: string, status: 'picked_up' | 'delivered') {
+    if (rider.status !== 'active') throw new ForbiddenException('Your account is not active.');
+    const mine = (await this.orders(rider)).find((o) => o.id === orderId);
+    if (!mine) throw new NotFoundException('This order is not assigned to you.');
+    const allowed =
+      (status === 'picked_up' && (mine.status === 'new' || mine.status === 'confirmed')) ||
+      (status === 'delivered' && mine.status === 'picked_up');
+    if (!allowed) throw new BadRequestException('This order cannot move to that step now.');
+    await this.deliveries.updateStatus(orderId, status, `rider ${rider.code}`);
+    return (await this.orders(rider)).find((o) => o.id === orderId);
+  }
+
+  /* ------------------------------ helpers ------------------------------ */
+
+  private async issueCode(phone: string) {
+    const since = Date.now() - 60 * 60_000;
+    const recent = (await this.otps.find({ phone }).lean<Array<RiderOtp & { createdAt?: Date }>>()).filter(
+      (o) => new Date(o.createdAt ?? 0).getTime() >= since,
+    ).length;
+    if (recent >= 5) throw new BadRequestException('Too many codes. Wait an hour, or call Parcela.');
+    const dev = useLocalDevCredentials();
+    const code = dev ? DEV_CODE : String(randomInt(100000, 1000000));
+    await this.otps.updateMany({ phone, used: false }, { $set: { used: true } });
+    await this.otps.create({
+      otpId: randomUUID(),
+      phone,
+      codeHash: hashSecret(code),
+      expiresAt: new Date(Date.now() + OTP_MINUTES * 60_000),
+    });
+    const sent = await this.sms.sendSms(
+      phone,
+      `Parcela: your rider code is ${code}. It expires in ${OTP_MINUTES} minutes. Don't share it with anyone.`,
+    );
+    if (!sent) throw new BadRequestException("We couldn't send the SMS. Try again in a minute.");
+    return { sent: true, devCode: dev ? code : undefined };
+  }
+
+  private async startSession(riderId: string) {
+    const token = randomBytes(32).toString('base64url');
+    await this.sessions.create({
+      tokenHash: sha256(token),
+      riderId,
+      expiresAt: new Date(Date.now() + SESSION_DAYS * 86_400_000),
+    });
+    return { token, rider: await this.me(await this.reload(riderId)) };
+  }
+
+  private async reload(riderId: string) {
+    const rider = await this.riders.findOne({ riderId }).lean<RiderSource | null>();
+    if (!rider) throw new NotFoundException('Rider not found.');
+    return rider;
+  }
+
+  private async findByPhone(phone: string) {
+    const all = await this.riders.find().lean<RiderSource[]>();
+    return all.find((r) => phoneKey(r.phone) === phone) ?? null;
+  }
+}

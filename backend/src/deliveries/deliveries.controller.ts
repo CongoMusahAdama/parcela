@@ -1,4 +1,4 @@
-import { Body, Controller, ForbiddenException, Get, Headers, HttpCode, Param, Patch, Post, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Headers, HttpCode, Param, Patch, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { ConfirmPasswordDto } from '../platform/dto/platform-login.dto';
 import { PlatformAuditService } from '../platform/services/platform-audit.service';
 import { PlatformAuthService as PlatformAuth } from '../platform/services/platform-auth.service';
@@ -21,6 +21,7 @@ import { checkWebsite } from './website-check';
 import { CheckWebsiteDto, CreateBusinessDto, UpdateBusinessDto } from './delivery-business.dto';
 import { BusinessesService, pickupFor, pickupPointsOf } from './businesses.service';
 import { CreateRiderDto, UpdateRiderDto } from './delivery-rider.dto';
+import { RiderDocumentDto, RiderReviewDto } from './rider-app.dto';
 import { RidersService } from './riders.service';
 import { DeliveriesService } from './deliveries.service';
 import { PushSubscribeDto, PushUnsubscribeDto } from './push.dto';
@@ -416,5 +417,28 @@ export class PlatformRidersController {
   @Patch(':id')
   update(@Param('id') id: string, @Body() dto: UpdateRiderDto, @Req() req: PlatformRequest) {
     return this.riders.update(id, dto, req.platform.admin.email);
+  }
+
+  /** The photos sent with the application (Ghana Card, licence, selfie...). */
+  @Get(':id/documents')
+  documents(@Param('id') id: string) {
+    return this.riders.documents(id);
+  }
+
+  @Post(':id/review')
+  review(@Param('id') id: string, @Body() dto: RiderReviewDto, @Req() req: PlatformRequest) {
+    return this.riders.review(id, dto.decision, dto.note, req.platform.admin.email);
+  }
+
+  /** Upload a document photo collected in person. */
+  @Put(':id/documents')
+  saveDocument(@Param('id') id: string, @Body() dto: RiderDocumentDto, @Req() req: PlatformRequest) {
+    return this.riders.saveDocument(id, dto.kind, dto.image, req.platform.admin.email);
+  }
+
+  /** Text the rider a new password for the rider app. */
+  @Post(':id/send-login')
+  sendLogin(@Param('id') id: string, @Req() req: PlatformRequest) {
+    return this.riders.sendLogin(id, req.platform.admin.email);
   }
 }

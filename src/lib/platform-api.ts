@@ -577,7 +577,9 @@ export async function updateBusinessApi(
 
 // ── Riders ──────────────────────────────────────────────────────────────────
 
-export type RiderStatus = "active" | "suspended";
+export type RiderStatus = "applicant" | "pending" | "active" | "paused" | "suspended" | "rejected";
+
+export type RiderDecision = "approve" | "reject" | "pause" | "suspend" | "reactivate";
 
 export type DeliveryRiderRow = {
   id: string;
@@ -595,9 +597,62 @@ export type DeliveryRiderRow = {
   photo: string | null;
   status: RiderStatus;
   notes: string | null;
+  /** "signup": joined in the rider app. "admin": added on this page. */
+  source?: "signup" | "admin";
+  hasLogin?: boolean;
+  experience?: string | null;
+  bikeOwnership?: string | null;
+  dateOfBirth?: string | null;
+  licenceNumber?: string | null;
+  licenceExpiry?: string | null;
+  insuranceExpiry?: string | null;
+  roadworthyExpiry?: string | null;
+  momoNetwork?: string | null;
+  momoNumber?: string | null;
+  guarantorName?: string | null;
+  guarantorPhone?: string | null;
+  guarantorRelation?: string | null;
+  /** Application steps finished, e.g. "ghana-card". */
+  steps?: string[];
+  /** Kinds of document photos uploaded. */
+  documents?: string[];
+  submittedAt?: string | null;
+  reviewedAt?: string | null;
+  reviewedBy?: string | null;
+  reviewNote?: string | null;
+  policeDueAt?: string | null;
   createdAt: string;
   updatedAt: string;
 };
+
+export type RiderDocument = { kind: string; image: string; updatedAt: string | null };
+
+export async function riderDocumentsApi(id: string): Promise<RiderDocument[]> {
+  return apiFetch(`/platform/riders/${encodeURIComponent(id)}/documents`);
+}
+
+export async function reviewRiderApi(
+  id: string,
+  decision: RiderDecision,
+  note?: string,
+): Promise<DeliveryRiderRow & { smsSent: boolean }> {
+  return apiFetch(`/platform/riders/${encodeURIComponent(id)}/review`, {
+    method: "POST",
+    body: JSON.stringify(note ? { decision, note } : { decision }),
+  });
+}
+
+/** Save a document photo the team collected in person. Returns the rider with steps worked out again. */
+export async function saveRiderDocumentApi(id: string, kind: string, image: string): Promise<DeliveryRiderRow> {
+  return apiFetch(`/platform/riders/${encodeURIComponent(id)}/documents`, {
+    method: "PUT",
+    body: JSON.stringify({ kind, image }),
+  });
+}
+
+export async function sendRiderLoginApi(id: string): Promise<{ smsSent: boolean }> {
+  return apiFetch(`/platform/riders/${encodeURIComponent(id)}/send-login`, { method: "POST" });
+}
 
 export type RiderInput = {
   name: string;
@@ -610,6 +665,18 @@ export type RiderInput = {
   emergencyPhone?: string;
   photo?: string;
   notes?: string;
+  experience?: string;
+  bikeOwnership?: string;
+  dateOfBirth?: string;
+  licenceNumber?: string;
+  licenceExpiry?: string;
+  insuranceExpiry?: string;
+  roadworthyExpiry?: string;
+  momoNetwork?: string;
+  momoNumber?: string;
+  guarantorName?: string;
+  guarantorPhone?: string;
+  guarantorRelation?: string;
 };
 
 export async function listRidersApi(): Promise<DeliveryRiderRow[]> {

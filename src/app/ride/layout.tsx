@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { InstallFirst } from "@/components/ride/InstallFirst";
 import { RideServiceWorker } from "./RideServiceWorker";
 
 export const metadata: Metadata = {
@@ -24,7 +25,7 @@ export default function RideLayout({ children }: { children: React.ReactNode }) 
   return (
     <div className="min-h-dvh bg-[#dfe7e3] font-body text-r-fg antialiased [color-scheme:dark] [--font-display:var(--font-onest)]">
       <RideServiceWorker />
-      {children}
+      <InstallFirst>{children}</InstallFirst>
     </div>
   );
 }

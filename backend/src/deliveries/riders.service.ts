@@ -1,15 +1,48 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
-import { randomUUID } from 'crypto';
+import { randomInt, randomUUID } from 'crypto';
+import { resolvePublicWebUrl } from '../config/public-web-url';
+import { hashSecret } from '../common/utils/password.util';
+import { useLocalDevCredentials } from '../common/utils/temp-password.util';
+import { SmsService } from '../sms/sms.service';
 import type { CreateRiderDto, UpdateRiderDto } from './delivery-rider.dto';
-import { DeliveryRider, DeliveryRiderDocument } from './delivery-rider.schema';
+import { DeliveryRider, DeliveryRiderDocument, RIDER_STEPS, type RiderStatus } from './delivery-rider.schema';
+import { RiderDocumentDocument, RiderDocumentRecord, type RiderDocKind } from './rider-account.schema';
+import { completedSteps } from './rider-steps';
+
+/** What the team decides on an application or an active rider. */
+export type RiderDecision = 'approve' | 'reject' | 'pause' | 'suspend' | 'reactivate';
+const DECISION_STATUS: Record<RiderDecision, RiderStatus> = {
+  approve: 'active',
+  reject: 'rejected',
+  pause: 'paused',
+  suspend: 'suspended',
+  reactivate: 'active',
+};
 
 type RiderSource = DeliveryRider & { createdAt?: Date; updatedAt?: Date };
 
 const iso = (d?: Date | string) => (d ? new Date(d) : new Date()).toISOString();
 const PHOTO = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
 const phoneKey = (p: string) => p.replace(/\D/g, '').replace(/^233/, '0');
+/** Typed with upper case on save. */
+const UPPER = new Set(['ghanaCard', 'bikePlate', 'licenceNumber']);
+/** Stored as 0XXXXXXXXX. */
+const PHONES = new Set(['momoNumber', 'guarantorPhone']);
+const APP_FIELDS = [
+  'experience', 'bikeOwnership', 'dateOfBirth', 'licenceNumber', 'licenceExpiry', 'insuranceExpiry',
+  'roadworthyExpiry', 'momoNetwork', 'momoNumber', 'guarantorName', 'guarantorPhone', 'guarantorRelation',
+] as const;
+const clean = (key: string, raw: string) => {
+  const v = raw.trim();
+  if (UPPER.has(key)) return v.toUpperCase();
+  if (PHONES.has(key)) {
+    const d = v.replace(/\D/g, '');
+    return d.startsWith('233') ? `0${d.slice(3)}` : d.length === 9 ? `0${d}` : d;
+  }
+  return v;
+};
 
 /** "pr7", "PR-0007" and "pr 0007" all mean PR-0007. */
 export function normalizeRiderCode(raw: string): string | null {
@@ -20,14 +53,101 @@ export function normalizeRiderCode(raw: string): string | null {
 
 @Injectable()
 export class RidersService {
+  private readonly logger = new Logger(RidersService.name);
+
   constructor(
     @InjectModel(DeliveryRider.name)
     private readonly riders: Model<DeliveryRiderDocument>,
+    @InjectModel(RiderDocumentRecord.name)
+    private readonly docs: Model<RiderDocumentDocument>,
+    private readonly sms: SmsService,
   ) {}
 
   async list() {
-    const rows = await this.riders.find().sort({ createdAt: -1 }).lean<RiderSource[]>();
-    return rows.map((row) => this.toRow(row));
+    const [rows, docs] = await Promise.all([
+      this.riders.find().sort({ createdAt: -1 }).lean<RiderSource[]>(),
+      // Only the kinds, not the photos: the list stays small.
+      this.docs.find().select({ riderId: 1, kind: 1 }).lean<Array<{ riderId: string; kind: string }>>(),
+    ]);
+    const kinds = new Map<string, string[]>();
+    for (const d of docs) kinds.set(d.riderId, [...(kinds.get(d.riderId) ?? []), d.kind]);
+    return rows.map((row) => ({ ...this.toRow(row), documents: kinds.get(row.riderId) ?? [] }));
+  }
+
+  /** The photos a rider sent with the application. */
+  async documents(riderId: string) {
+    await this.findRaw(riderId);
+    const rows = await this.docs
+      .find({ riderId })
+      .lean<Array<RiderDocumentRecord & { updatedAt?: Date }>>();
+    return rows.map((d) => ({ kind: d.kind, image: d.image, updatedAt: iso(d.updatedAt) }));
+  }
+
+  /** Approve, reject, pause, suspend or bring back a rider, and tell them by SMS. */
+  async review(riderId: string, decision: RiderDecision, note: string | undefined, actorEmail: string) {
+    const current = await this.findRaw(riderId);
+    if (decision === 'approve' && current.status !== 'pending' && current.status !== 'applicant') {
+      throw new BadRequestException('Only applications can be approved.');
+    }
+    if (decision === 'approve') {
+      const missing = RIDER_STEPS.filter((s) => !(current.steps ?? []).includes(s));
+      if (current.source === 'signup' && missing.length) {
+        throw new BadRequestException('This application is not finished yet.');
+      }
+    }
+    const status = DECISION_STATUS[decision];
+    const set: Record<string, unknown> = {
+      status,
+      reviewedAt: new Date(),
+      reviewedBy: actorEmail,
+      updatedBy: actorEmail,
+    };
+    const clean = note?.trim();
+    if (clean) set.reviewNote = clean;
+    if (decision === 'approve' && !current.policeDueAt) set.policeDueAt = new Date(Date.now() + 30 * 86_400_000);
+    await this.riders.updateOne(
+      { riderId },
+      clean || decision === 'approve' || decision === 'reactivate'
+        ? clean
+          ? { $set: set }
+          : { $set: set, $unset: { reviewNote: '' } }
+        : { $set: set },
+    );
+
+    const first = current.name.split(/\s+/)[0];
+    const app = `${resolvePublicWebUrl()}/ride/live`;
+    const reason = clean ? ` Reason: ${clean}.` : '';
+    const message: Record<RiderDecision, string> = {
+      approve: `Parcela: congratulations ${first}, you're approved as a Parcela rider (${current.code}). We'll call you about training and your bag. Open the app: ${app}`,
+      reject: `Parcela: sorry ${first}, we couldn't approve your rider application.${reason} Call us if you have questions.`,
+      pause: `Parcela: your rider account is paused for now.${reason} Call us to sort it out.`,
+      suspend: `Parcela: your rider account is suspended.${reason} Call us if you have questions.`,
+      reactivate: `Parcela: your rider account is active again. Open the app: ${app}`,
+    };
+    const smsSent = (await this.sms.sendSms(current.phone, message[decision])) && this.sms.enabled;
+    return { ...this.toRow(await this.findRaw(riderId)), smsSent };
+  }
+
+  /** New password for a rider (forgot it, or never had one) sent by SMS. */
+  async sendLogin(riderId: string, actorEmail: string) {
+    const rider = await this.findRaw(riderId);
+    const password = useLocalDevCredentials() ? '123456' : String(randomInt(100000, 1000000));
+    await this.riders.updateOne(
+      { riderId },
+      { $set: { passwordHash: hashSecret(password), mustChangePassword: true, updatedBy: actorEmail } },
+    );
+    const smsSent = await this.sms.sendSms(
+      rider.phone,
+      `Parcela: log in to the rider app at ${resolvePublicWebUrl()}/ride/live with your phone number and password ${password}. You'll choose your own password after.`,
+    );
+    if (!smsSent) this.logger.warn(`Login SMS not sent to ${rider.code}`);
+    return { smsSent: smsSent && this.sms.enabled };
+  }
+
+  private async findRaw(riderId: string) {
+    const row = await this.riders.findOne({ riderId }).lean<RiderSource | null>();
+    if (!row) throw new NotFoundException('Rider not found.');
+    return row;
   }
 
   async create(dto: CreateRiderDto, actorEmail: string) {
@@ -44,11 +164,22 @@ export class RidersService {
       emergencyName: dto.emergencyName?.trim() || undefined,
       emergencyPhone: dto.emergencyPhone?.trim() || undefined,
       photo: dto.photo || undefined,
-      status: 'active',
+      ...Object.fromEntries(
+        APP_FIELDS.filter((k) => String(dto[k] ?? '').trim()).map((k) => [k, clean(k, String(dto[k]))]),
+      ),
+      // The team's riders go through the same checks: they finish any missing step in the
+      // app, then the team approves them here.
+      status: 'applicant',
+      source: 'admin',
+      steps: ['details'],
       notes: dto.notes?.trim() || undefined,
       updatedBy: actorEmail,
     });
-    return this.toRow(doc.toObject ? (doc.toObject() as RiderSource) : (doc as RiderSource));
+    const created = doc.toObject ? (doc.toObject() as RiderSource) : (doc as RiderSource);
+    const row = this.toRow(created);
+    // Riders the team adds get their own login by SMS.
+    const { smsSent } = await this.sendLogin(row.id, actorEmail);
+    return { ...row, documents: [] as string[], loginSmsSent: smsSent };
   }
 
   async update(riderId: string, dto: UpdateRiderDto, actorEmail: string) {
@@ -63,14 +194,39 @@ export class RidersService {
       if (value === undefined) continue;
       const v = typeof value === 'string' ? value.trim() : value;
       if (v === '' && key !== 'name' && key !== 'phone' && key !== 'area') unset[key] = '';
-      else set[key] = key === 'ghanaCard' || key === 'bikePlate' ? String(v).toUpperCase() : v;
+      else set[key] = typeof v === 'string' ? clean(key, v) : v;
     }
     await this.riders.updateOne(
       { riderId },
       Object.keys(unset).length ? { $set: set, $unset: unset } : { $set: set },
     );
-    const row = await this.riders.findOne({ riderId }).lean<RiderSource | null>();
-    return this.toRow(row!);
+    return this.refreshSteps(riderId);
+  }
+
+  /** A document photo the team collected in person (same kinds as the rider app). */
+  async saveDocument(riderId: string, kind: RiderDocKind, image: string, actorEmail: string) {
+    await this.findRaw(riderId);
+    const current = await this.docs.findOne({ riderId, kind }).lean<RiderDocumentRecord | null>();
+    if (current) await this.docs.updateOne({ docId: current.docId }, { $set: { image } });
+    else await this.docs.create({ docId: randomUUID(), riderId, kind, image });
+    const set: Record<string, unknown> = { updatedBy: actorEmail };
+    if (kind === 'selfie' && image.length <= 280_000) set.photo = image;
+    await this.riders.updateOne({ riderId }, { $set: set });
+    return this.refreshSteps(riderId);
+  }
+
+  /** Work out which steps are done from what is saved; a full team-added rider is ready to review. */
+  private async refreshSteps(riderId: string) {
+    const rider = await this.findRaw(riderId);
+    const kinds = (await this.docs.find({ riderId }).select('kind').lean<Array<{ kind: string }>>()).map((d) => d.kind);
+    const steps = completedSteps(rider as unknown as Record<string, unknown>, kinds);
+    const set: Record<string, unknown> = { steps };
+    if (rider.status === 'applicant' && rider.source === 'admin' && steps.length === RIDER_STEPS.length) {
+      set.status = 'pending';
+      set.submittedAt = new Date();
+    }
+    await this.riders.updateOne({ riderId }, { $set: set });
+    return { ...this.toRow(await this.findRaw(riderId)), documents: kinds };
   }
 
   /** Public check behind the QR code on the ID card. No phone numbers or ID numbers. */
@@ -97,7 +253,7 @@ export class RidersService {
     }
   }
 
-  private async nextCode() {
+  async nextCode() {
     let n = (await this.riders.countDocuments()) + 1;
     for (;;) {
       const code = `PR-${String(n).padStart(4, '0')}`;
@@ -121,6 +277,26 @@ export class RidersService {
       photo: row.photo ?? null,
       status: row.status,
       notes: row.notes ?? null,
+      source: row.source ?? 'admin',
+      hasLogin: Boolean(row.passwordHash),
+      experience: row.experience ?? null,
+      bikeOwnership: row.bikeOwnership ?? null,
+      dateOfBirth: row.dateOfBirth ?? null,
+      licenceNumber: row.licenceNumber ?? null,
+      licenceExpiry: row.licenceExpiry ?? null,
+      insuranceExpiry: row.insuranceExpiry ?? null,
+      roadworthyExpiry: row.roadworthyExpiry ?? null,
+      momoNetwork: row.momoNetwork ?? null,
+      momoNumber: row.momoNumber ?? null,
+      guarantorName: row.guarantorName ?? null,
+      guarantorPhone: row.guarantorPhone ?? null,
+      guarantorRelation: row.guarantorRelation ?? null,
+      steps: row.steps ?? [],
+      submittedAt: row.submittedAt ? iso(row.submittedAt) : null,
+      reviewedAt: row.reviewedAt ? iso(row.reviewedAt) : null,
+      reviewedBy: row.reviewedBy ?? null,
+      reviewNote: row.reviewNote ?? null,
+      policeDueAt: row.policeDueAt ? iso(row.policeDueAt) : null,
       createdAt: iso(row.createdAt),
       updatedAt: iso(row.updatedAt),
     };
