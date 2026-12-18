@@ -30,6 +30,12 @@ export const PLATFORM_NAV_SECTIONS: PlatformNavSection[] = [
     title: "Delivery",
     items: [
       {
+        label: "Overview",
+        href: "/platform/delivery-overview",
+        icon: LayoutDashboard,
+        description: "Every SMS sent to customers, businesses and riders.",
+      },
+      {
         label: "Deliveries",
         href: "/platform/deliveries",
         icon: Bike,

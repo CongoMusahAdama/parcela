@@ -31,7 +31,6 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { ThemeSwitch } from "@/components/ride/ThemeSwitch";
 import { CITY_NAMES, cleanPlace, joinPlace, placesIn } from "@/lib/city-places";
 import { CAMERA_HELP, CameraView, useFrontCamera } from "@/components/ride/face-camera";
 import { resizePhoto } from "@/lib/rider-card";
@@ -161,12 +160,11 @@ export function Welcome({ onSignUp, onLogin }: { onSignUp: () => void; onLogin: 
       <header className="relative flex items-center gap-2.5 px-5 pt-[max(1.25rem,env(safe-area-inset-top))]">
         <Mark className="size-9" />
         <span className="font-body text-lg font-semibold">Parcela</span>
-        <ThemeSwitch className="ml-auto" />
         {index < last && (
           <button
             type="button"
             onClick={() => go(last)}
-            className="rounded-full px-2 py-2 text-sm font-semibold text-white/85 hover:text-white"
+            className="ml-auto rounded-full px-3 py-2 text-sm font-semibold text-white/85 hover:text-white"
           >
             Skip
           </button>
@@ -219,10 +217,12 @@ export function Welcome({ onSignUp, onLogin }: { onSignUp: () => void; onLogin: 
           </button>
         ) : (
           <div className="mt-5 space-y-3">
-            <BigButton onClick={onSignUp}>Become a Parcela rider</BigButton>
-            <BigButton variant="light" onClick={onLogin}>
+            <button type="button" onClick={onSignUp} className="font-display flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl px-5 text-base font-bold transition-[transform,background-color] active:scale-[0.98] bg-[#88e07b] text-[#0b1a12] hover:bg-[#9be88f]">
+              Become a Parcela rider
+            </button>
+            <button type="button" onClick={onLogin} className="font-display flex min-h-14 w-full items-center justify-center gap-2 rounded-2xl px-5 text-base font-bold transition-[transform,background-color] active:scale-[0.98] bg-[#ffffff] text-[#0e100f] hover:bg-[#eef2ef]">
               I already have an account
-            </BigButton>
+            </button>
           </div>
         )}
       </div>

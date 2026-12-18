@@ -95,7 +95,16 @@ const PlatformNotificationsView = dynamic(
   { loading: () => <PlatformViewLoader message="Loading notifications" /> },
 );
 
+const PlatformDeliveryOverviewView = dynamic(
+  () =>
+    import("@/components/platform/PlatformDeliveryOverviewView").then((mod) => ({
+      default: mod.PlatformDeliveryOverviewView,
+    })),
+  { loading: () => <PlatformViewLoader message="Loading delivery overview" /> },
+);
+
 const PLATFORM_VIEWS: Record<string, ComponentType> = {
+  "/platform/delivery-overview": PlatformDeliveryOverviewView,
   "/platform/dashboard": PlatformOverviewView,
   "/platform/deliveries": PlatformDeliveriesView,
   "/platform/businesses": PlatformBusinessesView,

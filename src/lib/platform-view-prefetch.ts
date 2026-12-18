@@ -1,5 +1,6 @@
 const PLATFORM_VIEW_LOADERS: Record<string, () => Promise<unknown>> = {
   "/platform/dashboard": () => import("@/components/platform/PlatformOverviewView"),
+  "/platform/delivery-overview": () => import("@/components/platform/PlatformDeliveryOverviewView"),
   "/platform/deliveries": () => import("@/components/platform/PlatformDeliveriesView"),
   "/platform/businesses": () => import("@/components/platform/PlatformBusinessesView"),
   "/platform/riders": () => import("@/components/platform/PlatformRidersView"),

@@ -1,5 +1,9 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
+import { randomUUID } from 'crypto';
+import { SmsLog, SmsLogDocument, SmsLogStatus } from './sms-log.schema';
 import { keepAlive } from '../common/utils/background.util';
 import { normalizeGhanaPhone } from '../common/utils/phone.util';
 
@@ -14,7 +18,62 @@ type MnotifyQuickSmsResponse = {
 export class SmsService {
   private readonly logger = new Logger(SmsService.name);
 
-  constructor(private readonly config: ConfigService) {}
+  constructor(
+    private readonly config: ConfigService,
+    @InjectModel(SmsLog.name) private readonly logs: Model<SmsLogDocument>,
+  ) {}
+
+  /** Hide sign-up codes and passwords before a text goes in the log. */
+  private static hideSecrets(message: string) {
+    return message
+      .replace(/(password(?: is)?:?\s+)(\S+)/gi, '$1••••••')
+      .replace(/(code(?: is)?:?\s+)(\d{4,8})/gi, '$1••••')
+      .replace(/\b\d{6}\b(?= is your)/gi, '••••••');
+  }
+
+  private async record(to: string, message: string, status: SmsLogStatus, error?: string) {
+    try {
+      await this.logs.create({
+        logId: randomUUID(),
+        to,
+        message: SmsService.hideSecrets(message).slice(0, 1000),
+        status,
+        error: error?.slice(0, 500),
+        reference: message.match(/\b(?:PD|PB|PR)-[A-Z0-9]{4,10}\b/)?.[0],
+      });
+    } catch (e) {
+      this.logger.warn(`SMS log not saved: ${String(e)}`);
+    }
+  }
+
+  /** Latest texts, newest first, for the dashboard. */
+  async recent(limit = 300) {
+    const rows = await this.logs.find().lean<(SmsLog & { createdAt?: Date })[]>();
+    return rows
+      .sort((a, b) => new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime())
+      .slice(0, limit)
+      .map((r) => ({
+        id: r.logId,
+        to: r.to,
+        message: r.message,
+        status: r.status,
+        error: r.error ?? null,
+        reference: r.reference ?? null,
+        at: r.createdAt ? new Date(r.createdAt).toISOString() : null,
+      }));
+  }
+
+  /** SMS credits left on the mNotify account, or null when unknown. */
+  async credits(): Promise<number | null> {
+    if (!this.enabled || !this.apiKey) return null;
+    try {
+      const res = await fetch(`${this.baseUrl}/balance/sms?key=${encodeURIComponent(this.apiKey)}`);
+      const data = (await res.json()) as { balance?: number };
+      return typeof data.balance === 'number' ? data.balance : null;
+    } catch {
+      return null;
+    }
+  }
 
   get enabled() {
     return this.config.get<boolean>('mnotify.enabled') === true;
@@ -41,11 +100,13 @@ export class SmsService {
 
     if (!this.enabled) {
       this.logger.log(`[SMS disabled] To ${recipient}: ${message}`);
+      await this.record(recipient, message, 'off');
       return true;
     }
 
     if (!this.apiKey) {
       this.logger.warn('MNOTIFY_API_KEY missing — SMS not sent');
+      await this.record(recipient, message, 'failed', 'SMS key missing');
       return false;
     }
 
@@ -66,13 +127,17 @@ export class SmsService {
       const data = (await response.json()) as MnotifyQuickSmsResponse;
       if (!response.ok || data.status === 'error') {
         this.logger.error(`mNotify error: ${JSON.stringify(data)}`);
+        const reason = (data as { error?: string }).error ?? data.message ?? `mNotify error ${response.status}`;
+        await this.record(recipient, message, 'failed', reason);
         return false;
       }
 
       this.logger.log(`SMS sent to ${recipient}`);
+      await this.record(recipient, message, 'sent');
       return true;
     } catch (error) {
       this.logger.error(`mNotify request failed: ${String(error)}`);
+      await this.record(recipient, message, 'failed', 'Could not reach mNotify');
       return false;
     }
   }

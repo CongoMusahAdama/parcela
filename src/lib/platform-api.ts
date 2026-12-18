@@ -813,3 +813,20 @@ export async function settleWithdrawalApi(entryId: string, result: "done" | "fai
 export async function sendDeliveryPayLinkApi(id: string): Promise<DeliveryOrderRow & { smsSent: boolean }> {
   return apiFetch(`/platform/deliveries/${encodeURIComponent(id)}/pay-link`, { method: "POST" });
 }
+
+export type SmsLogRow = {
+  id: string;
+  to: string;
+  message: string;
+  status: "sent" | "failed" | "off";
+  error: string | null;
+  reference: string | null;
+  at: string | null;
+};
+
+export type SmsLogView = { enabled: boolean; credits: number | null; messages: SmsLogRow[] };
+
+/** Every SMS Parcela sent (codes and passwords hidden) and the credits left. */
+export async function smsLogApi(): Promise<SmsLogView> {
+  return apiFetch("/platform/deliveries/sms-log");
+}

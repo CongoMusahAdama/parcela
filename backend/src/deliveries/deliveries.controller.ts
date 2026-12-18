@@ -1,3 +1,4 @@
+import { SmsService } from '../sms/sms.service';
 import { Body, Controller, ForbiddenException, Get, Header, Headers, HttpCode, Param, Patch, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { ConfirmPasswordDto } from '../platform/dto/platform-login.dto';
 import { PlatformAuditService } from '../platform/services/platform-audit.service';
@@ -80,7 +81,15 @@ export class PlatformDeliveriesController {
     private readonly deliveries: DeliveriesService,
     private readonly push: PushService,
     private readonly businesses: BusinessesService,
+    private readonly sms: SmsService,
   ) {}
+
+  /** Every SMS sent, newest first, and the credits left. */
+  @Get('sms-log')
+  async smsLog() {
+    const [messages, credits] = await Promise.all([this.sms.recent(), this.sms.credits()]);
+    return { enabled: this.sms.enabled, credits, messages };
+  }
 
   @Get()
   list() {
