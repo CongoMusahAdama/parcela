@@ -337,6 +337,20 @@ export function LiveJobs({ me, onLogOut, onMe }: { me: RiderMe; onLogOut: () => 
   const [loading, setLoading] = useState(false);
   const known = useRef<Set<string> | null>(null);
 
+  /** The number on the app icon on the home screen: orders still to finish. */
+  function showIconCount(count: number) {
+    const nav = navigator as Navigator & {
+      setAppBadge?: (n?: number) => Promise<void>;
+      clearAppBadge?: () => Promise<void>;
+    };
+    try {
+      if (count > 0) void nav.setAppBadge?.(count)?.catch(() => {});
+      else void nav.clearAppBadge?.()?.catch(() => {});
+    } catch {
+      // Phones without icon numbers just skip this.
+    }
+  }
+
   const load = useCallback(async () => {
     setLoading(true);
     try {
@@ -349,6 +363,7 @@ export function LiveJobs({ me, onLogOut, onMe }: { me: RiderMe; onLogOut: () => 
       }
       known.current = ids;
       setJobs(list);
+      showIconCount(list.filter((j) => j.status !== "delivered" && j.status !== "cancelled").length);
       setProblem("");
     } catch (e) {
       setProblem(e instanceof Error ? e.message : "Couldn't load your orders.");

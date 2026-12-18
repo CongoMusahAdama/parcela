@@ -55,7 +55,7 @@ const STEP_ICON: Record<StepId, typeof IdCard> = {
 const SPLASHES = [
   {
     src: "/ride/rider-start.jpg",
-    position: "object-[55%_center]",
+    position: "object-center",
     title: (
       <>
         Your bike.

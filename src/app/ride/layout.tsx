@@ -11,7 +11,7 @@ export const metadata: Metadata = {
   manifest: "/manifest-rider.webmanifest",
   // "black", not "black-translucent": iPhones blur anything drawn under the clock and battery.
   appleWebApp: { capable: true, statusBarStyle: "black", title: "Parcela Rider" },
-  icons: { apple: "/icons/apple-touch-icon.png" },
+  icons: { apple: "/icons/apple-touch-icon.png?v=white" },
 };
 
 export const viewport: Viewport = {
