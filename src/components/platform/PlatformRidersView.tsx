@@ -11,6 +11,7 @@ import {
   Phone,
   Plus,
   Printer,
+  Download,
   RefreshCw,
   Search,
   ShieldAlert,
@@ -31,11 +32,13 @@ import {
   type RiderDecision,
   type RiderStatus,
   reviewRiderApi,
+  decideRiderMomoApi,
   sendRiderLoginApi,
   saveRiderDocumentApi,
 } from "@/lib/platform-api";
 import { RiderFormModal, type RiderFormResult } from "@/components/platform/AdminRiderForm";
 import { RiderApplication } from "@/components/platform/RiderApplication";
+import { RiderWalletPanel } from "@/components/platform/RiderWalletPanel";
 import { formatPlatformWhen } from "@/lib/platform-demo";
 import { showConfirmDialog, showNotePrompt, showSuccessAlert, showValidationAlert } from "@/lib/sweetalert";
 import { cn } from "@/lib/utils";
@@ -108,6 +111,8 @@ function ProfileModal({
   onPrint,
   onDecision,
   onSendLogin,
+  onMomo,
+  onDownload,
   onClose,
 }: {
   rider: DeliveryRiderRow;
@@ -117,9 +122,13 @@ function ProfileModal({
   onPrint: () => void;
   onDecision: (decision: RiderDecision) => void;
   onSendLogin: () => void;
+  onMomo: (decision: "approve" | "decline") => void;
+  onDownload: () => void;
   onClose: () => void;
 }) {
   const meta = STATUS_META[rider.status] ?? STATUS_META.applicant;
+  const [checked, setChecked] = useState(false);
+  const canApprove = rider.status === "pending" || rider.status === "applicant";
   const isApplication = rider.source === "signup" || ["applicant", "pending", "rejected"].includes(rider.status);
   const btn = "font-display inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold disabled:opacity-60";
   const good = cn(btn, "border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700");
@@ -168,13 +177,20 @@ function ProfileModal({
           <div className="flex flex-wrap gap-2">
             {saving && <Loader2 className="size-4 animate-spin self-center text-stone-400" />}
             {actions.map((a) => (
-              <button key={a.decision} type="button" disabled={saving} onClick={() => onDecision(a.decision)} className={a.cls}>
+              <button
+                key={a.decision}
+                type="button"
+                disabled={saving || (a.decision === "approve" && !checked)}
+                title={a.decision === "approve" && !checked ? "Tick the box above first" : undefined}
+                onClick={() => onDecision(a.decision)}
+                className={a.cls}
+              >
                 <a.icon className="size-3.5" /> {a.label}
               </button>
             ))}
-            {rider.status === "active" && (
-              <button type="button" disabled={saving} onClick={onSendLogin} className={plain} title="Text the rider a new password for the rider app">
-                <MessageCircle className="size-3.5" /> {rider.hasLogin ? "Send new password" : "Send app login"}
+            {rider.status !== "rejected" && (
+              <button type="button" disabled={saving} onClick={onSendLogin} className={plain} title="Give the rider a temporary password; they choose their own after logging in">
+                <MessageCircle className="size-3.5" /> {rider.hasLogin ? "Reset password" : "Send app login"}
               </button>
             )}
             <button
@@ -194,10 +210,55 @@ function ProfileModal({
             >
               <Printer className="size-3.5" /> Print ID card
             </button>
+            <button
+              type="button"
+              onClick={onDownload}
+              disabled={rider.status !== "active"}
+              title={rider.status !== "active" ? "Only active riders get a card" : "Save the card as a picture"}
+              className="font-display inline-flex items-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 py-2 text-xs font-bold text-stone-700 hover:border-stone-300 disabled:opacity-50"
+            >
+              <Download className="size-3.5" /> Download card
+            </button>
           </div>
         </div>
       }
     >
+      {canApprove && (
+        <label className="font-body mb-4 flex cursor-pointer items-start gap-2.5 rounded-xl bg-emerald-50 px-3 py-2.5 text-xs text-emerald-950 ring-1 ring-emerald-200">
+          <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} className="mt-0.5 size-4 shrink-0 accent-emerald-600" />
+          <span>
+            <b className="font-display">Before you approve, confirm:</b> I opened every photo below, the face matches the Ghana Card, the names and
+            numbers match, no document has expired, and I called the guarantor.
+          </span>
+        </label>
+      )}
+      {rider.passwordResetRequestedAt && (
+        <div className="font-body mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-sky-50 px-3 py-2 text-xs text-sky-900 ring-1 ring-sky-200">
+          <span>
+            <b className="font-display">Forgot their password</b> ({formatPlatformWhen(rider.passwordResetRequestedAt)}). Call to check it&apos;s
+            really them, then reset it.
+          </span>
+          <button type="button" disabled={saving} onClick={onSendLogin} className={good}>
+            Reset password
+          </button>
+        </div>
+      )}
+      {rider.pendingMomoNumber && (
+        <div className="font-body mb-4 flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-200">
+          <span>
+            <b className="font-display">New MoMo number requested:</b> {rider.pendingMomoNetwork} {rider.pendingMomoNumber}
+            {rider.momoNumber ? ` (now ${rider.momoNetwork ?? ""} ${rider.momoNumber})` : ""}. Check it&apos;s in the rider&apos;s own name first.
+          </span>
+          <span className="flex gap-2">
+            <button type="button" disabled={saving} onClick={() => onMomo("decline")} className={plain}>
+              Decline
+            </button>
+            <button type="button" disabled={saving} onClick={() => onMomo("approve")} className={good}>
+              Approve
+            </button>
+          </span>
+        </div>
+      )}
       {rider.status === "pending" && (
         <p className="font-body mb-4 rounded-xl bg-sky-50 px-3 py-2 text-xs text-sky-900 ring-1 ring-sky-200">
           <b className="font-display">Ready to review.</b> Check the photos match the person and the details, call the guarantor, then approve or
@@ -217,6 +278,11 @@ function ProfileModal({
       {isApplication && (
         <div className="mb-5">
           <RiderApplication rider={rider} />
+        </div>
+      )}
+      {rider.status !== "applicant" && rider.status !== "pending" && rider.status !== "rejected" && (
+        <div className="mb-5">
+          <RiderWalletPanel riderId={rider.id} momo={rider.momoNumber ? `${rider.momoNetwork ?? ""} ${rider.momoNumber}`.trim() : null} />
         </div>
       )}
       <div className="grid gap-5 lg:grid-cols-[1fr_auto]">
@@ -505,20 +571,69 @@ export function PlatformRidersView() {
     }
   }
 
+  async function decideMomo(r: DeliveryRiderRow, decision: "approve" | "decline") {
+    if (sample) return;
+    setSavingId(r.id);
+    try {
+      const row = await decideRiderMomoApi(r.id, decision);
+      replace({ ...r, ...row });
+      await showSuccessAlert({
+        title: decision === "approve" ? "MoMo number changed" : "Request declined",
+        text: "We texted the rider (if SMS is on).",
+      });
+    } catch (err) {
+      await showValidationAlert({ title: "Could not save", text: err instanceof Error ? err.message : "Try again." });
+    } finally {
+      setSavingId(null);
+    }
+  }
+
+  /** Saves the front and back of the card as one picture. */
+  async function downloadCard(r: DeliveryRiderRow) {
+    const host = document.createElement("div");
+    host.style.cssText = "position:fixed;left:-10000px;top:0;";
+    document.body.appendChild(host);
+    const { createRoot } = await import("react-dom/client");
+    const { toPng } = await import("html-to-image");
+    const root = createRoot(host);
+    try {
+      root.render(
+        <div style={{ display: "flex", gap: 12, padding: 12, background: "#fff" }}>
+          <RiderCardFront rider={r} />
+          <RiderCardBack rider={r} />
+        </div>,
+      );
+      await new Promise((ok) => setTimeout(ok, 700)); // let the QR code draw
+      const url = await toPng(host.firstElementChild as HTMLElement, { pixelRatio: 3, cacheBust: true });
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = `Parcela rider card ${r.code}.png`;
+      a.click();
+    } catch {
+      await showValidationAlert({ title: "Could not save the card", text: "Try Print ID card instead." });
+    } finally {
+      root.unmount();
+      host.remove();
+    }
+  }
+
   async function sendLogin(r: DeliveryRiderRow) {
     if (sample) return;
     const ok = await showConfirmDialog({
-      title: `Text ${r.name.split(/\s+/)[0]} a new password?`,
+      title: `Reset ${r.name.split(/\s+/)[0]}'s password?`,
       text: "Their old password stops working. They log in to the rider app with it and choose their own.",
-      confirmText: "Send password",
+      confirmText: "Reset password",
     });
     if (!ok) return;
     setSavingId(r.id);
     try {
-      const { smsSent } = await sendRiderLoginApi(r.id);
+      const { smsSent, tempPassword } = await sendRiderLoginApi(r.id);
       await (smsSent
-        ? showSuccessAlert({ title: "Password sent", text: "We texted the new password." })
-        : showValidationAlert({ title: "SMS is off", text: "The password was changed but no SMS went out. Turn on SMS, then send again." }));
+        ? showSuccessAlert({ title: "Password sent", text: "We texted the temporary password. They choose their own after logging in." })
+        : showSuccessAlert({
+            title: `Temporary password: ${tempPassword ?? "(see SMS)"}`,
+            text: `SMS is off, so call ${r.name.split(/\s+/)[0]} on ${r.phone} and read it out. They log in with it, then choose their own.`,
+          }));
       void load();
     } catch (err) {
       await showValidationAlert({ title: "Could not send", text: err instanceof Error ? err.message : "Try again." });
@@ -810,6 +925,7 @@ export function PlatformRidersView() {
 
       {viewing && (
         <ProfileModal
+          key={viewing.id}
           rider={viewing}
           stats={statsOf(viewing)}
           saving={savingId === viewing.id}
@@ -817,6 +933,8 @@ export function PlatformRidersView() {
           onPrint={() => setPrinting([viewing])}
           onDecision={(d) => void decide(viewing, d)}
           onSendLogin={() => void sendLogin(viewing)}
+          onMomo={(d) => void decideMomo(viewing, d)}
+          onDownload={() => void downloadCard(viewing)}
           onClose={() => setViewId(null)}
         />
       )}

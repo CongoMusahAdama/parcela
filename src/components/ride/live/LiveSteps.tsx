@@ -1,7 +1,9 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { Camera, Check, CheckCircle2, Loader2, RotateCcw, ScanFace } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { ArrowLeft, Camera, CheckCircle2, Loader2, Lock, RotateCcw, ScanFace } from "lucide-react";
+import { CAMERA_HELP, CameraView, useFrontCamera } from "@/components/ride/face-camera";
+import { PrivacyNote } from "@/components/ride/Onboarding";
 import { AREAS } from "@/components/home/PricingSection";
 import { BigButton, Field, Screen } from "@/components/ride/ui";
 import { riderApi, shrinkDocument, type RiderMe } from "@/lib/rider-api";
@@ -17,12 +19,14 @@ function LivePhoto({
   hint,
   uploaded,
   onUploaded,
+  compact,
 }: {
   kind: string;
   label: string;
   hint?: string;
   uploaded: boolean;
   onUploaded: (kind: string) => void;
+  compact?: boolean;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -54,13 +58,14 @@ function LivePhoto({
         onClick={() => input.current?.click()}
         disabled={busy}
         className={cn(
-          "relative flex aspect-[1.58] w-full flex-col items-center justify-center gap-1.5 overflow-hidden rounded-3xl text-center",
+          "relative flex aspect-[1.58] w-full flex-col items-center justify-center gap-1.5 overflow-hidden text-center",
+          compact ? "rounded-2xl" : "rounded-3xl",
           done ? "bg-r-card2" : "border-2 border-dashed border-white/20 bg-r-card text-r-fg/60",
         )}
       >
         {preview && (
           // eslint-disable-next-line @next/next/no-img-element
-          <img src={preview} alt="" className="absolute inset-0 size-full object-cover opacity-45" />
+          <img src={preview} alt="" className={cn("absolute inset-0 size-full object-cover", compact ? "opacity-80" : "opacity-45")} />
         )}
         <span className="relative flex flex-col items-center gap-1.5">
           {busy ? (
@@ -116,7 +121,7 @@ function Pick({ label, options, value, onChange }: { label: string; options: { v
 
 const INTRO: Record<string, string> = {
   details: "Check your details. Add your date of birth as it is on your Ghana Card.",
-  "ghana-card": "Take clear photos of both sides. All four corners should show and nothing should be blurry.",
+  "ghana-card": "Your card number and a photo of each side.",
   licence: "Your DVLA licence must cover motorbikes (Class A).",
   bike: "We need the papers for the motorbike you will deliver with.",
   ppe: "Wear your helmet and reflective vest, and take a photo in a mirror or ask a friend.",
@@ -166,8 +171,15 @@ export function LiveStepForm({
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
   const set = (k: string) => (x: string) => setV((p) => ({ ...p, [k]: x }));
-  const photo = (kind: string, label: string, hint?: string) => (
-    <LivePhoto kind={kind} label={label} hint={hint} uploaded={docs.includes(kind)} onUploaded={(k) => setDocs((d) => Array.from(new Set([...d, k])))} />
+  const photo = (kind: string, label: string, hint?: string, compact?: boolean) => (
+    <LivePhoto
+      kind={kind}
+      label={label}
+      hint={hint}
+      compact={compact}
+      uploaded={docs.includes(kind)}
+      onUploaded={(k) => setDocs((d) => Array.from(new Set([...d, k])))}
+    />
   );
 
   async function save() {
@@ -219,9 +231,12 @@ export function LiveStepForm({
         )}
         {step === "ghana-card" && (
           <>
-            {photo("ghana-card-front", "Front of your card", "Lay it flat in good light")}
-            {photo("ghana-card-back", "Back of your card")}
-            <Field label="Ghana Card number" value={v.ghanaCard} onChange={set("ghanaCard")} placeholder="GHA-123456789-0" />
+            <Field label="Card number" value={v.ghanaCard} onChange={set("ghanaCard")} placeholder="GHA-000000000-0" />
+            <div className="grid grid-cols-2 gap-3">
+              {photo("ghana-card-front", "Front", undefined, true)}
+              {photo("ghana-card-back", "Back", undefined, true)}
+            </div>
+            <PrivacyNote />
           </>
         )}
         {step === "licence" && (
@@ -274,6 +289,7 @@ export function LiveStepForm({
             <p className="rounded-2xl bg-amber-400/10 p-3 text-[15px] leading-relaxed text-amber-100">
               Your guarantor agrees to pay back any cash you collect for Parcela and do not hand in.
             </p>
+            <PrivacyNote />
           </>
         )}
       </div>
@@ -285,71 +301,146 @@ export function LiveStepForm({
  * Live selfie with the front camera. The team compares it with the Ghana
  * Card photo; an ID-check provider will do this automatically later.
  */
+const FACE_PROMPTS = ["Look straight at the camera", "Blink slowly", "Turn your head a little to the left", "Hold still"];
+
+/**
+ * Face check with the front camera, live in the app. The photo is matched to the
+ * Ghana Card by the Parcela team and becomes the rider's profile photo.
+ */
 export function LiveFace({ onSaved, onBack }: { onSaved: (me: RiderMe) => void; onBack: () => void }) {
+  const cam = useFrontCamera();
   const input = useRef<HTMLInputElement>(null);
+  const [prompt, setPrompt] = useState(-1);
   const [shot, setShot] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
+  const camProblem = cam.state === "blocked" || cam.state === "unsupported" ? CAMERA_HELP[cam.state] : "";
+  const scanning = prompt >= 0 && prompt < FACE_PROMPTS.length;
 
-  async function pick(file?: File) {
-    if (!file) return;
+  async function save(image: string) {
     setBusy(true);
     setProblem("");
     try {
-      const image = await resizePhoto(file, 480);
       await riderApi.uploadDocument("selfie", image);
-      setShot(image);
       onSaved(await riderApi.saveStep("face"));
     } catch (e) {
       setProblem(errorText(e));
     } finally {
       setBusy(false);
-      if (input.current) input.current.value = "";
     }
   }
 
+  async function begin() {
+    setShot(null);
+    if (await cam.start()) setPrompt(0);
+  }
+
+  useEffect(() => {
+    if (prompt < 0) return;
+    if (prompt >= FACE_PROMPTS.length) {
+      const image = cam.capture(480);
+      cam.stop();
+      setPrompt(-1);
+      if (image) {
+        setShot(image);
+        void save(image);
+      } else setProblem("We couldn't take the photo. Try again.");
+      return;
+    }
+    const id = setTimeout(() => setPrompt((p) => p + 1), 1600);
+    return () => clearTimeout(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [prompt]);
+
+  async function pick(file?: File) {
+    if (!file) return;
+    const image = await resizePhoto(file, 480).catch(() => null);
+    if (input.current) input.current.value = "";
+    if (!image) return setProblem("That photo could not be read. Try again.");
+    setShot(image);
+    await save(image);
+  }
+
+  const live = cam.state === "live";
   return (
-    <div className="flex h-full min-h-0 flex-col bg-r-app text-r-fg">
+    <div className="ride-keep-dark flex h-full min-h-0 flex-col bg-r-app text-r-fg">
       <div className="relative flex h-[56%] shrink-0 flex-col items-center justify-center rounded-b-[34px] bg-black">
+        <button
+          type="button"
+          onClick={() => {
+            cam.stop();
+            onBack();
+          }}
+          aria-label="Back"
+          className="absolute left-4 top-[max(1rem,env(safe-area-inset-top))] z-10 flex size-11 items-center justify-center rounded-full bg-white/10 text-white"
+        >
+          <ArrowLeft className="size-5" />
+        </button>
         <div className="relative flex size-[17rem] items-center justify-center">
           {[100, 78, 56].map((p) => (
             <span key={p} className="absolute rounded-full border border-white/[0.09]" style={{ width: `${p}%`, height: `${p}%` }} />
           ))}
-          <span className={cn("relative flex size-32 items-center justify-center overflow-hidden rounded-full", shot ? "ring-4 ring-leaf" : "bg-[#2a2e2c]")}>
-            {shot ? (
+          <span
+            className={cn(
+              "relative flex items-center justify-center overflow-hidden rounded-full transition-all duration-500",
+              live || shot ? "size-[11rem]" : "size-32 bg-[#2a2e2c]",
+              shot && !busy && !problem && "ring-4 ring-leaf",
+            )}
+          >
+            <CameraView video={cam.video} hidden={!live} />
+            {shot && (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={shot} alt="Your selfie" className="size-full object-cover" />
-            ) : busy ? (
-              <Loader2 className="size-10 animate-spin text-leaf" />
-            ) : (
-              <ScanFace className="size-12 text-white" strokeWidth={1.5} />
+              <img src={shot} alt="Your face" className="absolute inset-0 size-full -scale-x-100 object-cover" />
+            )}
+            {!live && !shot && (cam.state === "starting" ? <Loader2 className="size-10 animate-spin text-leaf" /> : <ScanFace className="size-12 text-white" strokeWidth={1.5} />)}
+            {busy && (
+              <span className="absolute inset-0 flex items-center justify-center bg-black/50">
+                <Loader2 className="size-9 animate-spin text-leaf" />
+              </span>
             )}
           </span>
         </div>
-        <p className="mt-2 text-[14px] text-white/65">{busy ? "Uploading…" : "Hold your phone at eye level"}</p>
+        <p className="mt-2 text-[15px] font-medium text-white/80" aria-live="polite">
+          {scanning ? FACE_PROMPTS[prompt] : busy ? "Saving…" : live ? "Hold still" : "Hold your phone at eye level"}
+        </p>
+        {scanning && (
+          <div className="mt-3 flex gap-1.5">
+            {FACE_PROMPTS.map((p, i) => (
+              <span key={p} className={cn("h-1 w-6 rounded-full transition-colors", i < prompt ? "bg-leaf" : "bg-white/15")} />
+            ))}
+          </div>
+        )}
       </div>
       <div className="flex min-h-0 flex-1 flex-col px-5 pt-5">
         <div className="flex items-center justify-between border-b border-white/[0.08] pb-3 text-[12px] uppercase tracking-[0.12em] text-r-fg/45">
           <span>Face check</span>
-          <span>Matched to Ghana Card</span>
+          <span>Checked against your Ghana Card</span>
         </div>
         <h1 className="font-display mt-4 text-[1.9rem] font-normal leading-[1.1] tracking-[-0.02em]">
           Show us
           <br />
           it&apos;s really you
         </h1>
-        <p className="mt-2 text-[15px] leading-snug text-r-fg/55">Take a selfie with your front camera. Take off sunglasses and caps. This becomes your profile photo.</p>
-        {problem && <p className="mt-3 text-[15px] text-rose-300">{problem}</p>}
+        <p className="mt-2 text-[15px] leading-snug text-r-fg/55">
+          Plain background, good light, no cap or sunglasses. This becomes your profile photo and goes on your ID card.
+        </p>
+        {(problem || camProblem) && <p className="mt-3 rounded-2xl bg-amber-400/10 p-3 text-[14px] text-amber-100">{problem || camProblem}</p>}
         <div className="mt-auto pb-[max(1rem,env(safe-area-inset-bottom))] pt-4">
-          <button type="button" disabled={busy} onClick={() => input.current?.click()} className="flex h-14 w-full items-center justify-center gap-2 rounded-full bg-leaf text-[16px] font-semibold text-r-onleaf disabled:opacity-50">
-            {shot ? <Check className="size-5" /> : <Camera className="size-5" />} {shot ? "Retake selfie" : "Take a selfie"}
+          <button
+            type="button"
+            disabled={busy || scanning || cam.state === "starting"}
+            onClick={() => (camProblem ? input.current?.click() : void begin())}
+            className="flex h-14 w-full items-center justify-center gap-2 rounded-full bg-leaf text-[16px] font-semibold text-r-onleaf disabled:opacity-50"
+          >
+            <Camera className="size-5" />
+            {scanning ? "Checking…" : cam.state === "starting" ? "Opening camera…" : camProblem ? "Take a selfie instead" : shot ? "Try again" : "Start face check"}
           </button>
-          <button type="button" onClick={onBack} className="mt-2 h-11 w-full text-[15px] font-medium text-r-fg/70">
-            Not now
-          </button>
+          <p className="mt-2 flex items-center justify-center gap-1.5 text-center text-[12px] text-r-fg/45">
+            <Lock className="size-3" /> Only Parcela&apos;s checking team sees this photo.
+          </p>
         </div>
       </div>
-      <input ref={input} type="file" accept="image/*" capture="user" className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
+      <input ref={input} type="file" accept="image/*" capture="user" className="hidden" onChange={(e) => void pick(e.target.files?.[0])} />
     </div>
   );
 }

@@ -8,6 +8,7 @@ import {
   ArrowUp,
   ArrowUpRight,
   Banknote,
+  Camera,
   Bell,
   Building2,
   CheckCircle2,
@@ -24,9 +25,11 @@ import {
   MapPin,
   Menu,
   MessageCircle,
+  Moon,
   MoreHorizontal,
   Navigation,
   Package,
+  Palette,
   Pencil,
   Phone,
   Power,
@@ -37,6 +40,7 @@ import {
   Smartphone,
   Star,
   Store,
+  Sun,
   UserRound,
   Users,
   Volume2,
@@ -48,9 +52,11 @@ import dynamic from "next/dynamic";
 import { cn } from "@/lib/utils";
 import { announce, metresBetween, setVoiceOn, speak, spokenMoney, useRoute, voiceOn, type LatLng, type Step } from "@/components/ride/route";
 import { NotificationsScreen } from "@/components/ride/Alerts";
-import { SECOND_NUMBER, WHATSAPP_NUMBER, whatsappLink } from "@/components/ride/support";
+import { WHATSAPP_DISPLAY, WHATSAPP_NUMBER, whatsappLink } from "@/components/ride/support";
 import { BigButton, Card, Chip, CodeBoxes, Field, Label, Sheet } from "@/components/ride/ui";
 import { FaceCheck, PhotoSlot } from "@/components/ride/Onboarding";
+import { getTheme, setTheme, type RideTheme } from "@/components/ride/theme";
+import { AREAS } from "@/components/home/PricingSection";
 import {
   CASH_LIMIT,
   DOCS,
@@ -459,21 +465,26 @@ function Home(p: {
 
       {/* The one thing that matters most: online or not. Stays in view while scrolling. */}
       <div className="sticky top-0 z-20 -mx-4 mt-2 bg-r-app px-4 pb-2 pt-3">
-      <div className={cn("flex min-h-[156px] items-center gap-2 overflow-hidden rounded-[26px] py-4 pl-2 pr-5", p.online ? "bg-r-card2" : "bg-leaf")}>
+      <div className={cn("flex min-h-[156px] items-center gap-2 overflow-hidden rounded-[26px] py-4 pl-2 pr-5", p.online ? "bg-[#ffd23f]" : "bg-leaf")}>
         <BoxesArt className="w-[42%] shrink-0" />
-        <div className={cn("min-w-0 flex-1", p.online ? "text-white" : "text-r-onleaf")}>
-          <p className={cn("flex items-center gap-1.5 text-sm", p.online ? "text-white/60" : "text-r-onleaf/65")}>
-            <span className={cn("size-2 rounded-full", p.online ? "bg-leaf" : "bg-r-onleaf/40")} />
+        <div className={cn("min-w-0 flex-1", p.online ? "text-[#1a1300]" : "text-r-onleaf")}>
+          <p className={cn("flex items-center gap-1.5 text-sm", p.online ? "text-[#1a1300]/65" : "text-r-onleaf/65")}>
+            <span className={cn("size-2 rounded-full", p.online ? "animate-pulse bg-[#1a1300]" : "bg-r-onleaf/40")} />
             {p.online ? "You're online" : "You're offline"}
           </p>
           <p className="font-display mt-1 text-[1.65rem] font-semibold leading-[1.1]">{p.online ? "Finding orders" : "Ready to ride?"}</p>
           <button
             type="button"
-            onClick={p.online ? p.onGoOffline : p.onGoOnline}
+            onClick={() => {
+              if (p.online) return p.onGoOffline();
+              // Going online needs the phone's location for the map and nearby orders.
+              navigator.geolocation?.getCurrentPosition(() => {}, () => {}, { enableHighAccuracy: true });
+              p.onGoOnline();
+            }}
             disabled={!p.online && over}
             className={cn(
               "mt-3.5 inline-flex h-10 items-center gap-1.5 rounded-full px-5 text-sm font-semibold transition active:scale-[0.97] disabled:opacity-50",
-              p.online ? "bg-white/10 text-white" : "bg-white text-r-onleaf",
+              p.online ? "bg-[#1a1300] text-[#ffd23f]" : "bg-white text-r-onleaf",
             )}
           >
             <Power className="size-4" strokeWidth={2.4} />
@@ -752,7 +763,7 @@ function Navigate({
   const eta = new Date(Date.now() + mins * 60_000).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
 
   return (
-    <div className="relative h-full min-h-0 bg-r-app text-r-fg">
+    <div className="ride-keep-dark relative h-full min-h-0 bg-r-app text-r-fg">
       <div className="absolute inset-0">
         <RideMap
           rider={gps ?? from}
@@ -1796,6 +1807,195 @@ function VoiceRow() {
   );
 }
 
+/** Dark, light, or follow the phone. */
+function ThemeRow() {
+  const [theme, setThemeState] = useState<RideTheme>("dark");
+  useEffect(() => setThemeState(getTheme()), []);
+  const options: { id: RideTheme; label: string; icon: typeof Moon }[] = [
+    { id: "dark", label: "Dark", icon: Moon },
+    { id: "light", label: "Light", icon: Sun },
+    { id: "system", label: "Phone", icon: Smartphone },
+  ];
+  return (
+    <li className="px-4 py-3">
+      <div className="flex items-center gap-3.5">
+        <Palette className="size-5 shrink-0 text-r-fg/55" strokeWidth={1.9} />
+        <span className="min-w-0 flex-1">
+          <span className="block text-[15px] text-r-fg/85">Theme</span>
+          <span className="block text-[12px] text-r-fg/45">How the app looks</span>
+        </span>
+      </div>
+      <div className="mt-3 grid grid-cols-3 gap-1 rounded-full bg-r-card2 p-1">
+        {options.map(({ id, label, icon: Icon }) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={theme === id}
+            onClick={() => {
+              setTheme(id);
+              setThemeState(id);
+            }}
+            className={cn(
+              "flex h-9 items-center justify-center gap-1.5 rounded-full text-[13px] font-medium transition-colors",
+              theme === id ? "bg-leaf text-r-onleaf" : "text-r-fg/60",
+            )}
+          >
+            <Icon className="size-4" /> {label}
+          </button>
+        ))}
+      </div>
+    </li>
+  );
+}
+
+/** A profile sub-page: back button, title, content. */
+function SubPage({ title, onBack, children }: { title: string; onBack: () => void; children: ReactNode }) {
+  return (
+    <div className="px-4 pb-6 pt-[max(0.9rem,env(safe-area-inset-top))]">
+      <header className="relative flex h-11 items-center justify-center">
+        <button
+          type="button"
+          onClick={onBack}
+          aria-label="Back"
+          className="absolute left-0 flex size-11 items-center justify-center rounded-full bg-r-card ring-1 ring-white/[0.06]"
+        >
+          <ArrowLeft className="size-5" />
+        </button>
+        <h1 className="font-display text-xl font-semibold">{title}</h1>
+      </header>
+      {children}
+    </div>
+  );
+}
+
+function InfoList({ rows }: { rows: [string, string][] }) {
+  return (
+    <dl className="mt-5 divide-y divide-white/[0.06] rounded-[22px] bg-r-card ring-1 ring-white/[0.06]">
+      {rows.map(([k, v]) => (
+        <div key={k} className="flex min-h-[52px] items-center justify-between gap-3 px-4">
+          <dt className="text-[14px] text-r-fg/55">{k}</dt>
+          <dd className="truncate text-right text-[15px] font-medium">{v}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+function Notice({ children, tone = "mint" }: { children: ReactNode; tone?: "mint" | "amber" }) {
+  return (
+    <p className={cn("mt-4 rounded-2xl px-4 py-3 text-[14px]", tone === "mint" ? "bg-leaf/10 text-r-fg/80" : "bg-amber-400/10 text-amber-200")}>
+      {children}
+    </p>
+  );
+}
+
+function EditProfilePage({ onBack }: { onBack: () => void }) {
+  const [area, setArea] = useState("Anaji");
+  const [saved, setSaved] = useState(false);
+  return (
+    <SubPage title="Edit profile" onBack={onBack}>
+      <div className="mt-5 flex flex-col items-center">
+        <Avatar size="lg" />
+        <button type="button" className="mt-3 inline-flex h-9 items-center gap-1.5 rounded-full bg-r-card px-4 text-[14px] font-medium ring-1 ring-white/[0.08]">
+          <Camera className="size-4" /> Change photo
+        </button>
+        <p className="mt-1.5 text-center text-[12px] text-r-fg/45">A new photo is checked by Parcela before it goes on your ID card.</p>
+      </div>
+      <InfoList rows={[["Name", RIDER.name], ["Rider ID", RIDER.code], ["Phone", RIDER.phone]]} />
+      <p className="mt-2 px-1 text-[12px] text-r-fg/45">To change your name or phone number, call Parcela. They must match your Ghana Card.</p>
+      <label className="mt-5 block">
+        <span className="px-1 text-[13px] text-r-fg/55">Area you live in</span>
+        <select
+          value={area}
+          onChange={(e) => {
+            setArea(e.target.value);
+            setSaved(false);
+          }}
+          className="mt-1.5 h-12 w-full rounded-2xl bg-r-card px-4 text-[15px] text-r-fg ring-1 ring-white/[0.08] outline-none focus:ring-leaf"
+        >
+          {AREAS.map((a) => (
+            <option key={a.name}>{a.name}</option>
+          ))}
+        </select>
+      </label>
+      <BigButton className="mt-6" onClick={() => setSaved(true)}>
+        {saved ? "Saved" : "Save changes"}
+      </BigButton>
+    </SubPage>
+  );
+}
+
+function MomoPage({ onBack }: { onBack: () => void }) {
+  const [asking, setAsking] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [network, setNetwork] = useState("MTN");
+  const [number, setNumber] = useState("");
+  return (
+    <SubPage title="MoMo number" onBack={onBack}>
+      <InfoList rows={[["Network", RIDER.momoNetwork], ["Number", RIDER.momo], ["Name on account", RIDER.name]]} />
+      <Notice>Your earnings are paid here. It must be registered in your own name.</Notice>
+      {sent ? (
+        <Notice tone="amber">Change requested. Parcela will check the new number is in your name, then switch it. Until then, payouts go to the old number.</Notice>
+      ) : asking ? (
+        <div className="mt-5 space-y-3">
+          <div className="grid grid-cols-3 gap-1 rounded-full bg-r-card p-1 ring-1 ring-white/[0.06]">
+            {["MTN", "Telecel", "AT"].map((n) => (
+              <button
+                key={n}
+                type="button"
+                onClick={() => setNetwork(n)}
+                className={cn("h-10 rounded-full text-[14px] font-medium", network === n ? "bg-leaf text-r-onleaf" : "text-r-fg/60")}
+              >
+                {n}
+              </button>
+            ))}
+          </div>
+          <input
+            value={number}
+            onChange={(e) => setNumber(e.target.value)}
+            inputMode="tel"
+            placeholder="New MoMo number"
+            className="h-12 w-full rounded-2xl bg-r-card px-4 text-[15px] text-r-fg ring-1 ring-white/[0.08] outline-none placeholder:text-r-fg/35 focus:ring-leaf"
+          />
+          <BigButton disabled={number.replace(/\D/g, "").length < 10} onClick={() => setSent(true)}>
+            Send request
+          </BigButton>
+        </div>
+      ) : (
+        <BigButton className="mt-6" variant="light" onClick={() => setAsking(true)}>
+          Change MoMo number
+        </BigButton>
+      )}
+    </SubPage>
+  );
+}
+
+function GuarantorPage({ onBack }: { onBack: () => void }) {
+  const g = RIDER.guarantor;
+  return (
+    <SubPage title="Guarantor" onBack={onBack}>
+      <div className="mt-5 flex items-center gap-3 rounded-[22px] bg-r-card p-4 ring-1 ring-white/[0.06]">
+        <span className="flex size-12 items-center justify-center rounded-full bg-leaf/15 text-[16px] font-semibold text-leaf">
+          {g.name.split(" ").map((w) => w[0]).join("")}
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block truncate text-[16px] font-semibold">{g.name}</span>
+          <span className="block text-[13px] text-r-fg/50">{g.relationship}</span>
+        </span>
+        <Chip tone="mint">Confirmed</Chip>
+      </div>
+      <InfoList rows={[["Phone", g.phone], ["Ghana Card", "Uploaded"], ["Signed form", "Uploaded"]]} />
+      <a
+        href={`tel:${g.phone.replace(/\s/g, "")}`}
+        className="mt-5 flex h-12 w-full items-center justify-center gap-2 rounded-full bg-r-card text-[15px] font-medium ring-1 ring-white/[0.08]"
+      >
+        <Phone className="size-4" /> Call {g.name.split(" ")[0]}
+      </a>
+      <Notice>Your guarantor vouches for you and is responsible for any cash not handed in. To change your guarantor, call Parcela.</Notice>
+    </SubPage>
+  );
+}
+
 function ProfileRow({
   icon: Icon,
   label,
@@ -1856,10 +2056,13 @@ function Profile({
   onLogOut: () => void;
   onOrders: () => void;
 }) {
-  const [view, setView] = useState<"main" | "documents">("main");
+  const [view, setView] = useState<"main" | "documents" | "edit" | "momo" | "guarantor">("main");
   const attention = DOCS.filter((d) => d.status !== "approved").length;
   const help = whatsappLink(`Hello Parcela, I'm ${RIDER.name} (${RIDER.code}). I need help.`);
 
+  if (view === "edit") return <EditProfilePage onBack={() => setView("main")} />;
+  if (view === "momo") return <MomoPage onBack={() => setView("main")} />;
+  if (view === "guarantor") return <GuarantorPage onBack={() => setView("main")} />;
   if (view === "documents")
     return (
       <div className="px-4 pb-6 pt-[max(0.9rem,env(safe-area-inset-top))]">
@@ -1908,7 +2111,11 @@ function Profile({
             <p className="mt-0.5 flex items-center gap-1 truncate text-sm text-r-fg/50">
               <Star className="size-3.5 fill-amber-400 text-amber-400" /> {RIDER.rating} · {RIDER.deliveries} deliveries
             </p>
-            <button type="button" className="mt-2.5 inline-flex h-8 items-center gap-1.5 rounded-full bg-leaf px-3.5 text-[13px] font-semibold text-r-onleaf">
+            <button
+              type="button"
+              onClick={() => setView("edit")}
+              className="mt-2.5 inline-flex h-8 items-center gap-1.5 rounded-full bg-leaf px-3.5 text-[13px] font-semibold text-r-onleaf"
+            >
               Edit profile <Pencil className="size-3.5" />
             </button>
           </div>
@@ -1917,16 +2124,19 @@ function Profile({
 
       <ProfileGroup title="Account">
         <ProfileRow icon={FileText} label="Documents" badge={attention ? `${attention} to do` : undefined} onClick={() => setView("documents")} />
-        <ProfileRow icon={Smartphone} label="MoMo number" />
-        <ProfileRow icon={Users} label="Guarantor" />
+        <ProfileRow icon={Smartphone} label="MoMo number" value={RIDER.momo} onClick={() => setView("momo")} />
+        <ProfileRow icon={Users} label="Guarantor" value={RIDER.guarantor.name} onClick={() => setView("guarantor")} />
         <ProfileRow icon={ListChecks} label="Delivery history" onClick={onOrders} />
+      </ProfileGroup>
+
+      <ProfileGroup title="App">
+        <ThemeRow />
         <VoiceRow />
       </ProfileGroup>
 
       <ProfileGroup title="Help">
         <ProfileRow icon={MessageCircle} label="Chat on WhatsApp" href={help} />
-        <ProfileRow icon={Phone} label="Call Parcela" value="050 662 6068" href={`tel:+${WHATSAPP_NUMBER}`} />
-        <ProfileRow icon={Phone} label="Call Parcela (2)" value="053 635 3665" href={`tel:+${SECOND_NUMBER}`} />
+        <ProfileRow icon={Phone} label="Call Parcela" value={WHATSAPP_DISPLAY} href={`tel:+${WHATSAPP_NUMBER}`} />
       </ProfileGroup>
 
       <ul className="mt-6 rounded-[22px] bg-r-card ring-1 ring-white/[0.06]">

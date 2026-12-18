@@ -1,4 +1,5 @@
 import {
+  ForbiddenException,
   Body,
   CanActivate,
   Controller,
@@ -25,8 +26,16 @@ import {
   RiderRegisterDto,
   RiderStepDto,
   RiderVerifyDto,
+  RiderMomoChangeDto,
+  RiderPhotoDto,
+  OptionalAmountDto,
+  WalletAmountDto,
 } from './rider-app.dto';
 import { RiderAppService } from './rider-app.service';
+import { PushService } from './push.service';
+import { WalletService } from './wallet.service';
+import { PushSubscribeDto } from './push.dto';
+import { phoneKey } from './rider-steps';
 
 type RiderRequest = {
   headers: { authorization?: string };
@@ -66,6 +75,14 @@ export class RiderAuthController {
     return this.app.requestCode(dto.phone);
   }
 
+  /** Forgot password: asks the team to reset it. Same answer for any number. */
+  @Post('forgot')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 3, ttl: 60_000 } })
+  askReset(@Body() dto: RiderPhoneDto) {
+    return this.app.askReset(dto.phone);
+  }
+
   @Post('verify')
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   verify(@Body() dto: RiderVerifyDto) {
@@ -84,7 +101,11 @@ export class RiderAuthController {
 @UseGuards(RiderAuthGuard)
 @SkipThrottle({ auth: true })
 export class RiderMeController {
-  constructor(private readonly app: RiderAppService) {}
+  constructor(
+    private readonly app: RiderAppService,
+    private readonly push: PushService,
+    private readonly wallets: WalletService,
+  ) {}
 
   @Get()
   me(@Req() req: RiderRequest) {
@@ -100,6 +121,59 @@ export class RiderMeController {
   @HttpCode(200)
   logout(@Req() req: RiderRequest) {
     return this.app.logout(req.riderToken);
+  }
+
+  @Get('wallet')
+  myWallet(@Req() req: RiderRequest) {
+    return this.wallets.summary(req.rider.riderId);
+  }
+
+  @Post('wallet/withdraw')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  withdraw(@Req() req: RiderRequest, @Body() dto: WalletAmountDto) {
+    return this.wallets.withdraw(req.rider, dto.amount);
+  }
+
+  @Post('wallet/hand-in')
+  @HttpCode(200)
+  handIn(@Req() req: RiderRequest, @Body() dto: OptionalAmountDto) {
+    return this.wallets.handInLink(req.rider, dto.amount);
+  }
+
+  @Post('orders/:id/cash')
+  @HttpCode(200)
+  collectCash(@Req() req: RiderRequest, @Param('id') id: string) {
+    if (req.rider.status !== 'active') throw new ForbiddenException('Your account is not active.');
+    return this.wallets.collectCash(req.rider, id);
+  }
+
+  @Post('orders/:id/pay-link')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  payLink(@Req() req: RiderRequest, @Param('id') id: string) {
+    return this.app.sendPayLink(req.rider, id);
+  }
+
+  @Get('push/config')
+  pushConfig() {
+    return { enabled: this.push.enabled, publicKey: this.push.publicKey };
+  }
+
+  @Post('push/subscribe')
+  @HttpCode(200)
+  pushSubscribe(@Req() req: RiderRequest, @Body() dto: PushSubscribeDto) {
+    return this.push.subscribeRider(dto, phoneKey(req.rider.phone));
+  }
+
+  @Post('momo')
+  requestMomoChange(@Req() req: RiderRequest, @Body() dto: RiderMomoChangeDto) {
+    return this.app.requestMomoChange(req.rider, dto.network, dto.number);
+  }
+
+  @Put('photo')
+  setPhoto(@Req() req: RiderRequest, @Body() dto: RiderPhotoDto) {
+    return this.app.setPhoto(req.rider, dto.image);
   }
 
   @Put('documents')

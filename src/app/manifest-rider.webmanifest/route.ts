@@ -17,7 +17,7 @@ export function GET(req: NextRequest) {
     start_url: `${base}${live ? "/live" : ""}${base || live ? "" : "/"}?source=pwa`,
     scope: onRiderHost ? "/" : "/ride",
     display: "standalone",
-    background_color: "#0e100f",
+    background_color: "#ffffff",
     theme_color: "#0e100f",
     orientation: "portrait",
     categories: ["business", "navigation"],

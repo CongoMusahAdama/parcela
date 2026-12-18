@@ -33,7 +33,7 @@ const PERIODS = [
   { id: "all", label: "All time", days: null },
 ] as const;
 
-const METHOD_LABEL = { momo: "MoMo", cash: "Cash", bank: "Bank" } as const;
+const METHOD_LABEL = { momo: "MoMo", cash: "Cash", bank: "Bank", card: "Card" } as const;
 
 const money = (n: number) => `GH₵\u00a0${Number.isInteger(n) ? n.toLocaleString("en-GH") : n.toFixed(2)}`;
 const sum = (rows: DeliveryOrderRow[], pick: (r: DeliveryOrderRow) => number | null) =>
@@ -166,7 +166,7 @@ export function PlatformRevenueView() {
       setLiveCommission(s.commissionPercent);
       await showSuccessAlert({
         title: "Saved",
-        text: `Parcela keeps ${s.commissionPercent}% of each new payment. Payments already recorded keep their split.`,
+        text: `Parcela keeps ${s.commissionPercent}% of each new delivery. Deliveries already paid or delivered keep their split.`,
       });
     } catch (err) {
       await showValidationAlert({ title: "Could not save", text: err instanceof Error ? err.message : "Try again." });
@@ -418,7 +418,7 @@ export function PlatformRevenueView() {
                   <Percent className="size-4 text-stone-400" /> Parcela&apos;s share
                 </h2>
                 <p className="font-body mt-1 text-xs text-stone-500">
-                  Taken from each delivery price when payment is recorded. The rider gets the rest.
+                  Taken from each delivery fee when it is paid or delivered. The rider gets the rest in their wallet. Changes apply to new deliveries only.
                 </p>
                 <div className="mt-3 flex gap-2">
                   <label className="relative flex-1">

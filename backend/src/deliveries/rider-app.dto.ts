@@ -1,4 +1,4 @@
-import { IsIn, IsObject, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { IsIn, IsNumber, IsObject, Max, Min, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import { RIDER_STEPS } from './delivery-rider.schema';
 import { RIDER_DOC_KINDS } from './rider-account.schema';
 
@@ -79,4 +79,47 @@ export class RiderReviewDto {
 
   @IsOptional() @IsString() @MaxLength(500)
   note?: string;
+}
+
+/** The rider asks to be paid on a new MoMo number. The team approves it. */
+export class RiderMomoChangeDto {
+  @IsIn(['MTN', 'Telecel', 'AT'], { message: 'Choose your MoMo network.' })
+  network!: 'MTN' | 'Telecel' | 'AT';
+
+  @IsString() @Matches(PHONE, { message: 'Enter a valid MoMo number.' })
+  number!: string;
+}
+
+/** A new profile photo (small JPEG data URL). */
+export class RiderPhotoDto {
+  @IsString() @Matches(/^data:image\/(jpeg|png|webp);base64,/, { message: 'Choose a photo.' }) @MaxLength(300_000)
+  image!: string;
+}
+
+export class RiderMomoDecisionDto {
+  @IsIn(['approve', 'decline'])
+  decision!: 'approve' | 'decline';
+}
+
+export class WalletAmountDto {
+  @IsNumber({ maxDecimalPlaces: 2 }) @Min(1) @Max(20000)
+  amount!: number;
+}
+
+export class OptionalAmountDto {
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(1) @Max(20000)
+  amount?: number;
+}
+
+export class OfficeHandInDto {
+  @IsNumber({ maxDecimalPlaces: 2 }) @Min(1) @Max(20000)
+  amount!: number;
+
+  @IsOptional() @IsString() @MaxLength(200)
+  note?: string;
+}
+
+export class SettleWithdrawalDto {
+  @IsIn(['done', 'failed'])
+  result!: 'done' | 'failed';
 }

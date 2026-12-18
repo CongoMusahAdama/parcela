@@ -10,6 +10,7 @@ import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { createHash, randomBytes, randomInt, randomUUID } from 'crypto';
 import { keepAlive } from '../common/utils/background.util';
+import { sealDocument } from '../common/utils/doc-crypto.util';
 import { hashSecret, verifySecret } from '../common/utils/password.util';
 import { useLocalDevCredentials } from '../common/utils/temp-password.util';
 import { SmsService } from '../sms/sms.service';
@@ -86,6 +87,23 @@ export class RiderAppService {
   }
 
   /** Log in (or reset a password) with an SMS code. */
+  /** The rider forgot their password: flag it for the team and alert them. */
+  async askReset(rawPhone: string) {
+    const rider = await this.findByPhone(phoneKey(rawPhone));
+    if (rider && rider.status !== 'rejected') {
+      await this.riders.updateOne({ riderId: rider.riderId }, { $set: { passwordResetRequestedAt: new Date() } });
+      this.logger.log(`Rider ${rider.code} asked for a password reset`);
+      keepAlive(
+        this.push.sendToAll({
+          title: `Password reset: ${rider.name}`,
+          body: `${rider.code} forgot their password. Open Riders and tap Reset password.`,
+          url: '/platform/riders',
+        }),
+      ).catch(() => undefined);
+    }
+    return { ok: true };
+  }
+
   async requestCode(rawPhone: string) {
     const phone = phoneKey(rawPhone);
     const rider = await this.findByPhone(phone);
@@ -176,6 +194,8 @@ export class RiderAppService {
       roadworthyExpiry: rider.roadworthyExpiry ?? null,
       momoNetwork: rider.momoNetwork ?? null,
       momoNumber: rider.momoNumber ?? null,
+      pendingMomoNetwork: rider.pendingMomoNetwork ?? null,
+      pendingMomoNumber: rider.pendingMomoNumber ?? null,
       guarantorName: rider.guarantorName ?? null,
       guarantorPhone: rider.guarantorPhone ?? null,
       guarantorRelation: rider.guarantorRelation ?? null,
@@ -186,13 +206,36 @@ export class RiderAppService {
     };
   }
 
+  /** Asks the team to switch payouts to a new MoMo number. Nothing changes until they approve. */
+  async requestMomoChange(rider: RiderSource, network: string, number: string) {
+    const clean = phoneKey(number);
+    if (!/^0\d{9}$/.test(clean)) throw new BadRequestException('Enter a valid MoMo number.');
+    await this.riders.updateOne(
+      { riderId: rider.riderId },
+      { $set: { pendingMomoNetwork: network, pendingMomoNumber: clean, momoChangeRequestedAt: new Date() } },
+    );
+    this.logger.log(`Rider ${rider.code} asked to change MoMo to ${network}`);
+    return this.me(await this.reload(rider.riderId));
+  }
+
+  /** A new profile photo, shown on the ID card and to the team. */
+  async setPhoto(rider: RiderSource, image: string) {
+    if (rider.status === 'rejected' || rider.status === 'suspended') {
+      throw new ForbiddenException('Your account cannot be changed. Call Parcela for help.');
+    }
+    await this.riders.updateOne({ riderId: rider.riderId }, { $set: { photo: image } });
+    this.logger.log(`Rider ${rider.code} changed their profile photo`);
+    return this.me(await this.reload(rider.riderId));
+  }
+
   async uploadDocument(rider: RiderSource, kind: RiderDocKind, image: string) {
     if (rider.status === 'rejected' || rider.status === 'suspended') {
       throw new ForbiddenException('Your account cannot be changed. Call Parcela for help.');
     }
     const current = await this.docs.findOne({ riderId: rider.riderId, kind }).lean<RiderDocumentRecord | null>();
-    if (current) await this.docs.updateOne({ docId: current.docId }, { $set: { image } });
-    else await this.docs.create({ docId: randomUUID(), riderId: rider.riderId, kind, image });
+    const sealed = sealDocument(image);
+    if (current) await this.docs.updateOne({ docId: current.docId }, { $set: { image: sealed } });
+    else await this.docs.create({ docId: randomUUID(), riderId: rider.riderId, kind, image: sealed });
     // The live selfie becomes the profile photo (on the ID card) when it is small enough.
     if (kind === 'selfie' && image.length <= 280_000) {
       await this.riders.updateOne({ riderId: rider.riderId }, { $set: { photo: image } });
@@ -239,7 +282,7 @@ export class RiderAppService {
     if (missing.length) throw new BadRequestException('Finish every step before you send your application.');
     await this.riders.updateOne(
       { riderId: rider.riderId },
-      { $set: { status: 'pending', submittedAt: new Date() }, $unset: { reviewNote: 1 } },
+      { $set: { status: 'pending', submittedAt: new Date(), consentAt: new Date() }, $unset: { reviewNote: 1 } },
     );
     const firstName = rider.name.split(/\s+/)[0];
     keepAlive(
@@ -285,12 +328,23 @@ export class RiderAppService {
         notes: o.notes,
         price: o.price ?? o.estimateHigh ?? null,
         paymentStatus: o.paymentStatus,
+        paymentMethod: o.paymentMethod,
+        payLink: o.payLink,
         riderShare: o.riderShare,
         riderAssignedAt: o.riderAssignedAt,
         timeline: o.timeline,
         createdAt: o.createdAt,
         updatedAt: o.updatedAt,
       }));
+  }
+
+  /** At the door: the customer pays by MoMo/card from an SMS link. */
+  async sendPayLink(rider: RiderSource, orderId: string) {
+    if (rider.status !== 'active') throw new ForbiddenException('Your account is not active.');
+    const mine = (await this.orders(rider)).find((o) => o.id === orderId);
+    if (!mine) throw new NotFoundException('This order is not assigned to you.');
+    const row = await this.deliveries.sendPayLink(orderId, `rider ${rider.code}`);
+    return { sent: row.smsSent, link: row.payLink };
   }
 
   async updateOrderStatus(rider: RiderSource, orderId: string, status: 'picked_up' | 'delivered') {

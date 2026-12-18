@@ -68,15 +68,36 @@ export class PushService {
     return { ok: true, devices: await this.subs.countDocuments({}) };
   }
 
+  /** A rider's phone, so they get a push when the team gives them an order. */
+  async subscribeRider(dto: PushSubscribeDto, riderPhone: string) {
+    const fields = { p256dh: dto.keys.p256dh, auth: dto.keys.auth, riderPhone, userAgent: dto.userAgent, adminEmail: undefined as string | undefined };
+    const existing = await this.subs.findOne({ endpoint: dto.endpoint }).lean();
+    if (existing) await this.subs.updateOne({ endpoint: dto.endpoint }, { $set: fields });
+    else await this.subs.create({ endpoint: dto.endpoint, ...fields });
+    return { ok: true };
+  }
+
+  /** Sends to one rider's phones. Returns how many got it. */
+  async sendToRider(riderPhone: string, payload: PushPayload): Promise<number> {
+    if (!this.configured) return 0;
+    const subs = (await this.subs.find().lean<PushSubscriptionRecord[]>()).filter((s) => s.riderPhone === riderPhone);
+    return this.deliver(subs, payload);
+  }
+
   async unsubscribe(endpoint: string) {
     await this.subs.deleteOne({ endpoint });
     return { ok: true };
   }
 
-  /** Sends to every saved device; drops devices the push service says are gone. */
+  /** Sends to every team device (not riders' phones). */
   async sendToAll(payload: PushPayload): Promise<number> {
     if (!this.configured) return 0;
-    const subs = await this.subs.find().lean<PushSubscriptionRecord[]>();
+    const subs = (await this.subs.find().lean<PushSubscriptionRecord[]>()).filter((s) => !s.riderPhone);
+    return this.deliver(subs, payload);
+  }
+
+  /** Drops devices the push service says are gone. */
+  private async deliver(subs: PushSubscriptionRecord[], payload: PushPayload): Promise<number> {
     const body = JSON.stringify(payload);
     let sent = 0;
     await Promise.all(

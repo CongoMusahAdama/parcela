@@ -114,7 +114,7 @@ function AppLine({ when }: { when: string }) {
  */
 export function LockScreenPreview({ onOpen, live = false }: { onOpen: () => void; live?: boolean }) {
   return (
-    <div className="flex h-full min-h-0 flex-col items-center bg-[#101413] px-3 pt-12 text-white">
+    <div className="ride-keep-dark flex h-full min-h-0 flex-col items-center bg-[#101413] px-3 pt-12 text-white">
       <LockClock />
 
       <div className="mt-auto w-full space-y-2 pb-5">

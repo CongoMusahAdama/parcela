@@ -164,7 +164,10 @@ export function RiderLive() {
           }}
           onVerify={async (code) => {
             try {
-              signedIn(await riderApi.verify(view.phone, code));
+              const s = await riderApi.verify(view.phone, code);
+              signedIn(s);
+              // Logged in with a code because they forgot the password: choose a new one now.
+              if (view.purpose === "login") setView({ at: "password" });
             } catch (e) {
               return message(e);
             }
@@ -180,6 +183,13 @@ export function RiderLive() {
           onLogin={async (phone, password) => {
             try {
               signedIn(await riderApi.login(phone, password));
+            } catch (e) {
+              return message(e);
+            }
+          }}
+          onAskReset={async (phone) => {
+            try {
+              await riderApi.askReset(phone);
             } catch (e) {
               return message(e);
             }
@@ -234,7 +244,7 @@ export function RiderLive() {
           icon={Clock}
           tone="bg-leaf/15 text-leaf"
           title="Ready to send"
-          text="Every step is done. Send your application and we'll check it in 1 to 3 working days."
+          text="Every step is done. By sending, you agree that Parcela checks your documents and keeps them private and encrypted, only to confirm who you are. We reply in 1 to 3 working days."
           me={me}
           onLogOut={logOut}
           onRefresh={async () => {
@@ -295,5 +305,5 @@ export function RiderLive() {
         onRefresh={refresh}
       />
     );
-  return <LiveJobs me={me} onLogOut={logOut} />;
+  return <LiveJobs me={me} onLogOut={logOut} onMe={setMe} />;
 }

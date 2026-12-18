@@ -145,6 +145,35 @@ export class DeliveryRider {
   /** Police clearance is due 30 days after approval. */
   @Prop()
   policeDueAt?: Date;
+
+  /** Who looked at this rider's ID documents, newest first (last 50). */
+  @Prop({ type: [Object], default: undefined })
+  docViews?: { by: string; at: string }[];
+
+  /** When the rider agreed to Parcela checking and storing their documents. */
+  @Prop()
+  consentAt?: Date;
+
+  /** A MoMo number the rider asked to switch to; the team approves it. */
+  @Prop()
+  pendingMomoNetwork?: string;
+
+  /** Paystack transfer recipient for the rider's MoMo, and which number it is for. */
+  @Prop()
+  paystackRecipient?: string;
+
+  @Prop()
+  paystackRecipientFor?: string;
+
+  /** The rider tapped "Ask Parcela to reset it" on the login screen. */
+  @Prop()
+  passwordResetRequestedAt?: Date;
+
+  @Prop()
+  pendingMomoNumber?: string;
+
+  @Prop()
+  momoChangeRequestedAt?: Date;
 }
 
 export const DeliveryRiderSchema = SchemaFactory.createForClass(DeliveryRider);

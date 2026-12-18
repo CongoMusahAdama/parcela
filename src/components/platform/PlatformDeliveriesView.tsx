@@ -33,6 +33,7 @@ import {
   listDeliveryOrdersApi,
   recordDeliveryPaymentApi,
   setDeliveryPriceApi,
+  sendDeliveryPayLinkApi,
   sendTestDeliveryPushApi,
   updateDeliveryStatusApi,
   listRidersApi,
@@ -47,7 +48,8 @@ const SAMPLE_RIDERS = buildSampleRiders();
 
 /** Where an order came from (orders booked on /book get no tag). */
 const SOURCE_TAG: Record<string, { label: string; title: string; tone: string } | undefined> = {
-  website: { label: "Website", title: "Sent automatically by the business's website", tone: "bg-sky-50 text-sky-800 ring-sky-200" },
+  book: { label: "Website booking", title: "Booked on useparcela.com (also sent to WhatsApp)", tone: "bg-teal-50 text-teal-800 ring-teal-200" },
+  website: { label: "Shop website", title: "Sent automatically by the business's website", tone: "bg-sky-50 text-sky-800 ring-sky-200" },
   shopify: { label: "Shopify", title: "Sent automatically by their Shopify store", tone: "bg-lime-50 text-lime-800 ring-lime-200" },
   woocommerce: { label: "WooCommerce", title: "Sent automatically by their WooCommerce store", tone: "bg-violet-50 text-violet-800 ring-violet-200" },
   link: { label: "Shop link", title: "The customer booked on the shop's Parcela link", tone: "bg-pink-50 text-pink-800 ring-pink-200" },
@@ -273,7 +275,7 @@ function CodesAndRider({
 
 const phoneDigits = (p: string) => p.replace(/\D/g, "").replace(/^233/, "0");
 
-const METHOD_LABEL: Record<PaymentMethod, string> = { momo: "MoMo", cash: "Cash", bank: "Bank" };
+const METHOD_LABEL: Record<PaymentMethod, string> = { momo: "MoMo", cash: "Cash", bank: "Bank", card: "Card" };
 
 const money = (n: number | null | undefined) =>
   n == null ? "—" : `GH₵\u00a0${Number.isInteger(n) ? n : n.toFixed(2)}`;
@@ -356,6 +358,29 @@ function PaymentPanel({
     }
   }
 
+  async function sendLink() {
+    if (sample) return;
+    if (!row.price) {
+      await showValidationAlert({ title: "Set the price first", text: "Type the price and click outside the box, then send the link." });
+      return;
+    }
+    setSaving(true);
+    try {
+      const { smsSent, ...updated } = await sendDeliveryPayLinkApi(row.id);
+      onSaved(updated);
+      await showSuccessAlert({
+        title: smsSent ? "Payment link sent" : "Link made, SMS is off",
+        text: smsSent
+          ? `${row.customerName} got an SMS to pay GH₵ ${row.price} by MoMo. It shows as paid here by itself.`
+          : `Send this link to ${row.customerName} on WhatsApp: ${updated.payLink ?? ""}`,
+      });
+    } catch (err) {
+      await showValidationAlert({ title: "Could not make the link", text: err instanceof Error ? err.message : "Try again." });
+    } finally {
+      setSaving(false);
+    }
+  }
+
   const splitText = (p: number, share: number) => (
     <>
       Parcela keeps <b className="text-[#1f7a6c]">{money(share)}</b> ({pct}%) · rider gets <b className="text-stone-800">{money(p - share)}</b>
@@ -422,6 +447,7 @@ function PaymentPanel({
               <option value="momo">MoMo</option>
               <option value="cash">Cash</option>
               <option value="bank">Bank</option>
+              <option value="card">Card</option>
             </select>
             <button
               type="button"
@@ -434,6 +460,14 @@ function PaymentPanel({
             </button>
           </div>
           {preview != null && <p className="font-body mt-1.5 text-[11px] text-stone-500">{splitText(amount, preview)}</p>}
+          <button
+            type="button"
+            disabled={saving}
+            onClick={() => void sendLink()}
+            className="font-display mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-700 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-50 disabled:opacity-60"
+          >
+            {row.payLink ? "Send the payment link again" : "Send customer a MoMo payment link (Paystack)"}
+          </button>
         </>
       )}
     </div>
@@ -569,6 +603,24 @@ function OrderDetails({
           </span>
         </p>
       </div>
+      {row.rating && (
+        <div
+          className={cn(
+            "rounded-xl px-3 py-3 ring-1",
+            row.rating.stars <= 2 || row.rating.problem ? "bg-rose-50 ring-rose-200" : "bg-white ring-stone-200",
+          )}
+        >
+          <p className="font-display text-[10px] font-bold uppercase tracking-wide text-stone-500">Customer rating</p>
+          <p className="mt-1 text-base text-amber-500" aria-label={`${row.rating.stars} out of 5`}>
+            {"★".repeat(row.rating.stars)}
+            <span className="text-stone-300">{"★".repeat(5 - row.rating.stars)}</span>
+          </p>
+          {row.rating.comment && <p className="font-body mt-1 text-xs text-stone-700">“{row.rating.comment}”</p>}
+          {row.rating.problem && (
+            <p className="font-body mt-1.5 text-xs font-semibold text-rose-800">Problem: {row.rating.problem}</p>
+          )}
+        </div>
+      )}
       <CodesAndRider row={row} sample={sample} riders={riders} onSaved={onSaved} />
       <PaymentPanel key={`${row.id}-${row.paymentStatus}`} row={row} sample={sample} commission={commission} onSaved={onSaved} />
     </div>
@@ -1173,6 +1225,20 @@ export function PlatformDeliveriesView() {
                               >
                                 {SOURCE_TAG[row.source]!.label}
                                 {row.externalRef ? ` #${row.externalRef}` : ""}
+                              </span>
+                            )}
+                            {row.rating && (
+                              <span
+                                title={row.rating.problem ? "Customer reported a problem" : "Customer rating"}
+                                className={cn(
+                                  "font-display ml-1 mt-0.5 inline-block whitespace-nowrap rounded px-1.5 py-0.5 text-[9px] font-bold ring-1",
+                                  row.rating.stars <= 2 || row.rating.problem
+                                    ? "bg-rose-50 text-rose-800 ring-rose-200"
+                                    : "bg-amber-50 text-amber-800 ring-amber-200",
+                                )}
+                              >
+                                ★ {row.rating.stars}
+                                {row.rating.problem ? " · problem" : ""}
                               </span>
                             )}
                             <p className="font-body mt-0.5 text-[11px] text-stone-400">

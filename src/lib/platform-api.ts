@@ -359,7 +359,7 @@ export async function sendPlatformNotificationApi(payload: {
 export type DeliveryStatus = "new" | "confirmed" | "picked_up" | "delivered" | "cancelled";
 
 export type PaymentStatus = "unpaid" | "paid";
-export type PaymentMethod = "momo" | "cash" | "bank";
+export type PaymentMethod = "momo" | "cash" | "bank" | "card";
 
 export type DeliveryOrderRow = {
   id: string;
@@ -377,6 +377,8 @@ export type DeliveryOrderRow = {
   price: number | null;
   paymentStatus: PaymentStatus;
   paymentMethod: PaymentMethod | null;
+  payLink?: string | null;
+  cashWithRider?: boolean;
   paidAt: string | null;
   commissionPercent: number | null;
   parcelaShare: number | null;
@@ -403,6 +405,8 @@ export type DeliveryOrderRow = {
   externalRef: string | null;
   alertsSent: number;
   updatedBy: string | null;
+  /** The customer's rating from the link in the delivered SMS. */
+  rating?: { stars: number; comment: string | null; problem: string | null; at: string } | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -609,6 +613,10 @@ export type DeliveryRiderRow = {
   roadworthyExpiry?: string | null;
   momoNetwork?: string | null;
   momoNumber?: string | null;
+  pendingMomoNetwork?: string | null;
+  pendingMomoNumber?: string | null;
+  momoChangeRequestedAt?: string | null;
+  passwordResetRequestedAt?: string | null;
   guarantorName?: string | null;
   guarantorPhone?: string | null;
   guarantorRelation?: string | null;
@@ -650,7 +658,15 @@ export async function saveRiderDocumentApi(id: string, kind: string, image: stri
   });
 }
 
-export async function sendRiderLoginApi(id: string): Promise<{ smsSent: boolean }> {
+/** Approve or decline a rider's request to be paid on a new MoMo number. */
+export async function decideRiderMomoApi(id: string, decision: "approve" | "decline"): Promise<DeliveryRiderRow> {
+  return apiFetch(`/platform/riders/${encodeURIComponent(id)}/momo`, {
+    method: "POST",
+    body: JSON.stringify({ decision }),
+  });
+}
+
+export async function sendRiderLoginApi(id: string): Promise<{ smsSent: boolean; tempPassword?: string }> {
   return apiFetch(`/platform/riders/${encodeURIComponent(id)}/send-login`, { method: "POST" });
 }
 
@@ -751,4 +767,49 @@ export async function createTeamOrderApi(input: TeamOrderInput) {
     "/platform/deliveries",
     { method: "POST", body: JSON.stringify(input) },
   );
+}
+
+/* ------------------------------ rider wallets ------------------------------ */
+
+export type RiderWalletEntryRow = {
+  id: string;
+  type: "earning" | "cash_held" | "cash_handin" | "withdrawal" | "adjustment";
+  amount: number;
+  status: "done" | "pending" | "failed";
+  reference: string | null;
+  note: string | null;
+  by: string | null;
+  at: string;
+};
+
+export type RiderWalletView = {
+  balance: number;
+  cashOwed: number;
+  overCashLimit: boolean;
+  earnedThisWeek: number;
+  pendingWithdrawals: number;
+  payoutsAutomatic: boolean;
+  entries: RiderWalletEntryRow[];
+};
+
+export async function riderWalletApi(id: string): Promise<RiderWalletView> {
+  return apiFetch(`/platform/riders/${encodeURIComponent(id)}/wallet`);
+}
+
+export async function recordOfficeHandInApi(id: string, amount: number, note?: string): Promise<RiderWalletView> {
+  return apiFetch(`/platform/riders/${encodeURIComponent(id)}/wallet/hand-in`, {
+    method: "POST",
+    body: JSON.stringify(note ? { amount, note } : { amount }),
+  });
+}
+
+export async function settleWithdrawalApi(entryId: string, result: "done" | "failed"): Promise<RiderWalletView> {
+  return apiFetch(`/platform/riders/wallet/withdrawals/${encodeURIComponent(entryId)}`, {
+    method: "POST",
+    body: JSON.stringify({ result }),
+  });
+}
+
+export async function sendDeliveryPayLinkApi(id: string): Promise<DeliveryOrderRow & { smsSent: boolean }> {
+  return apiFetch(`/platform/deliveries/${encodeURIComponent(id)}/pay-link`, { method: "POST" });
 }

@@ -1,0 +1,342 @@
+import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { InjectModel } from '@nestjs/mongoose';
+import { Model } from 'mongoose';
+import { randomBytes, randomUUID } from 'crypto';
+import { resolvePublicWebUrl } from '../config/public-web-url';
+import { SmsService } from '../sms/sms.service';
+import { keepAlive } from '../common/utils/background.util';
+import { DeliveryOrder, DeliveryOrderDocument } from './delivery-order.schema';
+import { DeliveryRider, DeliveryRiderDocument } from './delivery-rider.schema';
+import { DeliverySettings, DeliverySettingsDocument } from './delivery-settings.schema';
+import { PaystackService } from './paystack.service';
+import { phoneKey } from './rider-steps';
+import {
+  RiderWalletEntry,
+  RiderWalletEntryDocument,
+  type WalletEntryStatus,
+  type WalletEntryType,
+} from './wallet.schema';
+
+/** Parcela's share of each delivery fee, in percent. The rider gets the rest. */
+export const DEFAULT_COMMISSION = 10;
+/** Smallest withdrawal, GHS. */
+export const MIN_WITHDRAWAL = 10;
+/** Most cash a rider may hold for Parcela, GHS. */
+export const CASH_LIMIT = 500;
+
+type RiderSource = DeliveryRider & { createdAt?: Date };
+type OrderSource = DeliveryOrder & { createdAt?: Date; updatedAt?: Date };
+type EntrySource = RiderWalletEntry & { createdAt?: Date; updatedAt?: Date };
+
+const round = (n: number) => Math.round(n * 100) / 100;
+const counts = (e: EntrySource) => e.status !== 'failed';
+
+/**
+ * Riders' wallets: 90% of each delivery fee in, cash held out, cash handed in,
+ * withdrawals to MoMo out. Every change is a line in rider_wallet_entries.
+ */
+@Injectable()
+export class WalletService {
+  private readonly logger = new Logger(WalletService.name);
+
+  constructor(
+    @InjectModel(RiderWalletEntry.name) private readonly entries: Model<RiderWalletEntryDocument>,
+    @InjectModel(DeliveryRider.name) private readonly riders: Model<DeliveryRiderDocument>,
+    @InjectModel(DeliveryOrder.name) private readonly orders: Model<DeliveryOrderDocument>,
+    @InjectModel(DeliverySettings.name) private readonly settings: Model<DeliverySettingsDocument>,
+    private readonly paystack: PaystackService,
+    private readonly sms: SmsService,
+  ) {}
+
+  /* ------------------------------ split ------------------------------ */
+
+  async commissionPercent() {
+    const row = await this.settings.findOne({ key: 'default' }).lean<DeliverySettings | null>();
+    return row?.commissionPercent ?? DEFAULT_COMMISSION;
+  }
+
+  static split(price: number, commissionPercent: number) {
+    const parcelaShare = round((price * commissionPercent) / 100);
+    return { commissionPercent, parcelaShare, riderShare: round(price - parcelaShare) };
+  }
+
+  /* ------------------------------ ledger ------------------------------ */
+
+  private async add(input: {
+    key: string;
+    riderId: string;
+    type: WalletEntryType;
+    amount: number;
+    status?: WalletEntryStatus;
+    orderId?: string;
+    reference?: string;
+    note?: string;
+    paystackRef?: string;
+    by?: string;
+  }) {
+    if (await this.entries.exists({ key: input.key })) return false;
+    await this.entries.create({ entryId: randomUUID(), status: 'done', ...input, amount: round(input.amount) });
+    return true;
+  }
+
+  private async riderByPhone(phone: string) {
+    const key = phoneKey(phone);
+    const all = await this.riders.find().lean<RiderSource[]>();
+    return all.find((r) => phoneKey(r.phone) === key) ?? null;
+  }
+
+  private async riderById(riderId: string) {
+    const rider = await this.riders.findOne({ riderId }).lean<RiderSource | null>();
+    if (!rider) throw new NotFoundException('Rider not found.');
+    return rider;
+  }
+
+  private async linesOf(riderId: string) {
+    const rows = await this.entries.find({ riderId }).lean<EntrySource[]>();
+    return rows.sort((a, b) => new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime());
+  }
+
+  private totals(lines: EntrySource[]) {
+    const live = lines.filter(counts);
+    const balance = round(live.reduce((s, e) => s + e.amount, 0));
+    const weekAgo = Date.now() - 7 * 86_400_000;
+    const earnedWeek = live
+      .filter((e) => e.type === 'earning' && new Date(e.createdAt ?? 0).getTime() >= weekAgo)
+      .reduce((s, e) => s + e.amount, 0);
+    const pendingWithdrawals = -live
+      .filter((e) => e.type === 'withdrawal' && e.status === 'pending')
+      .reduce((s, e) => s + e.amount, 0);
+    // Cash owed to Parcela: a negative wallet (cash collected is more than their earnings).
+    const cashOwed = balance < 0 ? round(-balance) : 0;
+    return {
+      balance,
+      cashOwed,
+      overCashLimit: cashOwed >= CASH_LIMIT,
+      earnedThisWeek: round(earnedWeek),
+      pendingWithdrawals: round(pendingWithdrawals),
+      canWithdraw: balance >= MIN_WITHDRAWAL,
+    };
+  }
+
+  private view(e: EntrySource) {
+    return {
+      id: e.entryId,
+      type: e.type,
+      amount: e.amount,
+      status: e.status,
+      reference: e.reference ?? null,
+      note: e.note ?? null,
+      by: e.by ?? null,
+      at: new Date(e.createdAt ?? Date.now()).toISOString(),
+    };
+  }
+
+  /* ------------------------------ deliveries ------------------------------ */
+
+  /**
+   * When a delivery is done: 90% of the fee into the rider's wallet, and any
+   * cash they collected out. Safe to call more than once.
+   */
+  async creditDelivery(orderId: string) {
+    const order = await this.orders.findOne({ orderId }).lean<OrderSource | null>();
+    if (!order || order.status !== 'delivered' || !order.riderPhone) return;
+    const rider = await this.riderByPhone(order.riderPhone);
+    if (!rider) {
+      this.logger.warn(`Delivered ${order.reference}: no rider account for ${order.riderName ?? 'rider'}, wallet not credited`);
+      return;
+    }
+    const price = order.price ?? null;
+    if (!price) {
+      this.logger.warn(`Delivered ${order.reference}: no price set, wallet not credited yet`);
+      return;
+    }
+    let riderShare = order.riderShare;
+    if (riderShare == null) {
+      const split = WalletService.split(price, order.commissionPercent ?? (await this.commissionPercent()));
+      await this.orders.updateOne({ orderId }, { $set: split });
+      riderShare = split.riderShare;
+    }
+    await this.add({
+      key: `earning:${orderId}`,
+      riderId: rider.riderId,
+      type: 'earning',
+      amount: riderShare,
+      orderId,
+      reference: order.reference,
+      note: `${order.pickupArea} → ${order.dropoffArea}`,
+      by: 'system',
+    });
+    if (order.cashWithRider) {
+      await this.add({
+        key: `cash:${orderId}`,
+        riderId: rider.riderId,
+        type: 'cash_held',
+        amount: -price,
+        orderId,
+        reference: order.reference,
+        note: 'Cash collected from the customer',
+        by: 'system',
+      });
+    }
+  }
+
+  /** The rider collected the fee in cash at the door. */
+  async collectCash(rider: RiderSource, orderId: string) {
+    const order = await this.orders.findOne({ orderId }).lean<OrderSource | null>();
+    if (!order || !order.riderPhone || phoneKey(order.riderPhone) !== phoneKey(rider.phone)) {
+      throw new NotFoundException('This order is not assigned to you.');
+    }
+    if (order.paymentStatus === 'paid') throw new BadRequestException('This order is already paid.');
+    const price = order.price;
+    if (!price) throw new BadRequestException('Parcela has not set the price yet. Call Parcela.');
+    const split = WalletService.split(price, await this.commissionPercent());
+    await this.orders.updateOne(
+      { orderId },
+      {
+        $set: {
+          paymentStatus: 'paid',
+          paymentMethod: 'cash',
+          paidAt: new Date(),
+          cashWithRider: true,
+          ...split,
+          updatedBy: `rider ${rider.code}`,
+        },
+      },
+    );
+    keepAlive(
+      this.sms.sendSms(order.customerPhone, `Parcela: cash payment of GHS ${price} recorded for order ${order.reference}. Thank you.`),
+    ).catch(() => undefined);
+    await this.creditDelivery(orderId); // in case it was already marked delivered
+    return { ok: true, amount: price };
+  }
+
+  /* ------------------------------ rider ------------------------------ */
+
+  async summary(riderId: string) {
+    const lines = await this.linesOf(riderId);
+    return {
+      ...this.totals(lines),
+      minWithdrawal: MIN_WITHDRAWAL,
+      cashLimit: CASH_LIMIT,
+      payoutsAutomatic: this.paystack.enabled,
+      entries: lines.slice(0, 60).map((e) => this.view(e)),
+    };
+  }
+
+  /** Sends money to the rider's verified MoMo (Paystack), or queues it for the team. */
+  async withdraw(rider: RiderSource, amount: number) {
+    if (rider.status !== 'active') throw new BadRequestException('Your account is not active.');
+    if (!rider.momoNumber || !rider.momoNetwork) throw new BadRequestException('Add your MoMo number first.');
+    const value = round(amount);
+    if (value < MIN_WITHDRAWAL) throw new BadRequestException(`The smallest withdrawal is GHS ${MIN_WITHDRAWAL}.`);
+    const { balance, pendingWithdrawals } = this.totals(await this.linesOf(rider.riderId));
+    if (balance < 0) throw new BadRequestException('Hand in the cash you owe first.');
+    if (pendingWithdrawals > 0) throw new BadRequestException('Your last withdrawal is still being sent. Try again soon.');
+    if (value > balance) throw new BadRequestException(`You can withdraw up to GHS ${balance.toFixed(2)}.`);
+
+    const reference = `WD-${rider.code}-${randomBytes(4).toString('hex')}`;
+    const entryKey = `withdrawal:${reference}`;
+    await this.add({
+      key: entryKey,
+      riderId: rider.riderId,
+      type: 'withdrawal',
+      amount: -value,
+      status: 'pending',
+      reference,
+      note: `To ${rider.momoNetwork} ${rider.momoNumber}`,
+      by: `rider ${rider.code}`,
+    });
+
+    if (!this.paystack.enabled) {
+      this.logger.log(`Withdrawal ${reference} (GHS ${value}) waiting for the team to pay by hand`);
+      return this.summary(rider.riderId);
+    }
+    try {
+      let recipient = rider.paystackRecipient;
+      if (!recipient || rider.paystackRecipientFor !== `${rider.momoNetwork}:${rider.momoNumber}`) {
+        recipient = await this.paystack.createRecipient({ name: rider.name, number: rider.momoNumber, network: rider.momoNetwork });
+        await this.riders.updateOne(
+          { riderId: rider.riderId },
+          { $set: { paystackRecipient: recipient, paystackRecipientFor: `${rider.momoNetwork}:${rider.momoNumber}` } },
+        );
+      }
+      const t = await this.paystack.transfer({ recipient, amount: value, reference, reason: `Parcela rider earnings ${rider.code}` });
+      const status: WalletEntryStatus = t.status === 'success' ? 'done' : t.status === 'failed' ? 'failed' : 'pending';
+      await this.entries.updateOne({ key: entryKey }, { $set: { status, paystackRef: t.transfer_code } });
+      if (t.status === 'otp') this.logger.warn(`Transfer ${reference} needs an OTP: turn off transfer OTP in Paystack`);
+    } catch (err) {
+      await this.entries.updateOne({ key: entryKey }, { $set: { status: 'failed', note: 'Paystack could not send it. Try again.' } });
+      throw err;
+    }
+    return this.summary(rider.riderId);
+  }
+
+  /** A Paystack link for the rider to hand in cash they owe. */
+  async handInLink(rider: RiderSource, amount?: number) {
+    const { cashOwed } = this.totals(await this.linesOf(rider.riderId));
+    const value = round(amount ?? cashOwed);
+    if (value <= 0) throw new BadRequestException('You have no cash to hand in.');
+    if (!this.paystack.enabled) throw new BadRequestException('Hand in at the Parcela office for now, or call Parcela.');
+    const reference = `HI-${rider.code}-${randomBytes(4).toString('hex')}`;
+    const link = await this.paystack.createPaymentLink({
+      reference,
+      amount: value,
+      metadata: { kind: 'handin', riderId: rider.riderId },
+      callbackUrl: `${resolvePublicWebUrl()}/ride/live`,
+    });
+    return { url: link.url, amount: value };
+  }
+
+  /** Cash handed in: from a Paystack payment, or recorded by the team at the office. */
+  async recordHandIn(riderId: string, amount: number, reference: string, by: string) {
+    await this.riderById(riderId);
+    const added = await this.add({
+      key: `handin:${reference}`,
+      riderId,
+      type: 'cash_handin',
+      amount: round(amount),
+      reference,
+      note: by.startsWith('paystack') ? 'Handed in by MoMo' : 'Handed in at the office',
+      by,
+    });
+    return { added };
+  }
+
+  /** Paystack told us how a transfer ended. */
+  async transferResult(reference: string, result: 'done' | 'failed') {
+    const key = `withdrawal:${reference}`;
+    const entry = await this.entries.findOne({ key }).lean<EntrySource | null>();
+    if (!entry) return;
+    await this.entries.updateOne({ key }, { $set: { status: result } });
+    this.logger.log(`Withdrawal ${reference}: ${result}`);
+  }
+
+  /* ------------------------------ team ------------------------------ */
+
+  /** Every rider's wallet at a glance, for the Riders page. */
+  async overview() {
+    const [riders, lines] = await Promise.all([
+      this.riders.find().lean<RiderSource[]>(),
+      this.entries.find().lean<EntrySource[]>(),
+    ]);
+    const byRider = new Map<string, EntrySource[]>();
+    for (const e of lines) byRider.set(e.riderId, [...(byRider.get(e.riderId) ?? []), e]);
+    return riders
+      .filter((r) => byRider.has(r.riderId))
+      .map((r) => ({ riderId: r.riderId, code: r.code, name: r.name, ...this.totals(byRider.get(r.riderId) ?? []) }));
+  }
+
+  async riderWallet(riderId: string) {
+    await this.riderById(riderId);
+    return this.summary(riderId);
+  }
+
+  /** The team paid a waiting withdrawal by hand, or it failed. */
+  async settleWithdrawal(entryId: string, result: 'done' | 'failed', by: string) {
+    const entry = await this.entries.findOne({ entryId }).lean<EntrySource | null>();
+    if (!entry || entry.type !== 'withdrawal') throw new NotFoundException('Withdrawal not found.');
+    if (entry.status !== 'pending') throw new BadRequestException('This withdrawal is already settled.');
+    await this.entries.updateOne({ entryId }, { $set: { status: result, by } });
+    return this.summary(entry.riderId);
+  }
+}

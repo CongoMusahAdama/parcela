@@ -6,10 +6,12 @@ import { resolvePublicWebUrl } from '../config/public-web-url';
 import { hashSecret } from '../common/utils/password.util';
 import { useLocalDevCredentials } from '../common/utils/temp-password.util';
 import { SmsService } from '../sms/sms.service';
+import { keepAlive } from '../common/utils/background.util';
 import type { CreateRiderDto, UpdateRiderDto } from './delivery-rider.dto';
 import { DeliveryRider, DeliveryRiderDocument, RIDER_STEPS, type RiderStatus } from './delivery-rider.schema';
 import { RiderDocumentDocument, RiderDocumentRecord, type RiderDocKind } from './rider-account.schema';
 import { completedSteps } from './rider-steps';
+import { openDocument, sealDocument } from '../common/utils/doc-crypto.util';
 
 /** What the team decides on an application or an active rider. */
 export type RiderDecision = 'approve' | 'reject' | 'pause' | 'suspend' | 'reactivate';
@@ -75,12 +77,20 @@ export class RidersService {
   }
 
   /** The photos a rider sent with the application. */
-  async documents(riderId: string) {
-    await this.findRaw(riderId);
+  async documents(riderId: string, viewerEmail?: string) {
+    const rider = await this.findRaw(riderId);
+    // Keep a record of who looked at a rider's ID documents (last 50 views).
+    if (viewerEmail) {
+      const views = [{ by: viewerEmail, at: new Date().toISOString() }, ...(((rider as unknown as { docViews?: unknown[] }).docViews ?? []) as unknown[])].slice(0, 50);
+      await this.riders.updateOne({ riderId }, { $set: { docViews: views } });
+      this.logger.log(`Documents of ${rider.code} viewed by ${viewerEmail}`);
+    }
     const rows = await this.docs
       .find({ riderId })
       .lean<Array<RiderDocumentRecord & { updatedAt?: Date }>>();
-    return rows.map((d) => ({ kind: d.kind, image: d.image, updatedAt: iso(d.updatedAt) }));
+    return rows
+      .map((d) => ({ kind: d.kind, image: openDocument(d.image), updatedAt: iso(d.updatedAt) }))
+      .filter((d): d is { kind: string; image: string; updatedAt: string } => Boolean(d.image));
   }
 
   /** Approve, reject, pause, suspend or bring back a rider, and tell them by SMS. */
@@ -134,14 +144,16 @@ export class RidersService {
     const password = useLocalDevCredentials() ? '123456' : String(randomInt(100000, 1000000));
     await this.riders.updateOne(
       { riderId },
-      { $set: { passwordHash: hashSecret(password), mustChangePassword: true, updatedBy: actorEmail } },
+      { $set: { passwordHash: hashSecret(password), mustChangePassword: true, passwordResetRequestedAt: null, updatedBy: actorEmail } },
     );
     const smsSent = await this.sms.sendSms(
       rider.phone,
       `Parcela: log in to the rider app at ${resolvePublicWebUrl()}/ride/live with your phone number and password ${password}. You'll choose your own password after.`,
     );
     if (!smsSent) this.logger.warn(`Login SMS not sent to ${rider.code}`);
-    return { smsSent: smsSent && this.sms.enabled };
+    const sent = smsSent && this.sms.enabled;
+    // With SMS off, the team reads the temporary password to the rider on a call.
+    return sent ? { smsSent: true } : { smsSent: false, tempPassword: password };
   }
 
   private async findRaw(riderId: string) {
@@ -207,8 +219,9 @@ export class RidersService {
   async saveDocument(riderId: string, kind: RiderDocKind, image: string, actorEmail: string) {
     await this.findRaw(riderId);
     const current = await this.docs.findOne({ riderId, kind }).lean<RiderDocumentRecord | null>();
-    if (current) await this.docs.updateOne({ docId: current.docId }, { $set: { image } });
-    else await this.docs.create({ docId: randomUUID(), riderId, kind, image });
+    const sealed = sealDocument(image);
+    if (current) await this.docs.updateOne({ docId: current.docId }, { $set: { image: sealed } });
+    else await this.docs.create({ docId: randomUUID(), riderId, kind, image: sealed });
     const set: Record<string, unknown> = { updatedBy: actorEmail };
     if (kind === 'selfie' && image.length <= 280_000) set.photo = image;
     await this.riders.updateOne({ riderId }, { $set: set });
@@ -262,6 +275,25 @@ export class RidersService {
     }
   }
 
+  /** Approves or declines a rider's request to be paid on a new MoMo number. */
+  async decideMomo(riderId: string, decision: 'approve' | 'decline', actorEmail: string) {
+    const row = await this.findRaw(riderId);
+    if (!row.pendingMomoNumber) throw new BadRequestException('This rider has no MoMo change waiting.');
+    const set: Record<string, unknown> = { pendingMomoNetwork: null, pendingMomoNumber: null, momoChangeRequestedAt: null };
+    if (decision === 'approve') {
+      set.momoNetwork = row.pendingMomoNetwork;
+      set.momoNumber = row.pendingMomoNumber;
+    }
+    await this.riders.updateOne({ riderId }, { $set: set });
+    this.logger.log(`MoMo change for ${row.code} ${decision}d by ${actorEmail}`);
+    const message =
+      decision === 'approve'
+        ? `Parcela: your MoMo number is now ${row.pendingMomoNetwork} ${row.pendingMomoNumber}. Payouts will go there.`
+        : 'Parcela: we could not change your MoMo number. It must be in your own name. Call 0509154727 for help.';
+    keepAlive(this.sms.sendSms(row.phone, message)).catch(() => undefined);
+    return { ...this.toRow(await this.findRaw(riderId)) };
+  }
+
   private toRow(row: RiderSource) {
     return {
       id: row.riderId,
@@ -288,6 +320,10 @@ export class RidersService {
       roadworthyExpiry: row.roadworthyExpiry ?? null,
       momoNetwork: row.momoNetwork ?? null,
       momoNumber: row.momoNumber ?? null,
+      pendingMomoNetwork: row.pendingMomoNetwork ?? null,
+      pendingMomoNumber: row.pendingMomoNumber ?? null,
+      momoChangeRequestedAt: row.momoChangeRequestedAt ? iso(row.momoChangeRequestedAt) : null,
+      passwordResetRequestedAt: row.passwordResetRequestedAt ? iso(row.passwordResetRequestedAt) : null,
       guarantorName: row.guarantorName ?? null,
       guarantorPhone: row.guarantorPhone ?? null,
       guarantorRelation: row.guarantorRelation ?? null,

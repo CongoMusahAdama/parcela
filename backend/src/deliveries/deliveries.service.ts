@@ -7,6 +7,7 @@ import { keepAlive } from '../common/utils/background.util';
 import { SmsService } from '../sms/sms.service';
 import { HOME_CITY, matchCity } from './delivery-cities';
 import { PushService } from './push.service';
+import { phoneKey } from './rider-steps';
 import type {
   AssignRiderDto,
   CreateDeliveryOrderDto,
@@ -21,7 +22,8 @@ import {
 
 const REF_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 /** Parcela's share until the team sets its own on the Revenue page. */
-const DEFAULT_COMMISSION = 20;
+import { DEFAULT_COMMISSION, WalletService } from './wallet.service';
+import { PaystackService } from './paystack.service';
 
 type DeliveryRowSource = DeliveryOrder & { createdAt?: Date; updatedAt?: Date };
 type DeliveryRow = ReturnType<DeliveriesService['toRow']>;
@@ -41,6 +43,8 @@ export class DeliveriesService {
     private readonly sms: SmsService,
     private readonly config: ConfigService,
     private readonly push: PushService,
+    private readonly wallet: WalletService,
+    private readonly paystack: PaystackService,
   ) {}
 
   /**
@@ -151,6 +155,10 @@ export class DeliveriesService {
       },
     );
     const row = this.toRow(await this.findRaw(orderId));
+    // Delivered: 90% of the fee into the rider's wallet (and any cash they hold out).
+    if (status === 'delivered') {
+      await this.wallet.creditDelivery(orderId).catch((err) => this.logger.error(`Wallet credit failed for ${row.reference}: ${String(err)}`));
+    }
     keepAlive(this.notifyCustomerOfStatus(row)).catch((err) =>
       this.logger.error(`Status SMS failed for ${row.reference}: ${String(err)}`),
     );
@@ -172,6 +180,17 @@ export class DeliveriesService {
       },
     );
     const row = this.toRow(await this.findRaw(orderId));
+    // Riders with the app get a push; SMS is only the backup for riders without it.
+    const riderKey = phoneKey(row.riderPhone!);
+    const pushed = await this.push
+      .sendToRider(riderKey, {
+        title: `New order: ${row.pickupArea} → ${row.dropoffArea}`,
+        body: `Pick up from ${row.businessName}. Pickup code ${row.pickupCode}. Tap to open.`,
+        url: '/ride/live',
+        tag: `order-${row.reference}`,
+      })
+      .catch(() => 0);
+    if (pushed > 0) return { ...row, riderSmsSent: true, riderPushed: pushed };
     const smsSent = await this.sms.sendSms(
       row.riderPhone!,
       `Parcela job ${row.reference}. PICK UP: ${row.businessName}, ${row.pickupArea} - ${row.pickupAddress} ` +
@@ -249,6 +268,54 @@ export class DeliveriesService {
     return this.toRow(await this.findRaw(orderId));
   }
 
+  /** Sends the customer a Paystack link (SMS) to pay the delivery fee by MoMo or card. */
+  async sendPayLink(orderId: string, actorEmail: string) {
+    const current = await this.findRaw(orderId);
+    if (current.paymentStatus === 'paid') throw new BadRequestException('This delivery is already paid.');
+    if (!current.price) throw new BadRequestException('Set the delivery price first.');
+    const reference = `${current.reference}-${randomBytes(3).toString('hex')}`;
+    const link = await this.paystack.createPaymentLink({
+      reference,
+      amount: current.price,
+      metadata: { kind: 'order', orderId },
+      callbackUrl: this.trackUrl(current.reference),
+    });
+    await this.orders.updateOne({ orderId }, { $set: { payLink: link.url, payReference: reference, updatedBy: actorEmail } });
+    const smsSent = await this.sms.sendSms(
+      current.customerPhone,
+      `Parcela: pay GHS ${current.price} for your delivery ${current.reference} from ${current.businessName} by MoMo here: ${link.url}`,
+    );
+    return { ...this.toRow(await this.findRaw(orderId)), smsSent: smsSent && this.sms.enabled };
+  }
+
+  /** Paystack confirmed a customer's payment. Checked again with Paystack before saving. */
+  async markPaidByPaystack(reference: string) {
+    const order = await this.orders.findOne({ payReference: reference }).lean<DeliveryRowSource | null>();
+    if (!order || order.paymentStatus === 'paid') return;
+    const tx = await this.paystack.verify(reference);
+    if (tx.status !== 'success' || tx.currency !== 'GHS' || tx.amount < Math.round((order.price ?? 0) * 100)) {
+      this.logger.warn(`Payment ${reference} for ${order.reference} not accepted: ${tx.status} ${tx.amount}`);
+      return;
+    }
+    const { commissionPercent } = await this.getSettings();
+    await this.orders.updateOne(
+      { orderId: order.orderId },
+      {
+        $set: {
+          paymentStatus: 'paid',
+          paymentMethod: tx.channel === 'card' ? 'card' : 'momo',
+          paidAt: new Date(),
+          ...this.split(order.price!, commissionPercent),
+          updatedBy: 'paystack',
+        },
+      },
+    );
+    this.logger.log(`${order.reference} paid by Paystack (${tx.channel})`);
+    keepAlive(
+      this.sms.sendSms(order.customerPhone, `Parcela: GHS ${order.price} received for order ${order.reference}. Thank you.`),
+    ).catch(() => undefined);
+  }
+
   /** Marks the rider's share as paid out (or not) for a batch of orders. */
   async riderPayout(orderIds: string[], paid: boolean, actorEmail: string) {
     let updated = 0;
@@ -267,12 +334,7 @@ export class DeliveriesService {
   }
 
   private split(price: number, commissionPercent: number) {
-    const parcelaShare = Math.round(price * commissionPercent) / 100;
-    return {
-      commissionPercent,
-      parcelaShare,
-      riderShare: Math.round((price - parcelaShare) * 100) / 100,
-    };
+    return WalletService.split(price, commissionPercent);
   }
 
   /** Unconfirmed orders: the number on the app icon badge. */
@@ -280,9 +342,55 @@ export class DeliveriesService {
     return this.orders.countDocuments({ status: 'new' });
   }
 
+  private publicBase() {
+    return (this.config.get<string>('app.publicWebUrl') ?? 'https://www.useparcela.com').replace(/\/$/, '');
+  }
+
   trackUrl(reference: string) {
-    const base = (this.config.get<string>('app.publicWebUrl') ?? 'https://www.useparcela.com').replace(/\/$/, '');
-    return `${base}/d/${reference}`;
+    return `${this.publicBase()}/d/${reference}`;
+  }
+
+  private async findByRateToken(token: string) {
+    if (!/^[A-Za-z0-9_-]{8,40}$/.test(token)) throw new NotFoundException('This rating link is not valid.');
+    const row = await this.orders.findOne({ rateToken: token }).lean<DeliveryRowSource | null>();
+    if (!row) throw new NotFoundException('This rating link is not valid.');
+    return row;
+  }
+
+  /** Public: what the rating page shows. No phones or addresses. */
+  async rateInfo(token: string) {
+    const row = await this.findByRateToken(token);
+    return {
+      reference: row.reference,
+      businessName: row.businessName,
+      riderFirstName: row.riderName ? firstName(row.riderName) : null,
+      rated: Boolean(row.rating),
+      stars: row.rating?.stars ?? null,
+    };
+  }
+
+  /** Public: saves the customer's rating once. Low ratings and problems alert the team. */
+  async rate(token: string, input: { stars: number; comment?: string; problem?: string }) {
+    const row = await this.findByRateToken(token);
+    if (row.rating) throw new BadRequestException('Thanks, this delivery has already been rated.');
+    const rating = {
+      stars: input.stars,
+      comment: input.comment?.trim() || undefined,
+      problem: input.problem?.trim() || undefined,
+      at: new Date(),
+    };
+    await this.orders.updateOne({ orderId: row.orderId }, { $set: { rating } });
+    if (rating.stars <= 2 || rating.problem) {
+      this.logger.warn(`Low rating for ${row.reference}: ${rating.stars} stars${rating.problem ? ', problem reported' : ''}`);
+      keepAlive(
+        this.push.sendToAll({
+          title: rating.problem ? `Problem reported: ${row.reference}` : `${rating.stars}-star delivery: ${row.reference}`,
+          body: (rating.problem ?? rating.comment ?? `${row.customerName} rated ${rating.stars} out of 5.`).slice(0, 140),
+          url: '/platform/deliveries',
+        }),
+      ).catch(() => undefined);
+    }
+    return { ok: true };
   }
 
   private async findRaw(orderId: string) {
@@ -373,11 +481,17 @@ export class DeliveriesService {
   private async notifyCustomerOfStatus(row: DeliveryRow) {
     const link = this.trackUrl(row.reference);
     const rider = row.riderName ? ` Your rider is ${firstName(row.riderName)}.` : '';
+    let rateLink = '';
+    if (row.status === 'delivered') {
+      const token = randomBytes(9).toString('base64url');
+      await this.orders.updateOne({ orderId: row.id }, { $set: { rateToken: token } });
+      rateLink = `${this.publicBase()}/rate/${token}`;
+    }
     const text =
       row.status === 'picked_up'
         ? `Parcela: your parcel from ${row.businessName} is on the way.${rider} Track ${row.reference}: ${link}`
         : row.status === 'delivered'
-          ? `Parcela: your parcel ${row.reference} from ${row.businessName} has been delivered. Thank you!`
+          ? `Parcela: your parcel ${row.reference} from ${row.businessName} has been delivered. How did we do? Rate us: ${rateLink} Any issue? Call 0509154727.`
           : null;
     if (text) await this.sms.sendSms(row.customerPhone, text);
   }
@@ -420,6 +534,8 @@ export class DeliveriesService {
       price: row.price ?? null,
       paymentStatus: row.paymentStatus ?? 'unpaid',
       paymentMethod: row.paymentMethod ?? null,
+      payLink: row.payLink ?? null,
+      cashWithRider: Boolean(row.cashWithRider),
       paidAt: row.paidAt ? iso(row.paidAt) : null,
       commissionPercent: row.commissionPercent ?? null,
       parcelaShare: row.parcelaShare ?? null,
@@ -430,6 +546,9 @@ export class DeliveriesService {
       externalRef: row.externalRef ?? null,
       alertsSent: row.alertsSent ?? 0,
       updatedBy: row.updatedBy ?? null,
+      rating: row.rating
+        ? { stars: row.rating.stars, comment: row.rating.comment ?? null, problem: row.rating.problem ?? null, at: iso(row.rating.at) }
+        : null,
       createdAt: iso(row.createdAt),
       updatedAt: iso(row.updatedAt),
     };

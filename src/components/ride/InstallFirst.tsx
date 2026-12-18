@@ -94,7 +94,7 @@ export function InstallFirst({ children }: { children: React.ReactNode }) {
   }
 
   return (
-    <div className="flex min-h-dvh flex-col bg-[#0e100f] px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(2.5rem,env(safe-area-inset-top))] text-white">
+    <div className="ride-keep-dark flex min-h-dvh flex-col bg-[#0e100f] px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(2.5rem,env(safe-area-inset-top))] text-white">
       <div className="flex flex-1 flex-col items-center text-center">
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src="/icons/icon-192.png" alt="" className="size-20 rounded-[22px] shadow-[0_10px_40px_rgba(34,197,94,0.25)] ring-1 ring-white/10" />

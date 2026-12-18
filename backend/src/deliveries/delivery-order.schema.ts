@@ -15,7 +15,7 @@ export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number];
 export const PAYMENT_STATUSES = ['unpaid', 'paid'] as const;
 export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 
-export const PAYMENT_METHODS = ['momo', 'cash', 'bank'] as const;
+export const PAYMENT_METHODS = ['momo', 'cash', 'bank', 'card'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
 export const DELIVERY_SIZES = ['small', 'medium', 'large'] as const;
@@ -145,6 +145,25 @@ export class DeliveryOrder {
 
   @Prop()
   updatedBy?: string;
+
+  /** The rider collected the fee in cash and holds it for Parcela. */
+  @Prop()
+  cashWithRider?: boolean;
+
+  /** Paystack payment link sent to the customer, and its reference. */
+  @Prop()
+  payLink?: string;
+
+  @Prop()
+  payReference?: string;
+
+  /** Secret part of the customer's rating link (/rate/TOKEN), made when the parcel is delivered. */
+  @Prop()
+  rateToken?: string;
+
+  /** The customer's rating after delivery. */
+  @Prop({ type: Object })
+  rating?: { stars: number; comment?: string; problem?: string; at: Date };
 }
 
 export const DeliveryOrderSchema = SchemaFactory.createForClass(DeliveryOrder);

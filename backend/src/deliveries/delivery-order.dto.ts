@@ -187,3 +187,15 @@ export class TeamOrderDto extends CreateDeliveryOrderDto {
   @IsIn(TEAM_ORDER_CHANNELS)
   channel!: (typeof TEAM_ORDER_CHANNELS)[number];
 }
+
+/** Public: the customer rates a delivery from the link in the delivered SMS. */
+export class RateDeliveryDto {
+  @IsInt() @Min(1) @Max(5)
+  stars!: number;
+
+  @IsOptional() @IsString() @MaxLength(500)
+  comment?: string;
+
+  @IsOptional() @IsString() @MaxLength(500)
+  problem?: string;
+}

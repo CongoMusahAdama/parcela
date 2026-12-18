@@ -1,4 +1,4 @@
-import { Body, Controller, ForbiddenException, Get, Headers, HttpCode, Param, Patch, Post, Put, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, ForbiddenException, Get, Header, Headers, HttpCode, Param, Patch, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { ConfirmPasswordDto } from '../platform/dto/platform-login.dto';
 import { PlatformAuditService } from '../platform/services/platform-audit.service';
 import { PlatformAuthService as PlatformAuth } from '../platform/services/platform-auth.service';
@@ -10,6 +10,7 @@ import {
   CreateDeliveryOrderDto,
   DeliverySettingsDto,
   IncomingOrderDto,
+  RateDeliveryDto,
   RecordPaymentDto,
   RiderPayoutDto,
   SetPriceDto,
@@ -21,7 +22,9 @@ import { checkWebsite } from './website-check';
 import { CheckWebsiteDto, CreateBusinessDto, UpdateBusinessDto } from './delivery-business.dto';
 import { BusinessesService, pickupFor, pickupPointsOf } from './businesses.service';
 import { CreateRiderDto, UpdateRiderDto } from './delivery-rider.dto';
-import { RiderDocumentDto, RiderReviewDto } from './rider-app.dto';
+import { OfficeHandInDto, RiderDocumentDto, RiderMomoDecisionDto, RiderReviewDto, SettleWithdrawalDto } from './rider-app.dto';
+import { WalletService } from './wallet.service';
+import { PaystackService } from './paystack.service';
 import { RidersService } from './riders.service';
 import { DeliveriesService } from './deliveries.service';
 import { PushSubscribeDto, PushUnsubscribeDto } from './push.dto';
@@ -49,6 +52,22 @@ export class PublicDeliveriesController {
   @SkipThrottle({ auth: true })
   track(@Param('code') code: string) {
     return this.deliveries.track(code);
+  }
+
+  /** Customer rating page (/rate/TOKEN), from the link in the delivered SMS. */
+  @Get('rate/:token')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @SkipThrottle({ auth: true })
+  rateInfo(@Param('token') token: string) {
+    return this.deliveries.rateInfo(token);
+  }
+
+  @Post('rate/:token')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  @SkipThrottle({ auth: true })
+  rate(@Param('token') token: string, @Body() dto: RateDeliveryDto) {
+    return this.deliveries.rate(token, dto);
   }
 }
 
@@ -151,6 +170,12 @@ export class PlatformDeliveriesController {
   @Patch(':id/price')
   setPrice(@Param('id') id: string, @Body() dto: SetPriceDto, @Req() req: PlatformRequest) {
     return this.deliveries.setPrice(id, dto.price, req.platform.admin.email);
+  }
+
+  /** Text the customer a Paystack link to pay the delivery fee. */
+  @Post(':id/pay-link')
+  sendPayLink(@Param('id') id: string, @Req() req: PlatformRequest) {
+    return this.deliveries.sendPayLink(id, req.platform.admin.email);
   }
 
   @Patch(':id/payment')
@@ -402,7 +427,36 @@ export class PublicRidersController {
 @UseGuards(PlatformAuthGuard)
 @SkipThrottle({ auth: true })
 export class PlatformRidersController {
-  constructor(private readonly riders: RidersService) {}
+  constructor(
+    private readonly riders: RidersService,
+    private readonly wallet: WalletService,
+    private readonly paystack: PaystackService,
+  ) {}
+
+  /** Every rider's wallet, and whether Paystack is on. */
+  @Get('wallets')
+  async wallets() {
+    return { paystack: this.paystack.mode, riders: await this.wallet.overview() };
+  }
+
+  @Get(':id/wallet')
+  riderWallet(@Param('id') id: string) {
+    return this.wallet.riderWallet(id);
+  }
+
+  /** Cash the rider handed in at the office. */
+  @Post(':id/wallet/hand-in')
+  async officeHandIn(@Param('id') id: string, @Body() dto: OfficeHandInDto, @Req() req: PlatformRequest) {
+    const ref = `office-${Date.now()}`;
+    await this.wallet.recordHandIn(id, dto.amount, ref, req.platform.admin.email);
+    return this.wallet.riderWallet(id);
+  }
+
+  /** A withdrawal waiting to be paid by hand: mark it sent, or failed. */
+  @Post('wallet/withdrawals/:entryId')
+  settleWithdrawal(@Param('entryId') entryId: string, @Body() dto: SettleWithdrawalDto, @Req() req: PlatformRequest) {
+    return this.wallet.settleWithdrawal(entryId, dto.result, req.platform.admin.email);
+  }
 
   @Get()
   list() {
@@ -420,14 +474,21 @@ export class PlatformRidersController {
   }
 
   /** The photos sent with the application (Ghana Card, licence, selfie...). */
+  /** ID documents: never cached, and every view is recorded. */
   @Get(':id/documents')
-  documents(@Param('id') id: string) {
-    return this.riders.documents(id);
+  @Header('Cache-Control', 'no-store')
+  documents(@Param('id') id: string, @Req() req: PlatformRequest) {
+    return this.riders.documents(id, req.platform.admin.email);
   }
 
   @Post(':id/review')
   review(@Param('id') id: string, @Body() dto: RiderReviewDto, @Req() req: PlatformRequest) {
     return this.riders.review(id, dto.decision, dto.note, req.platform.admin.email);
+  }
+
+  @Post(':id/momo')
+  decideMomo(@Param('id') id: string, @Body() dto: RiderMomoDecisionDto, @Req() req: PlatformRequest) {
+    return this.riders.decideMomo(id, dto.decision, req.platform.admin.email);
   }
 
   /** Upload a document photo collected in person. */

@@ -216,7 +216,7 @@ export function RiderPrototype() {
         <button
           type="button"
           onClick={() => setMenu(true)}
-          className="absolute bottom-24 right-3 z-40 flex size-11 items-center justify-center rounded-full bg-ink/80 text-white shadow-lg backdrop-blur lg:hidden"
+          className="ride-keep-dark absolute bottom-24 right-3 z-40 flex size-11 items-center justify-center rounded-full bg-ink/80 text-white shadow-lg backdrop-blur lg:hidden"
           aria-label="All screens"
         >
           <LayoutGrid className="size-5" />

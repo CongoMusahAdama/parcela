@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   ArrowRight,
@@ -16,12 +16,12 @@ import {
   GraduationCap,
   HardHat,
   IdCard,
+  Loader2,
   Lock,
   LogOut,
   MessageCircle,
   Phone,
   PhoneCall,
-  RotateCcw,
   ScanFace,
   Search,
   ShieldCheck,
@@ -31,6 +31,8 @@ import {
   X,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { CAMERA_HELP, CameraView, useFrontCamera } from "@/components/ride/face-camera";
+import { resizePhoto } from "@/lib/rider-card";
 import { BigButton, Card, Chip, CodeBoxes, Field, Mark, Screen } from "@/components/ride/ui";
 import { AREAS } from "@/components/home/PricingSection";
 import { RIDER_SUPPORT, WHATSAPP_DISPLAY, WHATSAPP_NUMBER, whatsappLink } from "@/components/ride/support";
@@ -52,8 +54,8 @@ const STEP_ICON: Record<StepId, typeof IdCard> = {
 
 const SPLASHES = [
   {
-    src: "/ride/rider-phone.jpg",
-    position: "object-[62%_center]",
+    src: "/ride/rider-start.jpg",
+    position: "object-[55%_center]",
     title: (
       <>
         Your bike.
@@ -116,7 +118,7 @@ export function Welcome({ onSignUp, onLogin }: { onSignUp: () => void; onLogin: 
 
   return (
     <div
-      className="relative flex h-full min-h-0 touch-pan-y select-none flex-col overflow-hidden bg-black text-white"
+      className="ride-keep-dark relative flex h-full min-h-0 touch-pan-y select-none flex-col overflow-hidden bg-black text-white"
       onPointerDown={(e) => {
         if ((e.target as HTMLElement).closest("button")) return;
         e.currentTarget.setPointerCapture(e.pointerId);
@@ -356,19 +358,22 @@ function PillSelect({
   const chosen = options.find((o) => o.value === value);
   const shown = options.filter((o) => o.label.toLowerCase().includes(find.trim().toLowerCase()));
   return (
-    <div>
+    <div className="relative">
+      {/* Tap outside to close */}
+      {open && <button type="button" aria-label="Close list" className="fixed inset-0 z-20 cursor-default" onClick={() => setOpen(false)} />}
       <button type="button" onClick={() => setOpen((o) => !o)} aria-expanded={open} className={cn(PILL, pillTone(!!error && !open, open))}>
         <span className="flex min-w-0 flex-1 flex-col justify-center">
           <span className={cn("truncate", chosen ? "text-[11px] text-r-fg/50" : "text-[16px] text-r-fg/45")}>{label}*</span>
           {chosen && <span className="truncate text-[16px]">{chosen.label}</span>}
         </span>
         {error && !open && <span className="shrink-0 text-[12px] text-rose-300">{error}</span>}
-        <ChevronDown className={cn("size-5 shrink-0 text-r-fg/60 transition-transform", open && "rotate-180")} />
+        <ChevronDown className={cn("size-5 shrink-0 rotate-180 text-r-fg/60 transition-transform", open && "rotate-0")} />
       </button>
       {open && (
-        <div className="mt-2 overflow-hidden rounded-[24px] bg-r-card ring-1 ring-white/10">
+        // Opens upwards, above the field, so the keyboard and the Continue button never cover it.
+        <div className="absolute inset-x-0 bottom-full z-30 mb-2 flex flex-col-reverse overflow-hidden rounded-[24px] bg-r-card shadow-[0_-12px_40px_rgba(0,0,0,0.45)] ring-1 ring-white/10">
           {search && (
-            <label className="flex h-12 items-center gap-2 border-b border-white/[0.07] px-4">
+            <label className="flex h-12 shrink-0 items-center gap-2 border-t border-white/[0.07] px-4">
               <Search className="size-4 text-r-fg/45" />
               <input
                 value={find}
@@ -378,7 +383,7 @@ function PillSelect({
               />
             </label>
           )}
-          <ul className="max-h-60 overflow-y-auto py-1">
+          <ul className="max-h-[min(15rem,45dvh)] overflow-y-auto py-1">
             {shown.map((o) => (
               <li key={o.value}>
                 <button
@@ -872,35 +877,63 @@ export function Checklist({
 /* ------------------------------------------------------------------ */
 
 /** A photo taken with the camera now. Gallery photos are not accepted. */
-export function PhotoSlot({ label, hint }: { label: string; hint?: string }) {
-  const [taken, setTaken] = useState(false);
+export function PhotoSlot({ label, hint, compact }: { label: string; hint?: string; compact?: boolean }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [photo, setPhoto] = useState<string | null>(null);
   return (
-    <button
-      type="button"
-      onClick={() => setTaken(true)}
-      className={cn(
-        "relative flex aspect-[1.58] w-full flex-col items-center justify-center gap-1.5 overflow-hidden rounded-3xl text-center",
-        taken ? "bg-r-card2 text-white" : "border-2 border-dashed border-white/20 bg-r-card text-r-fg/60",
-      )}
-    >
-      {taken ? (
-        <>
-          <CheckCircle2 className="size-8 text-leaf" />
-          <span className="font-display font-bold">{label}</span>
-          <span className="flex items-center gap-1 text-sm text-white/70">
-            <RotateCcw className="size-3.5" /> Tap to retake
+    <div>
+      <button
+        type="button"
+        onClick={() => input.current?.click()}
+        className={cn(
+          "relative flex aspect-[1.58] w-full flex-col items-center justify-center gap-1.5 overflow-hidden text-center",
+          compact ? "rounded-2xl" : "rounded-3xl",
+          photo ? "bg-r-card2" : "border-2 border-dashed border-white/20 bg-r-card text-r-fg/60",
+        )}
+      >
+        {photo && (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={photo} alt="" className="absolute inset-0 size-full object-cover" />
+        )}
+        {photo ? (
+          <span className="absolute right-2 top-2 flex size-7 items-center justify-center rounded-full bg-leaf text-r-onleaf">
+            <Check className="size-4" strokeWidth={3} />
           </span>
-        </>
-      ) : (
-        <>
-          <span className="flex size-12 items-center justify-center rounded-full bg-leaf/15 text-leaf">
-            <Camera className="size-6" />
-          </span>
-          <span className="font-display font-bold text-r-fg">{label}</span>
-          {hint && <span className="px-6 text-sm">{hint}</span>}
-        </>
-      )}
-    </button>
+        ) : (
+          <>
+            <span className={cn("flex items-center justify-center rounded-full bg-leaf/15 text-leaf", compact ? "size-10" : "size-12")}>
+              <Camera className={compact ? "size-5" : "size-6"} />
+            </span>
+            <span className={cn("font-display font-bold text-r-fg", compact && "text-[15px]")}>{label}</span>
+            {hint && !compact && <span className="px-6 text-sm">{hint}</span>}
+          </>
+        )}
+      </button>
+      {photo && <p className="mt-1.5 text-center text-[13px] text-r-fg/55">{label} · tap to retake</p>}
+      <input
+        ref={input}
+        type="file"
+        accept="image/*"
+        capture="environment"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) setPhoto(URL.createObjectURL(file));
+        }}
+      />
+    </div>
+  );
+}
+
+/** Reassures riders about their ID documents. */
+export function PrivacyNote() {
+  return (
+    <p className="flex items-start gap-2.5 rounded-2xl bg-white/[0.04] p-3.5 text-[13px] leading-relaxed text-r-fg/60">
+      <Lock className="mt-0.5 size-4 shrink-0 text-leaf" />
+      <span>
+        Kept private and encrypted. Only Parcela&apos;s checking team can see it, and we use it only to confirm who you are.
+      </span>
+    </p>
   );
 }
 
@@ -929,7 +962,7 @@ function Choice({ label, options, value, onChange }: { label: string; options: s
 }
 
 const STEP_INTRO: Partial<Record<StepId, string>> = {
-  "ghana-card": "Take clear photos of both sides. Make sure all four corners show and nothing is blurry.",
+  "ghana-card": "Your card number and a photo of each side.",
   licence: "Your DVLA licence must cover motorbikes (Class A).",
   bike: "We need the papers for the motorbike you will deliver with.",
   ppe: "Wear your helmet and reflective vest, and take a photo in a mirror or ask a friend.",
@@ -966,9 +999,12 @@ export function StepForm({ step, onDone, onBack }: { step: StepId; onDone: () =>
         )}
         {step === "ghana-card" && (
           <>
-            <PhotoSlot label="Front of your card" hint="Lay it flat in good light" />
-            <PhotoSlot label="Back of your card" />
-            <Field label="Ghana Card number" value={v.card ?? "GHA-712345678-3"} onChange={set("card")} />
+            <Field label="Card number" value={v.card ?? ""} onChange={set("card")} placeholder="GHA-000000000-0" />
+            <div className="grid grid-cols-2 gap-3">
+              <PhotoSlot label="Front" compact />
+              <PhotoSlot label="Back" compact />
+            </div>
+            <PrivacyNote />
           </>
         )}
         {step === "licence" && (
@@ -1030,16 +1066,29 @@ const PROMPTS = ["Look straight at the camera", "Blink slowly", "Turn your head 
 export function FaceCheck({ mode, onDone, onBack }: { mode: "signup" | "shift"; onDone: () => void; onBack: () => void }) {
   const [stage, setStage] = useState<"ready" | "scanning" | "matched">("ready");
   const [prompt, setPrompt] = useState(0);
+  const [shot, setShot] = useState<string | null>(null);
+  const cam = useFrontCamera();
+  const fallback = useRef<HTMLInputElement>(null);
+  const camProblem = cam.state === "blocked" || cam.state === "unsupported" ? CAMERA_HELP[cam.state] : "";
+
+  async function begin() {
+    setShot(null);
+    if (!(await cam.start())) return;
+    setPrompt(0);
+    setStage("scanning");
+  }
 
   useEffect(() => {
     if (stage !== "scanning") return;
     if (prompt >= PROMPTS.length) {
+      setShot(cam.capture());
+      cam.stop();
       setStage("matched");
       return;
     }
-    const id = setTimeout(() => setPrompt((p) => p + 1), 1100);
+    const id = setTimeout(() => setPrompt((p) => p + 1), 1600);
     return () => clearTimeout(id);
-  }, [stage, prompt]);
+  }, [stage, prompt, cam]);
 
   const progress = stage === "matched" ? 1 : stage === "scanning" ? Math.max(0.08, prompt / PROMPTS.length) : 0.12;
   const shift = mode === "shift";
@@ -1047,7 +1096,7 @@ export function FaceCheck({ mode, onDone, onBack }: { mode: "signup" | "shift"; 
     stage === "scanning" ? PROMPTS[Math.min(prompt, PROMPTS.length - 1)] : stage === "matched" ? "Match found" : "Hold your phone at eye level";
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-r-app text-r-fg">
+    <div className="ride-keep-dark flex h-full min-h-0 flex-col bg-r-app text-r-fg">
       {/* The scanner */}
       <div className="relative flex h-[56%] shrink-0 flex-col items-center justify-center overflow-hidden rounded-b-[34px] bg-black">
         <button
@@ -1078,11 +1127,25 @@ export function FaceCheck({ mode, onDone, onBack }: { mode: "signup" | "shift"; 
           </svg>
           <span
             className={cn(
-              "relative flex size-[5.5rem] items-center justify-center rounded-full transition-colors duration-500",
-              stage === "matched" ? "bg-leaf text-r-onleaf" : "bg-[#2a2e2c] text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.08)]",
+              "relative flex items-center justify-center overflow-hidden rounded-full transition-all duration-500",
+              cam.state === "live" || shot ? "size-[9.2rem]" : "size-[5.5rem]",
+              stage === "matched" ? "bg-leaf text-r-onleaf ring-4 ring-leaf" : "bg-[#2a2e2c] text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.08)]",
             )}
           >
-            {stage === "matched" ? <Check className="size-10" strokeWidth={2.6} /> : <ScanFace className="size-10" strokeWidth={1.5} />}
+            <CameraView video={cam.video} hidden={cam.state !== "live"} />
+            {shot ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={shot} alt="Your face" className="absolute inset-0 size-full -scale-x-100 object-cover" />
+            ) : cam.state === "starting" ? (
+              <Loader2 className="size-9 animate-spin text-leaf" />
+            ) : cam.state !== "live" ? (
+              <ScanFace className="size-10" strokeWidth={1.5} />
+            ) : null}
+            {stage === "matched" && (
+              <span className="absolute bottom-1 right-1/2 flex size-9 translate-x-1/2 items-center justify-center rounded-full bg-leaf text-r-onleaf ring-4 ring-black">
+                <Check className="size-5" strokeWidth={3} />
+              </span>
+            )}
           </span>
         </div>
         <p className="mt-2 text-[14px] text-white/65" aria-live="polite">
@@ -1141,6 +1204,20 @@ export function FaceCheck({ mode, onDone, onBack }: { mode: "signup" | "shift"; 
               ? "A quick selfie keeps your account and wallet safe."
               : "We match a quick selfie to your Ghana Card photo. Take off sunglasses and caps."}
         </p>
+        {camProblem && <p className="mt-3 rounded-2xl bg-amber-400/10 p-3 text-[14px] text-amber-100">{camProblem}</p>}
+        <input
+          ref={fallback}
+          type="file"
+          accept="image/*"
+          capture="user"
+          className="hidden"
+          onChange={async (e) => {
+            const file = e.target.files?.[0];
+            if (!file) return;
+            setShot(await resizePhoto(file, 480).catch(() => null));
+            setStage("matched");
+          }}
+        />
 
         <div className="mt-auto pb-[max(1rem,env(safe-area-inset-bottom))] pt-4">
           {stage === "matched" ? (
@@ -1150,14 +1227,11 @@ export function FaceCheck({ mode, onDone, onBack }: { mode: "signup" | "shift"; 
           ) : (
             <button
               type="button"
-              disabled={stage === "scanning"}
-              onClick={() => {
-                setPrompt(0);
-                setStage("scanning");
-              }}
+              disabled={stage === "scanning" || cam.state === "starting"}
+              onClick={() => (camProblem ? fallback.current?.click() : void begin())}
               className="h-14 w-full rounded-full bg-leaf text-[16px] font-semibold text-r-onleaf disabled:bg-white/10 disabled:text-r-fg/50"
             >
-              {stage === "scanning" ? "Checking…" : "Start face check"}
+              {stage === "scanning" ? "Checking…" : cam.state === "starting" ? "Opening camera…" : camProblem ? "Take a selfie instead" : "Start face check"}
             </button>
           )}
           {stage === "ready" && (
@@ -1234,10 +1308,13 @@ export function Login({
   onSignUp,
   onLogin,
   onUseCode,
+  onAskReset,
 }: {
   onNext: () => void;
   onBack: () => void;
   onSignUp: () => void;
+  /** Real app: ask the Parcela team to reset the password. */
+  onAskReset?: (phone: string) => Promise<string | void>;
   /** Real app: log in; return an error message, or nothing. */
   onLogin?: (phone: string, password: string) => Promise<string | void>;
   /** Real app: forgot password, log in with an SMS code instead. */
@@ -1248,13 +1325,21 @@ export function Login({
   const [pass, setPass] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
+  const [forgot, setForgot] = useState(false);
+  const [asked, setAsked] = useState(false);
   async function run(fn: () => Promise<string | void>) {
     setBusy(true);
     setProblem("");
     const err = await fn();
     setBusy(false);
     if (err) setProblem(err);
+    return !err;
   }
+  const needPhone = () => {
+    if (phone.replace(/\D/g, "").length >= 9) return false;
+    setProblem("Type your phone number first.");
+    return true;
+  };
   return (
     <div className="flex h-full min-h-0 flex-col bg-r-app text-r-fg">
       <WizardTop onClose={onBack} />
@@ -1268,14 +1353,41 @@ export function Login({
         </div>
         {problem && <p className="mt-4 text-[15px] text-rose-300">{problem}</p>}
         {onUseCode ? (
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => (phone.replace(/\D/g, "").length < 9 ? setProblem("Type your phone number first.") : run(() => onUseCode(phone)))}
-            className="mx-auto mt-6 block text-[15px] font-semibold text-leaf"
-          >
-            Forgot your password? Log in with an SMS code
-          </button>
+          !forgot ? (
+            <button type="button" onClick={() => setForgot(true)} className="mx-auto mt-6 block text-[15px] font-semibold text-leaf">
+              Forgot your password?
+            </button>
+          ) : asked ? (
+            <p className="mt-6 rounded-2xl bg-leaf/10 p-4 text-[14px] text-r-fg/80">
+              Sent. Parcela will reset your password and text or call you with a new one. Log in with it, then choose your own.
+            </p>
+          ) : (
+            <div className="mt-6 rounded-2xl bg-r-card p-4 ring-1 ring-white/[0.06]">
+              <p className="text-[15px] font-semibold">Forgot your password?</p>
+              <p className="mt-1 text-[13px] text-r-fg/55">Type your phone number above, then choose one:</p>
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => !needPhone() && void run(() => onUseCode(phone))}
+                className="mt-3 flex h-11 w-full items-center justify-center rounded-full bg-leaf text-[14px] font-semibold text-r-onleaf disabled:opacity-50"
+              >
+                Text me a code
+              </button>
+              {onAskReset && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={async () => {
+                    if (needPhone()) return;
+                    if (await run(() => onAskReset(phone))) setAsked(true);
+                  }}
+                  className="mt-2 flex h-11 w-full items-center justify-center rounded-full text-[14px] font-semibold text-leaf ring-1 ring-leaf/40 disabled:opacity-50"
+                >
+                  Ask Parcela to reset it
+                </button>
+              )}
+            </div>
+          )
         ) : (
           <button type="button" onClick={() => setPass("839201")} className="mx-auto mt-6 block text-sm text-r-fg/40 underline">
             Fill in a sample password

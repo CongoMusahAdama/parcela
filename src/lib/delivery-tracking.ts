@@ -29,3 +29,26 @@ export function normalizeDeliveryCode(input: string): string | null {
 export function fetchDeliveryTrack(code: string) {
   return apiFetch<PublicDeliveryTrack>(`/deliveries/track/${encodeURIComponent(code)}`);
 }
+
+export type PublicDeliveryRating = {
+  reference: string;
+  businessName: string;
+  riderFirstName: string | null;
+  rated: boolean;
+  stars: number | null;
+};
+
+export function fetchDeliveryRating(token: string) {
+  return apiFetch<PublicDeliveryRating>(`/deliveries/rate/${encodeURIComponent(token)}`);
+}
+
+export function sendDeliveryRating(
+  token: string,
+  body: { stars: number; comment?: string; problem?: string },
+) {
+  return apiFetch<{ ok: true }>(`/deliveries/rate/${encodeURIComponent(token)}`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+}

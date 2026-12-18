@@ -27,9 +27,37 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "Parcela — Bus Parcel Booking",
+  metadataBase: new URL("https://www.useparcela.com"),
+  title: {
+    default: "Parcela | Same-day delivery service in Ghana",
+    template: "%s · Parcela",
+  },
   description:
-    "Pre-book parcels at bus stations. No account needed. Track and collect with ease.",
+    "Parcela is a delivery service for businesses and online sellers in Ghana. We pick up from your shop or home and deliver to your customer's door, with live tracking. From GHS 20 in Sekondi-Takoradi.",
+  keywords: [
+    "delivery service Ghana",
+    "dispatch rider Takoradi",
+    "same-day delivery Sekondi-Takoradi",
+    "parcel delivery Ghana",
+    "delivery for online sellers",
+    "Parcela",
+  ],
+  applicationName: "Parcela",
+  alternates: { canonical: "/" },
+  openGraph: {
+    type: "website",
+    siteName: "Parcela",
+    url: "https://www.useparcela.com",
+    title: "Parcela | Same-day delivery service in Ghana",
+    description:
+      "We pick up from your shop or home and deliver to your customer's door, with live tracking. Book on our website or WhatsApp.",
+    locale: "en_GH",
+  },
+  twitter: {
+    card: "summary",
+    title: "Parcela | Same-day delivery service in Ghana",
+    description: "Pick up from your shop, delivered to your customer's door, with live tracking.",
+  },
   manifest: "/manifest.webmanifest",
   icons: {
     icon: [

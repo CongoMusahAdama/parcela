@@ -48,6 +48,8 @@ export type RiderMe = {
   roadworthyExpiry: string | null;
   momoNetwork: string | null;
   momoNumber: string | null;
+  pendingMomoNetwork?: string | null;
+  pendingMomoNumber?: string | null;
   guarantorName: string | null;
   guarantorPhone: string | null;
   guarantorRelation: string | null;
@@ -87,10 +89,35 @@ export type RiderJob = {
   notes: string | null;
   price: number | null;
   paymentStatus: string;
+  paymentMethod?: string | null;
+  payLink?: string | null;
   riderShare: number | null;
   riderAssignedAt: string | null;
   createdAt: string;
   updatedAt: string;
+};
+
+export type WalletEntry = {
+  id: string;
+  type: "earning" | "cash_held" | "cash_handin" | "withdrawal" | "adjustment";
+  amount: number;
+  status: "done" | "pending" | "failed";
+  reference: string | null;
+  note: string | null;
+  at: string;
+};
+
+export type RiderWallet = {
+  balance: number;
+  cashOwed: number;
+  overCashLimit: boolean;
+  earnedThisWeek: number;
+  pendingWithdrawals: number;
+  canWithdraw: boolean;
+  minWithdrawal: number;
+  cashLimit: number;
+  payoutsAutomatic: boolean;
+  entries: WalletEntry[];
 };
 
 export const riderApi = {
@@ -98,6 +125,7 @@ export const riderApi = {
   requestCode: (phone: string) => apiFetch<CodeSent>("/rider-app/code", post({ phone })),
   verify: (phone: string, code: string) => apiFetch<Session>("/rider-app/verify", post({ phone, code })),
   login: (phone: string, password: string) => apiFetch<Session>("/rider-app/login", post({ phone, password })),
+  askReset: (phone: string) => apiFetch<{ ok: boolean }>("/rider-app/forgot", post({ phone })),
   me: () => authed<RiderMe>("/rider-app/me"),
   setPassword: (password: string) => authed<RiderMe>("/rider-app/me/password", post({ password })),
   logout: () => authed<{ ok: boolean }>("/rider-app/me/logout", { method: "POST" }),
@@ -107,6 +135,13 @@ export const riderApi = {
     authed<RiderMe>("/rider-app/me/steps", { method: "PATCH", body: JSON.stringify({ step, fields }) }),
   submit: () => authed<RiderMe>("/rider-app/me/submit", { method: "POST" }),
   jobs: () => authed<RiderJob[]>("/rider-app/me/orders"),
+  wallet: () => authed<RiderWallet>("/rider-app/me/wallet"),
+  withdraw: (amount: number) => authed<RiderWallet>("/rider-app/me/wallet/withdraw", post({ amount })),
+  handIn: (amount?: number) => authed<{ url: string; amount: number }>("/rider-app/me/wallet/hand-in", post(amount ? { amount } : {})),
+  collectCash: (orderId: string) => authed<{ ok: boolean; amount: number }>(`/rider-app/me/orders/${encodeURIComponent(orderId)}/cash`, post({})),
+  sendPayLink: (orderId: string) => authed<{ sent: boolean; link: string | null }>(`/rider-app/me/orders/${encodeURIComponent(orderId)}/pay-link`, post({})),
+  requestMomoChange: (network: string, number: string) => authed<RiderMe>("/rider-app/me/momo", post({ network, number })),
+  setPhoto: (image: string) => authed<RiderMe>("/rider-app/me/photo", { method: "PUT", body: JSON.stringify({ image }) }),
   moveJob: (id: string, status: "picked_up" | "delivered") =>
     authed<RiderJob>(`/rider-app/me/orders/${encodeURIComponent(id)}/status`, { method: "PATCH", body: JSON.stringify({ status }) }),
 };

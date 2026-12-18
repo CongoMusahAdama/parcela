@@ -22,7 +22,8 @@ export async function createApp(): Promise<INestApplication> {
   app.getHttpAdapter().getInstance().disable('x-powered-by');
   app.use(helmet());
   app.use(cookieParser());
-  app.use(json({ limit: API_BODY_LIMIT }));
+  // Keep the raw body too: Paystack webhooks are checked against it.
+  app.use(json({ limit: API_BODY_LIMIT, verify: (req, _res, buf) => ((req as { rawBody?: Buffer }).rawBody = buf) }));
   app.use(urlencoded({ extended: true, limit: API_BODY_LIMIT }));
 
   app.getHttpAdapter().getInstance().use(

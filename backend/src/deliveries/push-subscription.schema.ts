@@ -20,6 +20,10 @@ export class PushSubscriptionRecord {
 
   @Prop()
   userAgent?: string;
+
+  /** Set for a rider's phone (rider app); empty for the team's devices. */
+  @Prop()
+  riderPhone?: string;
 }
 
 export const PushSubscriptionSchema = SchemaFactory.createForClass(PushSubscriptionRecord);

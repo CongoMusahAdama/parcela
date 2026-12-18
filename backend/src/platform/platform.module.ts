@@ -37,6 +37,10 @@ import {
   PushSubscriptionSchema,
 } from '../deliveries/push-subscription.schema';
 import { PushService } from '../deliveries/push.service';
+import { WalletService } from '../deliveries/wallet.service';
+import { PaystackService } from '../deliveries/paystack.service';
+import { PaystackWebhookController } from '../deliveries/payments.controller';
+import { RiderWalletEntry, RiderWalletEntrySchema } from '../deliveries/wallet.schema';
 import { PortalUpdatesModule } from './portal-updates.module';
 import { PlatformAuthController } from './controllers/platform-auth.controller';
 import { PlatformNotificationsController } from './controllers/platform-notifications.controller';
@@ -73,6 +77,7 @@ import { PlatformWorkspaceService } from './services/platform-workspace.service'
       { name: RiderOtp.name, schema: RiderOtpSchema },
       { name: RiderSession.name, schema: RiderSessionSchema },
       { name: PushSubscriptionRecord.name, schema: PushSubscriptionSchema },
+      { name: RiderWalletEntry.name, schema: RiderWalletEntrySchema },
     ]),
     PortalUpdatesModule,
     StaffModule,
@@ -95,6 +100,7 @@ import { PlatformWorkspaceService } from './services/platform-workspace.service'
     IncomingOrdersController,
     StoreOrdersController,
     ShopLinkController,
+    PaystackWebhookController,
   ],
   providers: [
     PlatformAuthService,
@@ -110,6 +116,8 @@ import { PlatformWorkspaceService } from './services/platform-workspace.service'
     RiderAppService,
     RiderAuthGuard,
     PushService,
+    WalletService,
+    PaystackService,
   ],
   exports: [PlatformOperatorsService, PlatformAuditService],
 })
