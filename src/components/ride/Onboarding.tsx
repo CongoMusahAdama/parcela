@@ -616,6 +616,9 @@ export function ThankYou({ onNext, onClose }: { onNext: () => void; onClose: () 
   );
 }
 
+/** Seconds before a rider can ask for another code (SMS can be slow). */
+const RESEND_AFTER = 90;
+
 export function CodeStep({
   onNext,
   onBack,
@@ -644,7 +647,7 @@ export function CodeStep({
     setBusy(false);
     if (err) setProblem(err);
   }
-  const [seconds, setSeconds] = useState(45);
+  const [seconds, setSeconds] = useState(RESEND_AFTER);
   useEffect(() => {
     const id = setInterval(() => setSeconds((s) => Math.max(0, s - 1)), 1000);
     return () => clearInterval(id);
@@ -659,11 +662,14 @@ export function CodeStep({
         <CodeBoxes length={6} value={code} onChange={setCode} />
       </div>
       {problem && <p className="mt-4 text-center text-[15px] text-rose-300">{problem}</p>}
-      <p className="mt-6 text-center text-[15px] text-r-fg/60">
+      <p className="mt-5 text-center text-[13px] text-r-fg/45">SMS can take a few minutes. Your code works for 30 minutes.</p>
+      <p className="mt-3 text-center text-[15px] text-r-fg/60">
         {seconds > 0 ? (
-          <>Didn&apos;t get it? Send again in 0:{String(seconds).padStart(2, "0")}</>
+          <>
+            Didn&apos;t get it? Send again in {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
+          </>
         ) : (
-          <button type="button" className="font-semibold text-leaf underline" onClick={() => { setSeconds(45); void onResend?.(); }}>
+          <button type="button" className="font-semibold text-leaf underline" onClick={() => { setSeconds(RESEND_AFTER); void onResend?.(); }}>
             Send the code again
           </button>
         )}

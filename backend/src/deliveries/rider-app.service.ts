@@ -36,7 +36,8 @@ type RiderSource = DeliveryRider & { createdAt?: Date; updatedAt?: Date };
 export { phoneKey } from './rider-steps';
 
 const sha256 = (s: string) => createHash('sha256').update(s).digest('hex');
-const OTP_MINUTES = 10;
+/** SMS can arrive late in Ghana, so a code stays good for a while. */
+const OTP_MINUTES = 30;
 const SESSION_DAYS = 60;
 /** Fixed code on localhost, where SMS is usually off. */
 const DEV_CODE = '123456';
@@ -138,19 +139,20 @@ export class RiderAppService {
       await this.otps.updateMany({ phone, used: false }, { $set: { used: true } });
       return this.finishVerify(phone);
     }
-    const otp = await this.otps
-      .findOne({ phone, used: false })
-      .sort({ createdAt: -1 })
-      .lean<(RiderOtp & { createdAt?: Date }) | null>();
-    if (!otp || new Date(otp.expiresAt).getTime() < Date.now()) {
-      throw new BadRequestException('This code has expired. Ask for a new one.');
-    }
-    if (otp.attempts >= 5) throw new BadRequestException('Too many tries. Ask for a new code.');
-    if (!verifySecret(code, otp.codeHash)) {
-      await this.otps.updateOne({ otpId: otp.otpId }, { $set: { attempts: otp.attempts + 1 } });
+    // Any code we sent that is still good works: a late SMS from an earlier request still counts.
+    const live = (await this.otps.find({ phone, used: false }).lean<Array<RiderOtp & { createdAt?: Date }>>())
+      .filter((o) => new Date(o.expiresAt).getTime() >= Date.now())
+      .sort((a, b) => new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime());
+    const newest = live[0];
+    if (!newest) throw new BadRequestException('This code has expired. Ask for a new one.');
+    const tries = live.reduce((n, o) => n + (o.attempts ?? 0), 0);
+    if (tries >= 5) throw new BadRequestException('Too many tries. Ask for a new code.');
+    const match = live.find((o) => verifySecret(code, o.codeHash));
+    if (!match) {
+      await this.otps.updateOne({ otpId: newest.otpId }, { $set: { attempts: (newest.attempts ?? 0) + 1 } });
       throw new BadRequestException('That code is not right. Check the SMS and try again.');
     }
-    await this.otps.updateOne({ otpId: otp.otpId }, { $set: { used: true } });
+    await this.otps.updateMany({ phone, used: false }, { $set: { used: true } });
     return this.finishVerify(phone);
   }
 
@@ -444,7 +446,6 @@ export class RiderAppService {
     if (recent >= 5) throw new BadRequestException('Too many codes. Wait an hour, or call Parcela.');
     const dev = useLocalDevCredentials();
     const code = dev ? DEV_CODE : String(randomInt(100000, 1000000));
-    await this.otps.updateMany({ phone, used: false }, { $set: { used: true } });
     await this.otps.create({
       otpId: randomUUID(),
       phone,
