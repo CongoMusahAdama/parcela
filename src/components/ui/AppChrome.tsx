@@ -13,7 +13,8 @@ export function AppChrome({ children }: { children: ReactNode }) {
     pathname?.startsWith("/lead") ||
     pathname?.startsWith("/portal") ||
     pathname?.startsWith("/admin") ||
-    pathname?.startsWith("/platform");
+    pathname?.startsWith("/platform") ||
+    pathname?.startsWith("/ride");
 
   /** Marketing homepage is full-width; send/track keep the phone-app frame. */
   const isMarketingHome =

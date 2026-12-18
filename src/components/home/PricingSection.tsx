@@ -101,18 +101,24 @@ export const SIZES = [
 
 export type SizeId = (typeof SIZES)[number]["id"];
 
-/** Prices in GH₵: a base per size, plus a rate per road km after the first few km. */
-const RATES: Record<SizeId, { base: number; perKm: number }> = {
-  small: { base: 20, perKm: 2 },
-  medium: { base: 30, perKm: 2.5 },
-  large: { base: 45, perKm: 3 },
+/**
+ * Sekondi-Takoradi price grid (GH₵) by road distance and parcel size: the
+ * starting grid in the rider and payments spec. Keep the cap in step.
+ */
+export const DISTANCE_BANDS = [
+  { upToKm: 5, label: "Up to 5 km" },
+  { upToKm: 10, label: "5 to 10 km" },
+  { upToKm: Infinity, label: "Over 10 km" },
+] as const;
+
+export const PRICE_GRID: Record<SizeId, readonly [number, number, number]> = {
+  small: [20, 30, 45],
+  medium: [25, 40, 60],
+  large: [35, 55, 80],
 };
 
 /** No delivery within Sekondi-Takoradi costs more than this (GH₵). */
-export const MAX_PRICE = 50;
-
-/** Distance included in the base price. */
-const INCLUDED_KM = 3;
+export const MAX_PRICE = 80;
 
 /** Straight-line distance × 1.3 is a fair stand-in for road distance. */
 const ROAD_FACTOR = 1.3;
@@ -128,17 +134,19 @@ function roadKm(a: (typeof AREAS)[number], b: (typeof AREAS)[number]) {
   return 2 * 6371 * Math.asin(Math.sqrt(h)) * ROAD_FACTOR;
 }
 
-const roundTo5 = (n: number) => Math.max(5, Math.round(n / 5) * 5);
+/** Which row of the grid a distance falls in. */
+export const bandFor = (km: number) => DISTANCE_BANDS.findIndex((b) => km <= b.upToKm);
 
 /**
- * Price range between two places, or null when we have no set price (we quote
- * it on WhatsApp). `km` is only known inside Sekondi-Takoradi.
+ * Price between two places, or null when we have no set price (we quote it on
+ * WhatsApp). Inside Sekondi-Takoradi it is one price from the grid, with `band`
+ * its row; between cities it is a range for a standard parcel from Accra.
  */
 export function estimate(
   fromArea: string,
   toArea: string,
   size: SizeId,
-): { km: number | null; low: number; high: number } | null {
+): { km: number | null; band: number | null; low: number; high: number } | null {
   const fromCity = cityOf(fromArea);
   const toCity = cityOf(toArea);
   if (fromCity || toCity) {
@@ -147,17 +155,18 @@ export function estimate(
     const range = AREAS.some((a) => a.name === toArea)
       ? ACCRA_TO_TAKORADI
       : CITIES.find((c) => c.name === toCity)?.fromAccra;
-    return range ? { km: null, low: range[0], high: range[1] } : null;
+    return range ? { km: null, band: null, low: range[0], high: range[1] } : null;
   }
   const from = AREAS.find((a) => a.name === fromArea);
   const to = AREAS.find((a) => a.name === toArea);
   if (!from || !to) return null;
-  const rate = RATES[size];
   const km = roadKm(from, to);
-  const price = rate.base + Math.max(0, km - INCLUDED_KM) * rate.perKm;
-  const cap = (n: number) => Math.min(MAX_PRICE, roundTo5(n));
-  return { km, low: cap(price), high: cap(price * 1.2) };
+  const band = bandFor(km);
+  const price = Math.min(MAX_PRICE, PRICE_GRID[size][band]!);
+  return { km, band, low: price, high: price };
 }
+
+/* ------------------------------------------------------------------------ */
 
 const selectClass =
   "font-body h-12 w-full appearance-none rounded-xl border border-white/15 bg-white/5 px-4 text-sm text-white outline-none transition-colors focus:border-leaf focus:ring-2 focus:ring-leaf/20 [&_optgroup]:text-ink [&_option]:text-ink";

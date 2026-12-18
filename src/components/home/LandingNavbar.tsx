@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight, Bike, Clock3, Menu, MessageCircle, Search, X } from "lucide-react";
 import { Logo } from "@/components/brand/Logo";
-import { linkTargetProps, WHATSAPP_DISPLAY, whatsappLink } from "@/lib/landing-contact";
+import { linkTargetProps, WHATSAPP_DISPLAY, whatsappLink, RIDER_SIGNUP_PATH } from "@/lib/landing-contact";
 import { cn } from "@/lib/utils";
 
 const SECTION_LINKS = [
@@ -127,6 +127,13 @@ export function LandingNavbar({
 
         <div className="flex items-center gap-2 sm:gap-3">
           <Link
+            href={RIDER_SIGNUP_PATH}
+            className="font-display hidden h-10 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 text-sm font-semibold text-white/85 transition-colors hover:bg-white/10 hover:text-white xl:inline-flex"
+          >
+            <Bike className="size-4" strokeWidth={2.25} />
+            Become a rider
+          </Link>
+          <Link
             href="/d"
             className="font-display hidden h-10 items-center gap-1.5 rounded-full px-3.5 text-sm font-semibold text-white/85 transition-colors hover:bg-white/10 hover:text-white sm:inline-flex"
           >
@@ -169,6 +176,7 @@ export function LandingNavbar({
             {[
               ...SECTION_LINKS.map((l) => ({ label: l.label, href: `${sectionBase}#${l.id}` })),
               { label: "Track a delivery", href: "/d" },
+              { label: "Become a rider", href: RIDER_SIGNUP_PATH },
             ].map((item, index) => {
               const className =
                 "group flex items-baseline gap-4 border-b border-white/10 py-4 text-white transition-colors hover:text-leaf";

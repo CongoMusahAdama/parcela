@@ -21,6 +21,13 @@
   --color-forest: #1f7a6c;
   --color-ink: #133f3e;
 
+  /* Rider app, dark by default */
+  --color-r-app: #0e100f;
+  --color-r-card: #181b1a;
+  --color-r-card2: #222624;
+  --color-r-fg: #f1f4f2;
+  --color-r-onleaf: #0b1a12;
+
   --font-display: var(--font-syne), ui-sans-serif, sans-serif;
   --font-body: var(--font-onest), ui-sans-serif, system-ui, sans-serif;
   --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
@@ -643,5 +650,51 @@
   .platform-portal select,
   .platform-portal textarea {
     font-size: 16px;
+  }
+}
+
+.ride-brand {
+  font-family: var(--font-syne), ui-sans-serif, sans-serif;
+  letter-spacing: -0.01em;
+}
+
+/* Rider app preview: each screen fades up into place. */
+@keyframes ride-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+@keyframes ride-fill {
+  from {
+    width: 0;
+  }
+  to {
+    width: 100%;
+  }
+}
+
+/* Keep browser autofill from painting rider form fields blue */
+.ride-input:-webkit-autofill,
+.ride-input:-webkit-autofill:hover,
+.ride-input:-webkit-autofill:focus {
+  -webkit-box-shadow: 0 0 0 1000px #181b1a inset;
+  -webkit-text-fill-color: #f1f4f2;
+  transition: background-color 9999s;
+}
+
+@keyframes ride-pulse {
+  from {
+    transform: scale(0.6);
+    opacity: 1;
+  }
+  to {
+    transform: scale(1.6);
+    opacity: 0;
   }
 }

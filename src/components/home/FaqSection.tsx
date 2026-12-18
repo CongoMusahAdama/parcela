@@ -24,7 +24,7 @@ const FAQS = [
   },
   {
     q: "How much does delivery cost?",
-    a: "Within Sekondi-Takoradi, from GH₵ 20 and never more than GH₵ 50, depending on the parcel size and distance. A standard parcel from Accra to another city is usually GH₵ 35 to GH₵ 110, depending on the city. Use the estimator on this page, and we confirm the exact price before pickup.",
+    a: "Within Sekondi-Takoradi, from GH₵ 20 and never more than GH₵ 80, depending on the parcel size and distance. A standard parcel from Accra to another city is usually GH₵ 35 to GH₵ 110, depending on the city. Use the estimator on this page, and we confirm the exact price before pickup.",
   },
   {
     q: "Do I need an account?",

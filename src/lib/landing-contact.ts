@@ -6,6 +6,9 @@
 export const WHATSAPP_NUMBER = "233509154727";
 export const WHATSAPP_DISPLAY = "050 915 4727";
 
+/** Rider sign-up (the rider app; also at rider.useparcela.com). */
+export const RIDER_SIGNUP_PATH = "/ride";
+
 /** Booking form page; it sends the finished order to WhatsApp. */
 export const BOOKING_PATH = "/book";
 

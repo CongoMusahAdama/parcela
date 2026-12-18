@@ -12,6 +12,7 @@ import { LandingFooter } from "@/components/home/LandingFooter";
 import { LandingNavbar } from "@/components/home/LandingNavbar";
 import { TrackingSection } from "@/components/home/TrackingSection";
 import { WhoItsForSection } from "@/components/home/WhoItsForSection";
+import { RiderSignupSection } from "@/components/home/RiderSignupSection";
 import { Reveal } from "@/components/home/Reveal";
 import { SectionHeading } from "@/components/home/SectionHeading";
 import {
@@ -73,6 +74,8 @@ export function LandingHome() {
         <TrackingSection />
 
         <PricingSection />
+
+        <RiderSignupSection />
 
         <section
           id="checkout"

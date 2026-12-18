@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { ArrowRight, Bike, MessageCircle, Search } from "lucide-react";
-import { linkTargetProps } from "@/lib/landing-contact";
+import { linkTargetProps, RIDER_SIGNUP_PATH } from "@/lib/landing-contact";
 import { Logo } from "@/components/brand/Logo";
 
 const EXPLORE = [
@@ -115,6 +115,11 @@ export function LandingFooter({
                 <a href={talkHref} target="_blank" rel="noopener noreferrer" className={linkClass}>
                   Add Parcela to your checkout
                 </a>
+              </li>
+              <li>
+                <Link href={RIDER_SIGNUP_PATH} className={linkClass}>
+                  Become a rider
+                </Link>
               </li>
             </ul>
           </div>

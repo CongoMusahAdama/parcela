@@ -4,9 +4,9 @@ import type React from "react";
 import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { Bike, Search } from "lucide-react";
+import { Bike, ChevronRight, Search } from "lucide-react";
 import { AssuranceBadges } from "@/components/home/AssuranceBadges";
-import { linkTargetProps } from "@/lib/landing-contact";
+import { linkTargetProps, RIDER_SIGNUP_PATH } from "@/lib/landing-contact";
 import { cn } from "@/lib/utils";
 
 /** Background photos, cross-faded behind the same headline. */
@@ -177,6 +177,20 @@ export function LandingHero({ bookingHref }: { bookingHref: string }) {
               Track a delivery
             </Link>
           </div>
+          <Link
+            href={RIDER_SIGNUP_PATH}
+            className={cn(
+              "font-display group mt-3 inline-flex min-h-12 w-full items-center justify-center gap-2.5 rounded-full bg-forest py-1.5 pl-1.5 pr-5 text-sm font-semibold text-white shadow-[0_8px_24px_rgb(31_122_108/0.35)] transition-colors hover:bg-[#238a7a] active:scale-[0.98] sm:mt-4 sm:w-auto sm:justify-start",
+              buttons.className,
+            )}
+            style={buttons.style}
+          >
+            <span className="flex size-9 items-center justify-center rounded-full bg-leaf text-ink">
+              <Bike className="size-4" strokeWidth={2.25} />
+            </span>
+            Have a motorbike? Become a rider
+            <ChevronRight className="size-4 text-white/80 transition-transform group-hover:translate-x-0.5" />
+          </Link>
           <AssuranceBadges className={cn("mt-6", badges.className)} style={badges.style} />
         </div>
       </div>

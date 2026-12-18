@@ -79,7 +79,7 @@ function contractSections(b: DeliveryBusinessRow, pickups: PickupPoint[]): Secti
       blocks: [
         {
           rows: [
-            ["Within Sekondi-Takoradi, by size and distance", ["GHS 20 to GHS 50"]],
+            ["Within Sekondi-Takoradi, by size and distance", ["GHS 20 to GHS 80"]],
             ["Between cities, and all other routes", ["Confirmed before each pickup"]],
             ["Setting up the Business on Parcela", ["Free"]],
           ],
