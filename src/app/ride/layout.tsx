@@ -1,11 +1,14 @@
 import type { Metadata, Viewport } from "next";
+import { RideServiceWorker } from "./RideServiceWorker";
 
 export const metadata: Metadata = {
   title: "Ride with Parcela",
   description: "The Parcela rider app.",
   // Design preview with sample data: keep it out of search results.
   robots: { index: false, follow: false },
-  appleWebApp: { capable: true, statusBarStyle: "default", title: "Parcela Rider" },
+  manifest: "/manifest-rider.webmanifest",
+  appleWebApp: { capable: true, statusBarStyle: "black-translucent", title: "Parcela Rider" },
+  icons: { apple: "/icons/apple-touch-icon.png" },
 };
 
 export const viewport: Viewport = {
@@ -13,10 +16,15 @@ export const viewport: Viewport = {
   initialScale: 1,
   maximumScale: 1,
   viewportFit: "cover",
-  themeColor: "#133f3e",
+  themeColor: "#0e100f",
 };
 
 export default function RideLayout({ children }: { children: React.ReactNode }) {
   // Onest for headings too: Syne is too wide for small screens. Syne stays for brand moments (.ride-brand).
-  return <div className="min-h-dvh bg-[#dfe7e3] font-body text-r-fg antialiased [color-scheme:dark] [--font-display:var(--font-onest)]">{children}</div>;
+  return (
+    <div className="min-h-dvh bg-[#dfe7e3] font-body text-r-fg antialiased [color-scheme:dark] [--font-display:var(--font-onest)]">
+      <RideServiceWorker />
+      {children}
+    </div>
+  );
 }
