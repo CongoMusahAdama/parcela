@@ -125,7 +125,7 @@ export class RidersService {
     );
 
     const first = current.name.split(/\s+/)[0];
-    const app = `${resolvePublicWebUrl()}/ride/live`;
+    const app = `${resolvePublicWebUrl()}/ride`;
     const reason = clean ? ` Reason: ${clean}.` : '';
     const message: Record<RiderDecision, string> = {
       approve: `Parcela: congratulations ${first}, you're approved as a Parcela rider (${current.code}). We'll call you about training and your bag. Open the app: ${app}`,
@@ -148,7 +148,7 @@ export class RidersService {
     );
     const smsSent = await this.sms.sendSms(
       rider.phone,
-      `Parcela: log in to the rider app at ${resolvePublicWebUrl()}/ride/live with your phone number and password ${password}. You'll choose your own password after.`,
+      `Parcela: log in to the rider app at ${resolvePublicWebUrl()}/ride with your phone number and password ${password}. You'll choose your own password after.`,
     );
     if (!smsSent) this.logger.warn(`Login SMS not sent to ${rider.code}`);
     const sent = smsSent && this.sms.enabled;

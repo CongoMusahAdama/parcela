@@ -282,7 +282,7 @@ export class WalletService {
       reference,
       amount: value,
       metadata: { kind: 'handin', riderId: rider.riderId },
-      callbackUrl: `${resolvePublicWebUrl()}/ride/live`,
+      callbackUrl: `${resolvePublicWebUrl()}/ride`,
     });
     return { url: link.url, amount: value };
   }

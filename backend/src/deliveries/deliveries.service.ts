@@ -186,7 +186,7 @@ export class DeliveriesService {
       .sendToRider(riderKey, {
         title: `New order: ${row.pickupArea} → ${row.dropoffArea}`,
         body: `Pick up from ${row.businessName}. Pickup code ${row.pickupCode}. Tap to open.`,
-        url: '/ride/live',
+        url: '/ride',
         tag: `order-${row.reference}`,
       })
       .catch(() => 0);

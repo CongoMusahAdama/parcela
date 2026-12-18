@@ -6,7 +6,7 @@ import { RideServiceWorker } from "./RideServiceWorker";
 export const metadata: Metadata = {
   title: "Ride with Parcela",
   description: "The Parcela rider app.",
-  // Design preview with sample data: keep it out of search results.
+  // Rider accounts only: keep it out of search results.
   robots: { index: false, follow: false },
   manifest: "/manifest-rider.webmanifest",
   // "black", not "black-translucent": iPhones blur anything drawn under the clock and battery.
