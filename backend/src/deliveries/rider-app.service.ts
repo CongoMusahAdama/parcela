@@ -40,6 +40,18 @@ const OTP_MINUTES = 10;
 const SESSION_DAYS = 60;
 /** Fixed code on localhost, where SMS is usually off. */
 const DEV_CODE = '123456';
+/**
+ * While SMS is not reaching phones: "000000" works as the code, but only for the
+ * phone numbers listed in RIDER_TEST_PHONES on the server (comma separated).
+ * Remove that setting to switch it off.
+ */
+const TEST_CODE = '000000';
+const testPhones = () =>
+  (process.env.RIDER_TEST_PHONES ?? '')
+    .split(',')
+    .map((p) => phoneKey(p))
+    .filter((p) => p.length === 10);
+
 /** Wrong passwords in a row before the login locks, and for how long. */
 const MAX_FAILED_LOGINS = 5;
 const LOCK_MS = 15 * 60_000;
@@ -120,6 +132,12 @@ export class RiderAppService {
 
   async verifyCode(rawPhone: string, code: string) {
     const phone = phoneKey(rawPhone);
+    if (code === TEST_CODE && testPhones().includes(phone)) {
+      // Testing while SMS is down: only the numbers in RIDER_TEST_PHONES, set on the server.
+      this.logger.warn(`Test code used for ${phone}`);
+      await this.otps.updateMany({ phone, used: false }, { $set: { used: true } });
+      return this.finishVerify(phone);
+    }
     const otp = await this.otps
       .findOne({ phone, used: false })
       .sort({ createdAt: -1 })
@@ -133,6 +151,10 @@ export class RiderAppService {
       throw new BadRequestException('That code is not right. Check the SMS and try again.');
     }
     await this.otps.updateOne({ otpId: otp.otpId }, { $set: { used: true } });
+    return this.finishVerify(phone);
+  }
+
+  private async finishVerify(phone: string) {
     const rider = await this.findByPhone(phone);
     if (!rider) throw new NotFoundException('No rider account for this number.');
     await this.riders.updateOne({ riderId: rider.riderId }, { $set: { phoneVerifiedAt: new Date() } });
