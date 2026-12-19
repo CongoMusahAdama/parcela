@@ -11,7 +11,6 @@ const STEPS: { id: string; label: string }[] = [
   { id: "ghana-card", label: "Ghana Card" },
   { id: "licence", label: "Riding licence" },
   { id: "bike", label: "Motorbike papers" },
-  { id: "ppe", label: "Helmet and vest" },
   { id: "momo", label: "MoMo number" },
   { id: "guarantor", label: "Guarantor" },
   { id: "face", label: "Face photo" },

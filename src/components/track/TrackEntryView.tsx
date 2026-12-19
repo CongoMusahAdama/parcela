@@ -5,7 +5,6 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ArrowLeft, Hash, SearchX } from "lucide-react";
 import { TrackHeaderIllustration } from "@/components/track/TrackHeaderIllustration";
-import { TrackWizardSteps } from "@/components/track/TrackWizardSteps";
 import { AppShell } from "@/components/ui/AppShell";
 import { Button } from "@/components/ui/Button";
 import { Input } from "@/components/ui/Input";
@@ -28,7 +27,7 @@ function TrackEntryContent() {
     if (linkError) {
       void showErrorAlert({
         title: "Invalid tracking link",
-        text: "Ask the sender for a new link or enter your pickup code manually.",
+        text: "Enter the tracking code from your Parcela SMS instead.",
         confirmText: "OK",
       });
     }
@@ -38,11 +37,11 @@ function TrackEntryContent() {
     e.preventDefault();
     const normalized = normalizeTrackQuery(code);
     if (!normalized) {
-      setError("Enter the pickup code from the sender's receipt");
+      setError("Enter the tracking code from your Parcela SMS");
       return;
     }
 
-    // Parcela delivery codes (PD-XXXXXX) have their own tracking page.
+    // Parcela delivery codes (PD-XXXXXX). Older station parcel codes still work below.
     const deliveryCode = normalizeDeliveryCode(normalized);
     if (deliveryCode) {
       router.push(`${DELIVERY_TRACK_PATH}/${deliveryCode}`);
@@ -55,8 +54,8 @@ function TrackEntryContent() {
     const parcel = await lookupParcelAsync(normalized);
     if (!parcel) {
       void showErrorAlert({
-        title: "Parcel not found",
-        text: "Check the pickup code on your receipt and try again.",
+        title: "Delivery not found",
+        text: "Check the tracking code in your SMS. It looks like PD-7K3QX2.",
         confirmText: "Try again",
       });
       setIsSubmitting(false);
@@ -79,7 +78,7 @@ function TrackEntryContent() {
           size="md"
           className="!min-h-11 !rounded-xl !text-sm"
         >
-          {isSubmitting ? "Looking up..." : "Track parcel"}
+          {isSubmitting ? "Looking up..." : "Track delivery"}
         </Button>
       }
     >
@@ -96,18 +95,14 @@ function TrackEntryContent() {
 
         <div className="mt-2.5">
           <span className="font-display inline-block rounded-full bg-primary px-2.5 py-0.5 text-[10px] font-bold uppercase tracking-wider text-white">
-            Step 1 of 4
+            Track a delivery
           </span>
           <h1 className="font-display mt-1.5 text-xl font-bold tracking-tight text-foreground">
-            Track your parcel
+            Where is my parcel?
           </h1>
           <p className="font-body mt-1 text-sm leading-snug text-muted">
-            Enter the pickup code printed on the receipt the sender shared with you
+            Enter the tracking code from the SMS Parcela sent you
           </p>
-        </div>
-
-        <div className="mt-3">
-          <TrackWizardSteps current={1} />
         </div>
       </header>
 
@@ -118,14 +113,14 @@ function TrackEntryContent() {
               htmlFor="pickup-code"
               className="font-display mb-2 block text-xs font-semibold uppercase tracking-wide text-muted"
             >
-              Pickup code on receipt
+              Tracking code
             </label>
             <div className="relative">
               <Hash className="pointer-events-none absolute left-4 top-1/2 size-4 -translate-y-1/2 text-muted" />
               <Input
                 id="pickup-code"
                 type="text"
-                placeholder="e.g. PKP-XXXX or PCL-XXXX-XXXX"
+                placeholder="e.g. PD-7K3QX2"
                 value={code}
                 onChange={(e) => {
                   setCode(e.target.value.toUpperCase());

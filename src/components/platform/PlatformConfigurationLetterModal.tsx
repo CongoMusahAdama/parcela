@@ -17,6 +17,7 @@ import {
 import type { PlatformOperatorRow } from "@/lib/platform-demo";
 import { PLATFORM_THEME } from "@/lib/platform-theme";
 import { showSuccessAlert, showValidationAlert } from "@/lib/sweetalert";
+import { DateInput } from "@/components/ui/DateInput";
 import { cn } from "@/lib/utils";
 
 type PlatformConfigurationLetterModalProps = {
@@ -146,9 +147,8 @@ export function PlatformConfigurationLetterModal({
             <label htmlFor="letter-agreement-date" className="font-display mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-stone-500">
               Agreement signed on
             </label>
-            <input
+            <DateInput
               id="letter-agreement-date"
-              type="date"
               className={inputClass}
               value={agreementDate}
               onChange={(e) => onAgreementDateChange(e.target.value)}

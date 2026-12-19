@@ -8,6 +8,7 @@ import { riderDocumentsApi, type DeliveryRiderRow, type RiderInput } from "@/lib
 import { resizePhoto } from "@/lib/rider-card";
 import { shrinkDocument } from "@/lib/rider-api";
 import { showValidationAlert } from "@/lib/sweetalert";
+import { DateInput } from "@/components/ui/DateInput";
 import { cn } from "@/lib/utils";
 
 /** Same questions as the rider app, in the same order. */
@@ -40,7 +41,7 @@ export type RiderFormResult = {
   docs: Record<string, string>;
 };
 
-type StepId = "details" | "ghana-card" | "licence" | "bike" | "ppe" | "momo" | "guarantor" | "face";
+type StepId = "details" | "ghana-card" | "licence" | "bike" | "momo" | "guarantor" | "face";
 
 const STEPS: { id: StepId; title: string; hint: string; fields: (keyof Fields)[]; docs: { kind: string; label: string }[] }[] = [
   { id: "details", title: "Basic details", hint: "Use the name on their Ghana Card.", fields: [], docs: [] },
@@ -72,7 +73,6 @@ const STEPS: { id: StepId; title: string; hint: string; fields: (keyof Fields)[]
       { kind: "roadworthy", label: "Roadworthy" },
     ],
   },
-  { id: "ppe", title: "Helmet and vest", hint: "A photo of their helmet and reflective vest.", fields: [], docs: [{ kind: "ppe", label: "Helmet and vest" }] },
   { id: "momo", title: "MoMo number", hint: "Registered in the rider's own name. Earnings go here.", fields: ["momoNetwork", "momoNumber"], docs: [] },
   {
     id: "guarantor",
@@ -80,7 +80,6 @@ const STEPS: { id: StepId; title: string; hint: string; fields: (keyof Fields)[]
     hint: "Someone who vouches for them and is liable for cash not handed in.",
     fields: ["guarantorName", "guarantorPhone", "guarantorRelation"],
     docs: [
-      { kind: "guarantor-card", label: "Guarantor's Ghana Card" },
       { kind: "guarantor-form", label: "Signed guarantor form" },
     ],
   },
@@ -437,7 +436,7 @@ export function RiderFormModal({
               </select>
             </Box>
             <Box label="Date of birth">
-              <input className={field} type="date" value={f.dateOfBirth} onChange={(e) => set("dateOfBirth", e.target.value)} />
+              <DateInput className={field} value={f.dateOfBirth} onChange={(e) => set("dateOfBirth", e.target.value)} />
             </Box>
           </div>
         )}
@@ -453,7 +452,7 @@ export function RiderFormModal({
               <input className={field} value={f.licenceNumber} onChange={(e) => set("licenceNumber", e.target.value.toUpperCase())} />
             </Box>
             <Box label="Expiry date">
-              <input className={field} type="date" value={f.licenceExpiry} onChange={(e) => set("licenceExpiry", e.target.value)} />
+              <DateInput className={field} value={f.licenceExpiry} onChange={(e) => set("licenceExpiry", e.target.value)} />
             </Box>
           </div>
         )}
@@ -466,10 +465,10 @@ export function RiderFormModal({
               <input className={field} value={f.bikeModel} onChange={(e) => set("bikeModel", e.target.value)} placeholder="e.g. Honda Ace 125" />
             </Box>
             <Box label="Insurance expires">
-              <input className={field} type="date" value={f.insuranceExpiry} onChange={(e) => set("insuranceExpiry", e.target.value)} />
+              <DateInput className={field} value={f.insuranceExpiry} onChange={(e) => set("insuranceExpiry", e.target.value)} />
             </Box>
             <Box label="Roadworthy expires">
-              <input className={field} type="date" value={f.roadworthyExpiry} onChange={(e) => set("roadworthyExpiry", e.target.value)} />
+              <DateInput className={field} value={f.roadworthyExpiry} onChange={(e) => set("roadworthyExpiry", e.target.value)} />
             </Box>
           </div>
         )}

@@ -78,6 +78,7 @@ export class DeliveriesService {
       notes: clean(dto.notes) || undefined,
       estimateLow: dto.estimateLow,
       estimateHigh: dto.estimateHigh,
+      payChoice: dto.payChoice,
       source: origin.source ?? 'book',
       businessId: origin.businessId,
       externalRef: origin.externalRef?.trim() || undefined,
@@ -131,6 +132,11 @@ export class DeliveriesService {
       item: row.item,
       size: row.size,
       riderFirstName: row.riderName ? firstName(row.riderName) : null,
+      price: row.price ?? null,
+      paid: row.paymentStatus === 'paid',
+      payChoice: row.payChoice ?? null,
+      // The Paystack link, so the customer can pay from the tracking page.
+      payLink: row.paymentStatus !== 'paid' && row.status !== 'cancelled' ? (row.payLink ?? null) : null,
       timeline: this.timelineOf(row),
       createdAt: iso(row.createdAt),
       updatedAt: iso(row.updatedAt),
@@ -230,6 +236,14 @@ export class DeliveriesService {
       Object.assign(set, this.split(price, current.commissionPercent ?? DEFAULT_COMMISSION));
     }
     await this.orders.updateOne({ orderId }, { $set: set });
+    // The customer chose to pay online: text them the payment link as soon as the price is set.
+    if (current.payChoice === 'online' && current.paymentStatus !== 'paid' && !current.payLink && price > 0 && this.paystack.enabled) {
+      try {
+        return await this.sendPayLink(orderId, actorEmail);
+      } catch (err) {
+        this.logger.warn(`Pay link for ${current.reference} not sent: ${String(err)}`);
+      }
+    }
     return this.toRow(await this.findRaw(orderId));
   }
 
@@ -537,6 +551,7 @@ export class DeliveriesService {
       notes: row.notes ?? null,
       estimateLow: row.estimateLow ?? null,
       estimateHigh: row.estimateHigh ?? null,
+      payChoice: row.payChoice ?? null,
       riderName: row.riderName ?? null,
       riderPhone: row.riderPhone ?? null,
       riderAssignedAt: row.riderAssignedAt ? iso(row.riderAssignedAt) : null,

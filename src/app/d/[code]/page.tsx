@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { DeliveryTrackPage } from "@/components/delivery/DeliveryTrackPage";
+import { DeliveryTrackApp } from "@/components/delivery/DeliveryTrackApp";
 
 export const metadata: Metadata = {
   title: "Your delivery · Parcela",
@@ -9,5 +9,5 @@ export const metadata: Metadata = {
 
 export default async function TrackDeliveryCode({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
-  return <DeliveryTrackPage code={decodeURIComponent(code)} />;
+  return <DeliveryTrackApp code={decodeURIComponent(code)} />;
 }

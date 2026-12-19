@@ -1,4 +1,4 @@
-import { IsIn, IsNumber, IsObject, Max, Min, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
+import { IsBoolean, IsIn, IsNumber, IsObject, Max, Min, IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-validator';
 import { RIDER_STEPS } from './delivery-rider.schema';
 import { RIDER_DOC_KINDS } from './rider-account.schema';
 
@@ -91,6 +91,11 @@ export class RiderMomoChangeDto {
 }
 
 /** A new profile photo (small JPEG data URL). */
+export class RiderOnlineDto {
+  @IsBoolean()
+  online!: boolean;
+}
+
 export class RiderPhotoDto {
   @IsString() @Matches(/^data:image\/(jpeg|png|webp);base64,/, { message: 'Choose a photo.' }) @MaxLength(300_000)
   image!: string;

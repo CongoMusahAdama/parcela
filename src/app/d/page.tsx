@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { DeliveryTrackPage } from "@/components/delivery/DeliveryTrackPage";
+import { TrackEntryView } from "@/components/track/TrackEntryView";
 
 export const metadata: Metadata = {
   title: "Track a delivery · Parcela",
@@ -7,5 +7,5 @@ export const metadata: Metadata = {
 };
 
 export default function TrackDeliveryEntry() {
-  return <DeliveryTrackPage />;
+  return <TrackEntryView />;
 }

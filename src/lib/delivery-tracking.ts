@@ -14,6 +14,10 @@ export type PublicDeliveryTrack = {
   item: string;
   size: "small" | "medium" | "large";
   riderFirstName: string | null;
+  price?: number | null;
+  paid?: boolean;
+  payChoice?: "online" | "on-delivery" | null;
+  payLink?: string | null;
   timeline: { status: DeliveryStatus; at: string }[];
   createdAt: string;
   updatedAt: string;

@@ -18,6 +18,10 @@ export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
 export const PAYMENT_METHODS = ['momo', 'cash', 'bank', 'card'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 
+/** How the customer chose to pay when booking: online (Paystack link) or when the parcel arrives. */
+export const PAY_CHOICES = ['online', 'on-delivery'] as const;
+export type PayChoice = (typeof PAY_CHOICES)[number];
+
 export const DELIVERY_SIZES = ['small', 'medium', 'large'] as const;
 export type DeliverySize = (typeof DELIVERY_SIZES)[number];
 
@@ -75,6 +79,9 @@ export class DeliveryOrder {
 
   @Prop()
   estimateHigh?: number;
+
+  @Prop({ enum: PAY_CHOICES })
+  payChoice?: PayChoice;
 
   /**
    * 4-digit code the business asks for at pickup. Sent to the business and to

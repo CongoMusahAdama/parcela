@@ -122,7 +122,6 @@ const INTRO: Record<string, string> = {
   "ghana-card": "Your card number and a photo of each side.",
   licence: "Your DVLA licence must cover motorbikes (Class A).",
   bike: "We need the papers for the motorbike you will deliver with.",
-  ppe: "Wear your helmet and reflective vest, and take a photo in a mirror or ask a friend.",
   momo: "Your earnings are paid only to this number, and it must be registered in your own name.",
   guarantor: "Someone who knows you well and agrees to vouch for you. We will call them.",
 };
@@ -132,7 +131,6 @@ const TITLE: Record<string, string> = {
   "ghana-card": "Ghana Card",
   licence: "Riding licence",
   bike: "Motorbike papers",
-  ppe: "Safety gear",
   momo: "MoMo number",
   guarantor: "Guarantor",
 };
@@ -255,7 +253,6 @@ export function LiveStepForm({
             <Field label="Roadworthy expiry date" value={v.roadworthyExpiry} onChange={set("roadworthyExpiry")} type="date" />
           </>
         )}
-        {step === "ppe" && photo("ppe", "You in your helmet and vest", "Your face and both items should be clear")}
         {step === "momo" && (
           <>
             <Pick
@@ -282,7 +279,6 @@ export function LiveStepForm({
               value={v.guarantorRelation}
               onChange={set("guarantorRelation")}
             />
-            {photo("guarantor-card", "Their Ghana Card")}
             {photo("guarantor-form", "Signed guarantor form", "Get the form from the Parcela office")}
             <p className="rounded-2xl bg-amber-400/10 p-3 text-[15px] leading-relaxed text-amber-100">
               Your guarantor agrees to pay back any cash you collect for Parcela and do not hand in.

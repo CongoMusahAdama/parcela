@@ -225,6 +225,15 @@ export class RiderAppService {
 
   /* ------------------------------ application ------------------------------ */
 
+  /** "Go online" / "Go offline" on the rider's home screen. The team sees who is online. */
+  async setOnline(rider: RiderSource, online: boolean) {
+    if (online && rider.status !== 'active') {
+      throw new ForbiddenException('Only approved riders can go online.');
+    }
+    await this.riders.updateOne({ riderId: rider.riderId }, { $set: { online, onlineAt: new Date() } });
+    return this.me(await this.reload(rider.riderId));
+  }
+
   async me(rider: RiderSource) {
     const kinds = (await this.docs.find({ riderId: rider.riderId }).lean<RiderDocumentRecord[]>()).map((d) => d.kind);
     return {
@@ -263,6 +272,7 @@ export class RiderAppService {
       termsVersion: RIDER_TERMS_VERSION,
       reviewNote: rider.reviewNote ?? null,
       policeDueAt: rider.policeDueAt ? new Date(rider.policeDueAt).toISOString() : null,
+      online: rider.status === 'active' && Boolean(rider.online),
       createdAt: new Date(rider.createdAt ?? Date.now()).toISOString(),
     };
   }
@@ -280,18 +290,13 @@ export class RiderAppService {
   }
 
   /** A new profile photo, shown on the ID card and to the team. */
-  async setPhoto(rider: RiderSource, image: string) {
-    if (rider.status === 'rejected' || rider.status === 'suspended') {
-      throw new ForbiddenException('Your account cannot be changed. Call Parcela for help.');
-    }
-    await this.riders.updateOne({ riderId: rider.riderId }, { $set: { photo: image } });
-    this.logger.log(`Rider ${rider.code} changed their profile photo`);
-    return this.me(await this.reload(rider.riderId));
-  }
-
   async uploadDocument(rider: RiderSource, kind: RiderDocKind, image: string) {
     if (rider.status === 'rejected' || rider.status === 'suspended') {
       throw new ForbiddenException('Your account cannot be changed. Call Parcela for help.');
+    }
+    // The face scan is the photo on the ID card, so only an applicant can redo it.
+    if (kind === 'selfie' && rider.status !== 'applicant') {
+      throw new ForbiddenException('Your face photo is on your ID card. Call Parcela to change it.');
     }
     const current = await this.docs.findOne({ riderId: rider.riderId, kind }).lean<RiderDocumentRecord | null>();
     const sealed = sealDocument(image);

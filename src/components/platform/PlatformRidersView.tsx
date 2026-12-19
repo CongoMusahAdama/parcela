@@ -880,7 +880,7 @@ export function PlatformRidersView() {
                           <div className="flex items-center gap-3">
                             <RiderAvatar rider={r} className="size-10 rounded-xl text-sm" />
                             <div className="min-w-0">
-                              <p className="font-display truncate text-sm font-bold text-stone-900">{r.name}</p>
+                              <p className="font-display truncate text-sm font-bold text-stone-900">{r.name}{r.online && <span className="ml-1.5 inline-flex items-center gap-1 rounded-full bg-emerald-100 px-1.5 py-px align-middle text-[10px] font-bold text-emerald-800"><span className="size-1.5 rounded-full bg-emerald-500" />Online</span>}</p>
                               <p className="font-body whitespace-nowrap text-[11px] text-stone-500">
                                 <b className="font-display font-bold tracking-wide text-[#1f7a6c]">{r.code}</b> · {r.phone}
                               </p>
@@ -963,7 +963,7 @@ export function PlatformRidersView() {
                   >
                     <RiderAvatar rider={r} className="size-12 rounded-xl text-sm" />
                     <span className="min-w-0 flex-1">
-                      <span className="font-display block truncate text-sm font-bold text-stone-900">{r.name}</span>
+                      <span className="font-display block truncate text-sm font-bold text-stone-900">{r.name}{r.online && <span className="ml-1.5 inline-flex items-center gap-1 rounded-full bg-emerald-100 px-1.5 py-px align-middle text-[10px] font-bold text-emerald-800"><span className="size-1.5 rounded-full bg-emerald-500" />Online</span>}</span>
                       <span className="font-body block text-[11px] text-stone-500">
                         {r.code} · {r.area}
                         {r.bikePlate ? ` · ${r.bikePlate}` : ""}

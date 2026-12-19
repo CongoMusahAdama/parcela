@@ -392,6 +392,11 @@ function PaymentPanel({
       <p className="font-display flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-stone-400">
         <Wallet className="size-3" /> Payment · customer pays Parcela, never the rider
       </p>
+      {row.payChoice && !paid && (
+        <p className={cn("font-body mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold", row.payChoice === "online" ? "bg-sky-100 text-sky-800" : "bg-amber-100 text-amber-800")}>
+          {row.payChoice === "online" ? "Wants to pay online: the link is texted when you set the price" : "Pays when the parcel arrives"}
+        </p>
+      )}
 
       {paid ? (
         <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">

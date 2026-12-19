@@ -10,6 +10,8 @@ import {
   Check,
   CheckCircle2,
   ClipboardCheck,
+  CreditCard,
+  HandCoins,
   MessageCircle,
   Package,
   Store,
@@ -44,9 +46,27 @@ type Values = {
   item: string;
   size: SizeId;
   notes: string;
+  payChoice: PayChoice;
 };
 
-type FieldKey = Exclude<keyof Values, "size">;
+type PayChoice = "online" | "on-delivery";
+
+const PAY_OPTIONS: { id: PayChoice; title: string; text: string; icon: typeof Bike }[] = [
+  {
+    id: "online",
+    title: "Pay online",
+    text: "MoMo or card. We text the customer a secure payment link once we confirm the price.",
+    icon: CreditCard,
+  },
+  {
+    id: "on-delivery",
+    title: "Pay on delivery",
+    text: "The customer pays the delivery fee when the parcel arrives, by cash or MoMo.",
+    icon: HandCoins,
+  },
+];
+
+type FieldKey = Exclude<keyof Values, "size" | "payChoice">;
 
 /** Required fields per step (steps 0–2); review has none. */
 const REQUIRED: FieldKey[][] = [
@@ -105,6 +125,7 @@ export function BookingForm() {
     item: "",
     size: SIZES.some((s) => s.id === params.get("size")) ? (params.get("size") as SizeId) : "small",
     notes: "",
+    payChoice: "online",
   });
   const [step, setStep] = useState(0);
   const [showErrors, setShowErrors] = useState(false);
@@ -185,6 +206,7 @@ export function BookingForm() {
         notes: v.notes.trim() || undefined,
         estimateLow: quote?.low,
         estimateHigh: quote?.high,
+        payChoice: v.payChoice,
       }),
     }).then(
       (res) => res,
@@ -212,6 +234,7 @@ export function BookingForm() {
       "",
       `*Parcel:* ${v.item.trim()} (${sizeLabel})`,
       quote ? `Website estimate: GH₵ ${quote.low}${quote.high > quote.low ? `–${quote.high}` : ""}` : "",
+      `*Payment:* ${v.payChoice === "online" ? "Pay online (send the payment link)" : "Pay on delivery"}`,
       v.notes.trim() ? `\nNote for the rider: ${v.notes.trim()}` : "",
     ];
     const link = whatsappLink(lines.filter((line, i, all) => line !== "" || all[i - 1] !== "").join("\n"));
@@ -259,7 +282,7 @@ export function BookingForm() {
         )}
         <p className="font-body mx-auto mt-3 max-w-md text-sm leading-relaxed text-muted">
           {reference
-            ? "We also sent both codes to your phone by SMS, and opened WhatsApp with the order: press send so we can confirm the price and pickup time."
+            ? `We also sent both codes to your phone by SMS, and opened WhatsApp with the order: press send so we can confirm the price and pickup time.${values.payChoice === "online" ? " Once the price is confirmed, we text your customer a link to pay online." : " Your customer pays when the parcel arrives."}`
             : "We opened WhatsApp with your order filled in. Send the message and our team will confirm the price and pickup time."}
         </p>
         <div className="mt-8 grid gap-3 sm:flex sm:justify-center">
@@ -465,6 +488,32 @@ export function BookingForm() {
 
             {isReview && (
               <div className="space-y-3 sm:col-span-2">
+                <div>
+                  <p className="font-body text-[13px] font-medium text-ink">How will the delivery fee be paid?</p>
+                  <div className="mt-1.5 grid gap-2 sm:grid-cols-2">
+                    {PAY_OPTIONS.map((o) => {
+                      const on = values.payChoice === o.id;
+                      return (
+                        <button
+                          key={o.id}
+                          type="button"
+                          onClick={() => set("payChoice", o.id)}
+                          aria-pressed={on}
+                          className={cn(
+                            "flex gap-3 rounded-2xl border p-4 text-left transition-colors",
+                            on ? "border-forest bg-forest text-white" : "border-slate-900/12 text-ink hover:border-forest/40",
+                          )}
+                        >
+                          <o.icon className={cn("mt-0.5 size-5 shrink-0", on ? "text-leaf" : "text-forest")} strokeWidth={2} />
+                          <span>
+                            <span className="font-display block text-sm font-medium">{o.title}</span>
+                            <span className={cn("font-body mt-0.5 block text-xs leading-snug", on ? "text-white/75" : "text-muted")}>{o.text}</span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
                 {[
                   {
                     title: "Pick up",

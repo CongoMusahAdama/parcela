@@ -14,7 +14,7 @@ export type DeliveryRiderDocument = HydratedDocument<DeliveryRider>;
 export const RIDER_STATUSES = ['applicant', 'pending', 'active', 'paused', 'suspended', 'rejected'] as const;
 
 /** Application steps, in order. "details" is done at sign-up. */
-export const RIDER_STEPS = ['details', 'ghana-card', 'licence', 'bike', 'ppe', 'momo', 'guarantor', 'face'] as const;
+export const RIDER_STEPS = ['details', 'ghana-card', 'licence', 'bike', 'momo', 'guarantor', 'face'] as const;
 export type RiderStep = (typeof RIDER_STEPS)[number];
 export type RiderStatus = (typeof RIDER_STATUSES)[number];
 
@@ -160,6 +160,14 @@ export class DeliveryRider {
   /** Police clearance is due 30 days after approval. */
   @Prop()
   policeDueAt?: Date;
+
+  /** The rider switched on "Go online" in the app: ready for orders. */
+  @Prop()
+  online?: boolean;
+
+  /** When the rider last went online or offline. */
+  @Prop()
+  onlineAt?: Date;
 
   /** Who looked at this rider's ID documents, newest first (last 50). */
   @Prop({ type: [Object], default: undefined })

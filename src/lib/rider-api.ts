@@ -59,6 +59,8 @@ export type RiderMe = {
   termsVersion: string;
   reviewNote: string | null;
   policeDueAt: string | null;
+  /** Switched on with Go online on the home screen. */
+  online?: boolean;
   createdAt: string;
 };
 
@@ -140,12 +142,12 @@ export const riderApi = {
   acceptTerms: (version: string) => authed<RiderMe>("/rider-app/me/terms", post({ version })),
   jobs: () => authed<RiderJob[]>("/rider-app/me/orders"),
   wallet: () => authed<RiderWallet>("/rider-app/me/wallet"),
+  setOnline: (online: boolean) => authed<RiderMe>("/rider-app/me/online", post({ online })),
   withdraw: (amount: number) => authed<RiderWallet>("/rider-app/me/wallet/withdraw", post({ amount })),
   handIn: (amount?: number) => authed<{ url: string; amount: number }>("/rider-app/me/wallet/hand-in", post(amount ? { amount } : {})),
   collectCash: (orderId: string) => authed<{ ok: boolean; amount: number }>(`/rider-app/me/orders/${encodeURIComponent(orderId)}/cash`, post({})),
   sendPayLink: (orderId: string) => authed<{ sent: boolean; link: string | null }>(`/rider-app/me/orders/${encodeURIComponent(orderId)}/pay-link`, post({})),
   requestMomoChange: (network: string, number: string) => authed<RiderMe>("/rider-app/me/momo", post({ network, number })),
-  setPhoto: (image: string) => authed<RiderMe>("/rider-app/me/photo", { method: "PUT", body: JSON.stringify({ image }) }),
   moveJob: (id: string, status: "picked_up" | "delivered") =>
     authed<RiderJob>(`/rider-app/me/orders/${encodeURIComponent(id)}/status`, { method: "PATCH", body: JSON.stringify({ status }) }),
 };

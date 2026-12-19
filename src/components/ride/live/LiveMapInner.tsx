@@ -24,6 +24,15 @@ function Fit({ points, trip }: { points: LatLng[]; trip: string }) {
   return null;
 }
 
+/** While giving directions, keeps the rider in the middle of the map, close up. */
+function Follow({ at }: { at: LatLng }) {
+  const map = useMap();
+  useEffect(() => {
+    map.setView(at, Math.max(map.getZoom(), 17), { animate: true });
+  }, [map, at]);
+  return null;
+}
+
 /**
  * The live delivery map: street map, the road route to where the rider is going,
  * the shop, the customer and the rider's own position from their phone.
@@ -35,6 +44,7 @@ export function LiveMapInner({
   leg,
   recenter,
   onRoute,
+  follow = false,
 }: {
   rider: LatLng | null;
   pickup: LatLng | null;
@@ -42,6 +52,8 @@ export function LiveMapInner({
   leg: "pickup" | "drop";
   recenter: number;
   onRoute?: (route: Route) => void;
+  /** Directions mode: follow the rider instead of showing the whole trip. */
+  follow?: boolean;
 }) {
   const target = leg === "pickup" ? pickup : drop;
   // From the rider when we know where they are, otherwise from the shop.
@@ -76,7 +88,8 @@ export function LiveMapInner({
         {drop && <Marker position={drop} icon={DROP_ICON} />}
         {pickup && <Marker position={pickup} icon={SHOP_ICON} />}
         {rider && <Marker position={rider} icon={RIDER_ICON} />}
-        {points.length > 0 && <Fit points={points} trip={`${leg}|${pickup}|${drop}|${rider ? 1 : 0}|${recenter}`} />}
+        {follow && rider && <Follow at={rider} />}
+        {(!follow || !rider) && points.length > 0 && <Fit points={points} trip={`${leg}|${pickup}|${drop}|${rider ? 1 : 0}|${recenter}`} />}
       </MapContainer>
       <span className="pointer-events-none absolute bottom-1.5 right-2 z-[500] rounded bg-black/40 px-1 text-[9px] text-white/60">{MAP_CREDIT}</span>
     </div>

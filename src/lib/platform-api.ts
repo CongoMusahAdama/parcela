@@ -398,6 +398,8 @@ export type DeliveryOrderRow = {
   notes: string | null;
   estimateLow: number | null;
   estimateHigh: number | null;
+  /** How the customer chose to pay on /book: "online" or "on-delivery" (null: not asked). */
+  payChoice?: "online" | "on-delivery" | null;
   /** "book" (the /book page) or "website" (sent by a business's own site). */
   source: string;
   businessId: string | null;
@@ -628,6 +630,9 @@ export type DeliveryRiderRow = {
   /** Rider terms version the rider accepted, and when. */
   termsVersion?: string | null;
   termsAcceptedAt?: string | null;
+  /** The rider pressed Go online in the app. */
+  online?: boolean;
+  onlineAt?: string | null;
   reviewedAt?: string | null;
   reviewedBy?: string | null;
   reviewNote?: string | null;

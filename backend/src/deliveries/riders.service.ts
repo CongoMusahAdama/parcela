@@ -384,6 +384,8 @@ export class RidersService {
       submittedAt: row.submittedAt ? iso(row.submittedAt) : null,
       termsVersion: row.termsVersion ?? null,
       termsAcceptedAt: row.termsAcceptedAt ? iso(row.termsAcceptedAt) : null,
+      online: row.status === 'active' && Boolean(row.online),
+      onlineAt: row.onlineAt ? iso(row.onlineAt) : null,
       reviewedAt: row.reviewedAt ? iso(row.reviewedAt) : null,
       reviewedBy: row.reviewedBy ?? null,
       reviewNote: row.reviewNote ?? null,

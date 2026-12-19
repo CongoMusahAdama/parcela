@@ -2,14 +2,12 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toPng } from "html-to-image";
-import { ArrowLeft, Camera, ChevronRight, Download, Loader2, LogOut, MessageCircle, Moon, Phone, Smartphone, Sun, UserRound, Wallet } from "lucide-react";
+import { ArrowLeft, ChevronRight, Download, Loader2, LogOut, MessageCircle, Moon, Phone, Smartphone, Sun, UserRound, Wallet } from "lucide-react";
 import { RiderCardBack, RiderCardFront } from "@/components/platform/RiderIdCard";
 import { WHATSAPP_DISPLAY, WHATSAPP_NUMBER, whatsappLink } from "@/components/ride/support";
 import { getTheme, setTheme, type RideTheme } from "@/components/ride/theme";
 import type { DeliveryRiderRow } from "@/lib/platform-api";
-import { resizePhoto } from "@/lib/rider-card";
 import { riderApi, type RiderMe } from "@/lib/rider-api";
-import { choosePhoto } from "@/components/ride/confirm";
 import { cn } from "@/lib/utils";
 
 const NETWORKS = [
@@ -251,26 +249,11 @@ export function LiveProfile({
   onLogOut: () => void;
 }) {
   const [page, setPage] = useState<Page>("main");
-  const [photoBusy, setPhotoBusy] = useState(false);
-  const [photoError, setPhotoError] = useState("");
   const initials = me.name
     .split(" ")
     .map((w) => w[0])
     .join("")
     .slice(0, 2);
-
-  async function changePhoto(file: File | undefined) {
-    if (!file) return;
-    setPhotoBusy(true);
-    setPhotoError("");
-    try {
-      onMe(await riderApi.setPhoto(await resizePhoto(file, 480)));
-    } catch (e) {
-      setPhotoError(e instanceof Error ? e.message : "The photo could not be saved.");
-    } finally {
-      setPhotoBusy(false);
-    }
-  }
 
   const title = page === "card" ? "My ID card" : page === "momo" ? "MoMo number" : "Profile";
 
@@ -302,26 +285,14 @@ export function LiveProfile({
                 ) : (
                   <span className="flex size-24 items-center justify-center rounded-full bg-leaf/15 text-[28px] font-semibold text-leaf">{initials}</span>
                 )}
-                <button
-                  type="button"
-                  onClick={async () => {
-                    const file = await choosePhoto({ title: "Profile photo", camera: "user" });
-                    if (file) void changePhoto(file);
-                  }}
-                  aria-label="Change profile photo"
-                  className="absolute -bottom-1 -right-1 flex size-9 items-center justify-center rounded-full bg-leaf text-r-onleaf ring-4 ring-r-app"
-                >
-                  {photoBusy ? <Loader2 className="size-4 animate-spin" /> : <Camera className="size-4" />}
-                </button>
               </div>
               <p className="mt-3 text-[19px] font-semibold">{me.name}</p>
               <p className="text-[13px] text-r-fg/50">
                 {me.code} · {prettyPhone(me.phone)}
               </p>
               <p className="mt-2 max-w-[17rem] text-[12px] text-r-fg/45">
-                Use a clear photo of your face, no cap or sunglasses. It goes on your ID card.
+                This photo is from your face scan and goes on your ID card. Call Parcela to change it.
               </p>
-              {photoError && <p className="mt-2 text-[13px] text-rose-300">{photoError}</p>}
             </div>
 
             <Group title="Account">

@@ -2,6 +2,7 @@
 
 import { useState, type ReactNode } from "react";
 import { ArrowLeft, Check, ChevronDown, Search, X } from "lucide-react";
+import { DateInput } from "@/components/ui/DateInput";
 import { cn } from "@/lib/utils";
 
 /**
@@ -222,14 +223,23 @@ export function Field({
       <FieldLabel>{label}</FieldLabel>
       <span className={FIELD_BOX}>
         {prefix && <span className="text-[16px] text-r-fg/45">{prefix}</span>}
-        <input
-          type={type}
-          value={value}
-          inputMode={inputMode}
-          placeholder={placeholder}
-          onChange={(e) => onChange(e.target.value)}
-          className="ride-input h-full w-full min-w-0 bg-transparent text-[16px] text-r-fg outline-none placeholder:text-r-fg/35"
-        />
+        {type === "date" ? (
+          <DateInput
+            value={value}
+            onChange={(e) => onChange(e.target.value)}
+            iconClassName="-right-1 text-r-fg"
+            className="ride-input h-full w-full min-w-0 bg-transparent text-[16px] text-r-fg outline-none placeholder:text-r-fg/35"
+          />
+        ) : (
+          <input
+            type={type}
+            value={value}
+            inputMode={inputMode}
+            placeholder={placeholder}
+            onChange={(e) => onChange(e.target.value)}
+            className="ride-input h-full w-full min-w-0 bg-transparent text-[16px] text-r-fg outline-none placeholder:text-r-fg/35"
+          />
+        )}
       </span>
       {hint && <span className="mt-1.5 block text-[13px] text-r-fg/50">{hint}</span>}
     </label>

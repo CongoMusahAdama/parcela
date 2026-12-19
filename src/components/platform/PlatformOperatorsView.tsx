@@ -57,6 +57,7 @@ import {
   parseTerminalNamesForCity,
 } from "@/lib/onboard-terminals";
 import { cn } from "@/lib/utils";
+import { DateInput } from "@/components/ui/DateInput";
 
 type StatusFilter = "all" | PlatformOperatorStatus;
 
@@ -1525,9 +1526,8 @@ export function PlatformOperatorsView() {
                     <label htmlFor="op-agreement-date" className={labelClass}>
                       Agreement signed on
                     </label>
-                    <input
+                    <DateInput
                       id="op-agreement-date"
-                      type="date"
                       className={inputClass}
                       value={draft.agreementDate}
                       onChange={(e) => {
@@ -1594,9 +1594,8 @@ export function PlatformOperatorsView() {
                         <label htmlFor="op-licence-paid" className={labelClass}>
                           Paid on
                         </label>
-                        <input
+                        <DateInput
                           id="op-licence-paid"
-                          type="date"
                           className={inputClass}
                           value={draft.subscriptionPaidAt || draft.agreementDate}
                           onChange={(e) =>

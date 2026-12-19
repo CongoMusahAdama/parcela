@@ -27,6 +27,7 @@ import {
   type AdminReportResult,
 } from "@/lib/admin-reports";
 import { showInfoAlert, showSuccessAlert, showValidationAlert } from "@/lib/sweetalert";
+import { DateInput } from "@/components/ui/DateInput";
 
 const PREVIEW_PAGE_SIZE = 8;
 
@@ -315,8 +316,7 @@ export function AdminReportModuleView({ moduleId }: AdminReportModuleViewProps) 
                   <span className="font-display text-[11px] font-bold uppercase tracking-wide text-muted">
                     From
                   </span>
-                  <input
-                    type="date"
+                  <DateInput
                     value={dateFrom}
                     onChange={(e) => {
                       setDateFrom(e.target.value);
@@ -329,8 +329,7 @@ export function AdminReportModuleView({ moduleId }: AdminReportModuleViewProps) 
                   <span className="font-display text-[11px] font-bold uppercase tracking-wide text-muted">
                     To
                   </span>
-                  <input
-                    type="date"
+                  <DateInput
                     value={dateTo}
                     onChange={(e) => {
                       setDateTo(e.target.value);

@@ -14,7 +14,7 @@ import {
   Min,
   MinLength,
 } from 'class-validator';
-import { DELIVERY_SIZES, DELIVERY_STATUSES, PAYMENT_METHODS } from './delivery-order.schema';
+import { DELIVERY_SIZES, DELIVERY_STATUSES, PAY_CHOICES, PAYMENT_METHODS } from './delivery-order.schema';
 
 const PHONE = /^[+0-9 ]{9,16}$/;
 
@@ -57,6 +57,9 @@ export class CreateDeliveryOrderDto {
 
   @IsOptional() @IsInt() @Min(0) @Max(100000)
   estimateHigh?: number;
+
+  @IsOptional() @IsIn(PAY_CHOICES)
+  payChoice?: (typeof PAY_CHOICES)[number];
 }
 
 export class AssignRiderDto {

@@ -31,6 +31,7 @@ import {
 import { showInfoAlert, showSuccessAlert, showValidationAlert } from "@/lib/sweetalert";
 import { ensureOperatorBrandingLoaded } from "@/lib/operators";
 import type { StaffAccount } from "@/types/staff";
+import { DateInput } from "@/components/ui/DateInput";
 import type { StaffParcelSummary } from "@/types/staff-parcel";
 
 const PREVIEW_PAGE_SIZE = 8;
@@ -293,8 +294,7 @@ export function StationReportsView({
                   <span className="font-display text-[11px] font-bold uppercase tracking-wide text-muted">
                     From
                   </span>
-                  <input
-                    type="date"
+                  <DateInput
                     value={dateFrom}
                     onChange={(e) => {
                       setDateFrom(e.target.value);
@@ -307,8 +307,7 @@ export function StationReportsView({
                   <span className="font-display text-[11px] font-bold uppercase tracking-wide text-muted">
                     To
                   </span>
-                  <input
-                    type="date"
+                  <DateInput
                     value={dateTo}
                     onChange={(e) => {
                       setDateTo(e.target.value);

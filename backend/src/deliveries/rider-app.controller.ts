@@ -27,7 +27,7 @@ import {
   RiderStepDto,
   RiderVerifyDto,
   RiderMomoChangeDto,
-  RiderPhotoDto,
+  RiderOnlineDto,
   OptionalAmountDto,
   WalletAmountDto,
   AcceptTermsDto,
@@ -124,6 +124,15 @@ export class RiderMeController {
     return this.app.logout(req.riderToken);
   }
 
+  @Post('online')
+  @HttpCode(200)
+  async setOnline(@Req() req: RiderRequest, @Body() dto: RiderOnlineDto) {
+    if (dto.online && (await this.wallets.summary(req.rider.riderId)).overCashLimit) {
+      throw new ForbiddenException('Hand in the cash you are holding before you go online.');
+    }
+    return this.app.setOnline(req.rider, dto.online);
+  }
+
   @Get('wallet')
   myWallet(@Req() req: RiderRequest) {
     return this.wallets.summary(req.rider.riderId);
@@ -172,10 +181,6 @@ export class RiderMeController {
     return this.app.requestMomoChange(req.rider, dto.network, dto.number);
   }
 
-  @Put('photo')
-  setPhoto(@Req() req: RiderRequest, @Body() dto: RiderPhotoDto) {
-    return this.app.setPhoto(req.rider, dto.image);
-  }
 
   @Put('documents')
   uploadDocument(@Req() req: RiderRequest, @Body() dto: RiderDocumentDto) {

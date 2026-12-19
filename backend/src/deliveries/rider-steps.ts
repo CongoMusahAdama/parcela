@@ -20,9 +20,8 @@ export const STEP_SPEC: Record<RiderStep, { fields: string[]; optional?: string[
   'ghana-card': { fields: ['ghanaCard'], docs: ['ghana-card-front', 'ghana-card-back'] },
   licence: { fields: ['licenceNumber', 'licenceExpiry'], docs: ['licence'] },
   bike: { fields: ['bikePlate', 'insuranceExpiry', 'roadworthyExpiry'], optional: ['bikeModel'], docs: ['bike-registration', 'insurance', 'roadworthy'] },
-  ppe: { fields: [], docs: ['ppe'] },
   momo: { fields: ['momoNetwork', 'momoNumber'], docs: [] },
-  guarantor: { fields: ['guarantorName', 'guarantorPhone', 'guarantorRelation'], docs: ['guarantor-card', 'guarantor-form'] },
+  guarantor: { fields: ['guarantorName', 'guarantorPhone', 'guarantorRelation'], docs: ['guarantor-form'] },
   face: { fields: [], docs: ['selfie'] },
 };
 

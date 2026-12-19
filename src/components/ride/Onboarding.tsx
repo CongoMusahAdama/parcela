@@ -14,7 +14,6 @@ import {
   Clock,
   FileText,
   GraduationCap,
-  HardHat,
   IdCard,
   Loader2,
   Lock,
@@ -45,7 +44,6 @@ const STEP_ICON: Record<StepId, typeof IdCard> = {
   photo: Camera,
   licence: FileText,
   bike: Bike,
-  ppe: HardHat,
   momo: Smartphone,
   guarantor: Users,
   face: ScanFace,
@@ -1001,7 +999,6 @@ const STEP_INTRO: Partial<Record<StepId, string>> = {
   "ghana-card": "Your card number and a photo of each side.",
   licence: "Your DVLA licence must cover motorbikes (Class A).",
   bike: "We need the papers for the motorbike you will deliver with.",
-  ppe: "Wear your helmet and reflective vest, and take a photo in a mirror or ask a friend.",
   momo: "Your earnings are paid only to this number, and it must be registered in your own name.",
   guarantor: "Someone who knows you well and agrees to vouch for you. We will call them.",
 };
@@ -1060,7 +1057,6 @@ export function StepForm({ step, onDone, onBack }: { step: StepId; onDone: () =>
             <Field label="Roadworthy expiry date" value={v.rw ?? "03 / 06 / 2027"} onChange={set("rw")} />
           </>
         )}
-        {step === "ppe" && <PhotoSlot label="You in your helmet and vest" hint="Your face and both items should be clear" />}
         {step === "momo" && (
           <>
             <Choice label="Network" options={["MTN MoMo", "Telecel Cash", "AT Money"]} value={v.net ?? "MTN MoMo"} onChange={set("net")} />
@@ -1079,7 +1075,6 @@ export function StepForm({ step, onDone, onBack }: { step: StepId; onDone: () =>
             <Field label="Guarantor's full name" value={v.gn ?? RIDER.guarantor.name} onChange={set("gn")} />
             <Field label="Their phone number" value={v.gp ?? RIDER.guarantor.phone} onChange={set("gp")} type="tel" inputMode="tel" />
             <Choice label="How do you know them?" options={["Parent", "Brother or sister", "Spouse", "Employer", "Other"]} value={v.rel ?? "Brother or sister"} onChange={set("rel")} />
-            <PhotoSlot label="Their Ghana Card" />
             <PhotoSlot label="Signed guarantor form" hint="Get the form from the Parcela office" />
             <p className="rounded-2xl bg-amber-400/10 p-3 text-[15px] leading-relaxed text-amber-100">
               Your guarantor agrees to pay back any cash you collect for Parcela and do not hand in.
