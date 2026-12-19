@@ -25,6 +25,8 @@ import {
 export const DEFAULT_COMMISSION = 10;
 /** Smallest withdrawal, GHS. */
 export const MIN_WITHDRAWAL = 10;
+/** Automatic payouts send anything from this amount up (Paystack's smallest transfer is GHS 1). */
+const MIN_AUTO_PAYOUT = 1;
 /** Most cash a rider may hold for Parcela, GHS. */
 export const CASH_LIMIT = 500;
 /** Ask Paystack about a withdrawal still "being sent" after this long. */
@@ -160,8 +162,16 @@ export class WalletService {
       .reduce((s, e) => s + e.amount, 0);
     // Cash owed to Parcela: a negative wallet (cash collected is more than their earnings).
     const cashOwed = balance < 0 ? round(-balance) : 0;
+    const total = (type: string, when: (e: EntrySource) => boolean = () => true) =>
+      round(live.filter((e) => e.type === type && when(e)).reduce((s, e) => s + e.amount, 0));
     return {
       balance,
+      // For the team's Revenue page: everything earned, sent to MoMo, and kept as cash.
+      deliveries: live.filter((e) => e.type === 'earning').length,
+      earnedTotal: total('earning'),
+      paidOutTotal: -total('withdrawal', (e) => e.status === 'done'),
+      cashCollected: -total('cash_held'),
+      handedIn: total('cash_handin'),
       cashOwed,
       overCashLimit: cashOwed >= CASH_LIMIT,
       earnedThisWeek: round(earnedWeek),
@@ -235,6 +245,8 @@ export class WalletService {
         by: 'system',
       });
     }
+    // Paid and delivered: the rider's share goes to their MoMo now.
+    await this.autoPayout(rider.riderId);
   }
 
   /** The rider collected the fee in cash at the door. */
@@ -305,6 +317,59 @@ export class WalletService {
     await this.collectCash(rider, orderId).catch((err) => this.logger.warn(`Cash at delivery ${order.reference}: ${String(err)}`));
   }
 
+  /**
+   * Sends a rider everything in their wallet to their MoMo, by Paystack, with no one
+   * pressing a button. Runs after each paid delivery, after a cash hand-in and once a
+   * day. Nothing happens if Paystack is off, they have no MoMo, owe cash, or a payout
+   * is already on its way (the next run picks it up).
+   */
+  async autoPayout(riderId: string) {
+    if (!this.paystack.enabled) return;
+    const rider = await this.riders.findOne({ riderId }).lean<RiderSource | null>();
+    if (!rider || rider.status !== 'active' || !rider.momoNumber || !rider.momoNetwork) return;
+    const t = this.totals(await this.linesOf(riderId));
+    if (t.pendingWithdrawals > 0 || t.balance < MIN_AUTO_PAYOUT) return;
+    try {
+      await this.withdraw(rider, t.balance, true);
+      this.logger.log(`Auto payout to ${rider.code}: GHS ${t.balance}`);
+    } catch (err) {
+      this.logger.warn(`Auto payout to ${rider.code} not sent: ${String(err)}`);
+    }
+  }
+
+  /** The team paid a rider by hand (Paystack off, or cash at the office): take it out of their wallet. */
+  async recordManualPayout(riderId: string, amount: number, by: string) {
+    const rider = await this.riderById(riderId);
+    const value = round(amount);
+    const t = this.totals(await this.linesOf(riderId));
+    if (value <= 0 || value > t.balance) throw new BadRequestException(`Up to GHS ${t.balance.toFixed(2)} can be paid out.`);
+    // Same one-at-a-time key as withdrawals, so a double click can't record it twice.
+    const reference = `HAND-${rider.code}-${randomBytes(4).toString('hex')}`;
+    const entryKey = openWithdrawalKey(riderId);
+    const added = await this.add({
+      key: entryKey,
+      riderId,
+      type: 'withdrawal',
+      amount: -value,
+      status: 'pending',
+      reference,
+      note: 'Paid by hand by the team',
+      by,
+    });
+    if (!added) throw new BadRequestException('A payout to this rider is already in progress.');
+    const entry = await this.entries.findOne({ key: entryKey }).lean<EntrySource | null>();
+    if (entry) await this.settle(entry.entryId, reference, 'done', { by });
+    return this.summary(riderId);
+  }
+
+  /** The daily run: every rider with money waiting gets it. */
+  async autoPayoutAll() {
+    if (!this.paystack.enabled) return { ran: false };
+    const riders = await this.riders.find({ status: 'active' }, { riderId: 1 }).lean<Array<{ riderId: string }>>();
+    for (const r of riders) await this.autoPayout(r.riderId);
+    return { ran: true, riders: riders.length };
+  }
+
   /* ------------------------------ rider ------------------------------ */
 
   async summary(riderId: string) {
@@ -320,11 +385,12 @@ export class WalletService {
   }
 
   /** Sends money to the rider's verified MoMo (Paystack), or queues it for the team. */
-  async withdraw(rider: RiderSource, amount: number) {
+  async withdraw(rider: RiderSource, amount: number, auto = false) {
     if (rider.status !== 'active') throw new BadRequestException('Your account is not active.');
     if (!rider.momoNumber || !rider.momoNetwork) throw new BadRequestException('Add your MoMo number first.');
     const value = round(amount);
-    if (value < MIN_WITHDRAWAL) throw new BadRequestException(`The smallest withdrawal is GHS ${MIN_WITHDRAWAL}.`);
+    const min = auto ? MIN_AUTO_PAYOUT : MIN_WITHDRAWAL;
+    if (value < min) throw new BadRequestException(`The smallest withdrawal is GHS ${min}.`);
     const before = this.totals(await this.linesOf(rider.riderId));
     if (before.balance < 0) throw new BadRequestException('Hand in the cash you owe first.');
     if (before.pendingWithdrawals > 0) throw new BadRequestException('Your last withdrawal is still being sent. Try again soon.');
@@ -341,8 +407,8 @@ export class WalletService {
       amount: -value,
       status: 'pending',
       reference,
-      note: `To ${rider.momoNetwork} ${rider.momoNumber}`,
-      by: `rider ${rider.code}`,
+      note: `${auto ? 'Paid automatically to' : 'To'} ${rider.momoNetwork} ${rider.momoNumber}`,
+      by: auto ? 'auto' : `rider ${rider.code}`,
     });
     if (!added) throw new BadRequestException('Your last withdrawal is still being sent. Try again soon.');
     const entry = await this.entries.findOne({ key: entryKey }).lean<EntrySource | null>();
@@ -420,6 +486,8 @@ export class WalletService {
       note: by.startsWith('paystack') ? 'Handed in by MoMo' : 'Handed in at the office',
       by,
     });
+    // Handing in may leave them with money to receive.
+    if (added) await this.autoPayout(riderId);
     return { added };
   }
 

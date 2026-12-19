@@ -765,6 +765,14 @@ export class DeliveriesService {
       amountDue: amountDue(row),
       goodsPayout: row.goodsPayout ?? null,
       goodsPaidAt: row.goodsPaidAt ? iso(row.goodsPaidAt) : null,
+      // How the business got its goods money: Paystack split, a Parcela transfer, or by hand.
+      goodsPaidBy: !row.goodsPayoutRef
+        ? null
+        : row.goodsPayoutRef.startsWith('split-')
+          ? 'split'
+          : row.goodsPayoutRef.startsWith('biz-')
+            ? 'transfer'
+            : 'hand',
       paymentStatus: row.paymentStatus ?? 'unpaid',
       paymentMethod: row.paymentMethod ?? null,
       payLink: row.payLink ?? null,

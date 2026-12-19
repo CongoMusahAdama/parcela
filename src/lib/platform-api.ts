@@ -407,6 +407,7 @@ export type DeliveryOrderRow = {
   amountDue?: number;
   goodsPayout?: "pending" | "paid" | null;
   goodsPaidAt?: string | null;
+  goodsPaidBy?: "split" | "transfer" | "hand" | null;
   /** "book" (the /book page) or "website" (sent by a business's own site). */
   source: string;
   businessId: string | null;
@@ -876,6 +877,31 @@ export type RiderWalletView = {
   payoutsAutomatic: boolean;
   entries: RiderWalletEntryRow[];
 };
+
+export type RiderWalletOverview = {
+  riderId: string;
+  code: string;
+  name: string;
+  balance: number;
+  cashOwed: number;
+  deliveries: number;
+  earnedTotal: number;
+  paidOutTotal: number;
+  cashCollected: number;
+  handedIn: number;
+  pendingWithdrawals: number;
+};
+
+export async function riderWalletsApi(): Promise<{ paystack: string; riders: RiderWalletOverview[] }> {
+  return apiFetch("/platform/riders/wallets");
+}
+
+export async function riderPaidByHandApi(id: string, amount: number): Promise<unknown> {
+  return apiFetch(`/platform/riders/${encodeURIComponent(id)}/wallet/paid-out`, {
+    method: "POST",
+    body: JSON.stringify({ amount, requestId: crypto.randomUUID() }),
+  });
+}
 
 export async function riderWalletApi(id: string): Promise<RiderWalletView> {
   return apiFetch(`/platform/riders/${encodeURIComponent(id)}/wallet`);

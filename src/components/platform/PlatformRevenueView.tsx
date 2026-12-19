@@ -5,10 +5,10 @@ import {
   Banknote,
   Bike,
   CheckCircle2,
+  Store,
+  Zap,
   CircleDollarSign,
-  HandCoins,
   Loader2,
-  MessageCircle,
   Percent,
   PiggyBank,
   RefreshCw,
@@ -16,11 +16,15 @@ import {
 } from "lucide-react";
 import { buildSampleOrders, SAMPLE_COMMISSION } from "@/lib/delivery-samples";
 import {
+  businessPayoutsApi,
   fetchDeliverySettingsApi,
   listDeliveryOrdersApi,
-  recordRiderPayoutApi,
+  riderPaidByHandApi,
+  riderWalletsApi,
   updateDeliverySettingsApi,
+  type BusinessPayoutSummary,
   type DeliveryOrderRow,
+  type RiderWalletOverview,
 } from "@/lib/platform-api";
 import { formatPlatformWhen } from "@/lib/platform-demo";
 import { showConfirmDialog, showSuccessAlert, showValidationAlert } from "@/lib/sweetalert";
@@ -46,17 +50,39 @@ function waNumber(phone: string) {
   return digits;
 }
 
-type RiderGroup = {
-  key: string;
-  name: string;
-  phone: string | null;
-  orders: DeliveryOrderRow[];
-  owedOrders: DeliveryOrderRow[];
-  collected: number;
-  earned: number;
-  paidOut: number;
-  owed: number;
-};
+const GOODS_BY = { split: "Paystack split", transfer: "Sent by Parcela", hand: "Paid by hand" } as const;
+
+function GoodsCell({ r }: { r: DeliveryOrderRow }) {
+  if (!r.collectGoods || !r.goodsAmount) return <span className="text-stone-400">—</span>;
+  const done = r.goodsPayout === "paid";
+  return (
+    <span>
+      <b className="font-display text-stone-900">{money(r.goodsAmount)}</b>
+      <span className={cn("block text-[10px] font-semibold", done ? "text-emerald-700" : "text-amber-700")}>
+        {done ? (r.goodsPaidBy ? GOODS_BY[r.goodsPaidBy] : "Paid") : r.goodsPayout === "pending" ? "Sending" : "Owed"}
+      </span>
+    </span>
+  );
+}
+
+function RiderCell({ r, auto }: { r: DeliveryOrderRow; auto: boolean }) {
+  const delivered = r.status === "delivered";
+  return (
+    <span>
+      <b className="font-display text-stone-900">{money(r.riderShare ?? 0)}</b>
+      {r.riderName ? <span className="text-[11px] text-stone-400"> · {r.riderName.split(" ")[0]}</span> : null}
+      <span className={cn("block text-[10px] font-semibold", delivered ? "text-emerald-700" : "text-stone-500")}>
+        {!delivered
+          ? "After delivery"
+          : r.paymentMethod === "cash"
+            ? "Kept from cash"
+            : auto
+              ? "Sent to MoMo"
+              : "In wallet"}
+      </span>
+    </span>
+  );
+}
 
 /**
  * Money from deliveries. Customers and businesses pay Parcela; Parcela keeps
@@ -72,6 +98,9 @@ export function PlatformRevenueView() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const [wallets, setWallets] = useState<RiderWalletOverview[]>([]);
+  const [paystackMode, setPaystackMode] = useState("off");
+  const [businesses, setBusinesses] = useState<BusinessPayoutSummary[]>([]);
 
   const sample = sampleRows !== null;
   const rows = sampleRows ?? liveRows;
@@ -80,8 +109,18 @@ export function PlatformRevenueView() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const [list, settings] = await Promise.all([listDeliveryOrdersApi(), fetchDeliverySettingsApi()]);
+      const [list, settings, w, biz] = await Promise.all([
+        listDeliveryOrdersApi(),
+        fetchDeliverySettingsApi(),
+        riderWalletsApi().catch(() => null),
+        businessPayoutsApi().catch(() => [] as BusinessPayoutSummary[]),
+      ]);
       setLiveRows(list);
+      if (w) {
+        setWallets(w.riders);
+        setPaystackMode(w.paystack);
+      }
+      setBusinesses(biz.filter((b) => b.paymentMode === "one-payment" || b.paidTotal > 0 || b.owed > 0));
       setLiveCommission(settings.commissionPercent);
       setError(null);
       if (list.length === 0 && process.env.NODE_ENV === "development") {
@@ -122,33 +161,19 @@ export function PlatformRevenueView() {
     [rows],
   );
 
+  const goodsOf = (r: DeliveryOrderRow) => (r.collectGoods ? (r.goodsAmount ?? 0) : 0);
   const stats = {
-    collected: sum(paidInPeriod, (r) => r.price),
+    collected: sum(paidInPeriod, (r) => (r.price ?? 0) + goodsOf(r)),
+    goods: sum(paidInPeriod, goodsOf),
     parcela: sum(paidInPeriod, (r) => r.parcelaShare),
-    paidOut: sum(paid.filter((r) => inPeriod(r.riderPaidAt)), (r) => r.riderShare),
-    owed: sum(paid.filter((r) => !r.riderPaidAt), (r) => r.riderShare),
-    toCollect: sum(toCollect, (r) => r.price ?? r.estimateHigh),
+    riders: sum(paidInPeriod, (r) => r.riderShare),
+    toCollect: sum(toCollect, (r) => (r.price ?? r.estimateHigh ?? 0) + goodsOf(r)),
   };
-
-  const riders = useMemo<RiderGroup[]>(() => {
-    const map = new Map<string, RiderGroup>();
-    for (const r of paid) {
-      const key = r.riderPhone ? r.riderPhone.replace(/\D/g, "") : "none";
-      const g =
-        map.get(key) ??
-        ({ key, name: r.riderName ?? "No rider assigned", phone: r.riderPhone, orders: [], owedOrders: [], collected: 0, earned: 0, paidOut: 0, owed: 0 } as RiderGroup);
-      g.orders.push(r);
-      g.collected += r.price ?? 0;
-      g.earned += r.riderShare ?? 0;
-      if (r.riderPaidAt) g.paidOut += r.riderShare ?? 0;
-      else {
-        g.owed += r.riderShare ?? 0;
-        g.owedOrders.push(r);
-      }
-      map.set(key, g);
-    }
-    return [...map.values()].sort((a, b) => b.owed - a.owed);
-  }, [paid]);
+  const autoPay = paystackMode !== "off";
+  const riderRows = useMemo(
+    () => wallets.slice().sort((a, b) => b.balance + b.cashOwed - (a.balance + a.cashOwed)),
+    [wallets],
+  );
 
   async function saveCommission() {
     const value = Number(commissionInput);
@@ -175,24 +200,18 @@ export function PlatformRevenueView() {
     }
   }
 
-  async function payRider(g: RiderGroup) {
-    if (g.owedOrders.length === 0) return;
+  async function paidByHand(w: RiderWalletOverview) {
+    if (w.balance <= 0) return;
     const ok = await showConfirmDialog({
-      title: `Pay ${g.name} ${money(g.owed)}?`,
-      text: `Marks ${g.owedOrders.length} deliver${g.owedOrders.length === 1 ? "y" : "ies"} as paid out. Send the money first (e.g. MoMo to ${g.phone ?? "the rider"}).`,
-      confirmText: "Mark paid out",
+      title: `Mark ${money(w.balance)} paid to ${w.name}?`,
+      text: "Send the money by MoMo first. This takes it out of their wallet.",
+      confirmText: "Mark paid",
       cancelText: "Cancel",
     });
     if (!ok) return;
-    const ids = g.owedOrders.map((r) => r.id);
-    if (sample) {
-      const now = new Date().toISOString();
-      setSampleRows((prev) => (prev ?? []).map((r) => (ids.includes(r.id) ? { ...r, riderPaidAt: now } : r)));
-      return;
-    }
-    setBusy(g.key);
+    setBusy(w.riderId);
     try {
-      await recordRiderPayoutApi(ids, true);
+      await riderPaidByHandApi(w.riderId, w.balance);
       await load();
     } catch (err) {
       await showValidationAlert({ title: "Could not save", text: err instanceof Error ? err.message : "Try again." });
@@ -202,10 +221,10 @@ export function PlatformRevenueView() {
   }
 
   const statCards = [
-    { label: "Collected by Parcela", value: stats.collected, icon: Wallet, tone: "bg-[#133f3e] text-white", sub: "text-white/60", hint: "Paid by businesses and customers" },
-    { label: `Parcela earnings (${commission}%)`, value: stats.parcela, icon: PiggyBank, tone: "bg-[#dcf3d9] text-[#133f3e]", sub: "text-[#1f7a6c]", hint: "Our share of what was collected" },
-    { label: "Owed to riders", value: stats.owed, icon: HandCoins, tone: "bg-amber-50 text-amber-950 ring-1 ring-amber-200", sub: "text-amber-700", hint: "Not paid out yet (all time)" },
-    { label: "Paid to riders", value: stats.paidOut, icon: Banknote, tone: "bg-white text-stone-900 ring-1 ring-stone-200", sub: "text-stone-500", hint: "Payouts in this period" },
+    { label: "Customers paid", value: stats.collected, icon: Wallet, tone: "bg-[#133f3e] text-white", sub: "text-white/60", hint: "Delivery fees + goods, this period" },
+    { label: "To businesses (goods)", value: stats.goods, icon: Store, tone: "bg-white text-stone-900 ring-1 ring-stone-200", sub: "text-stone-500", hint: "Goods money for one-payment shops" },
+    { label: `Parcela (${commission}%)`, value: stats.parcela, icon: PiggyBank, tone: "bg-[#dcf3d9] text-[#133f3e]", sub: "text-[#1f7a6c]", hint: "Our share of the delivery fees" },
+    { label: "To riders", value: stats.riders, icon: Banknote, tone: "bg-amber-50 text-amber-950 ring-1 ring-amber-200", sub: "text-amber-700", hint: autoPay ? "Sent to their MoMo automatically" : "Their share of the delivery fees" },
   ];
 
   return (
@@ -215,8 +234,8 @@ export function PlatformRevenueView() {
           <p className="font-display hidden text-[11px] font-bold uppercase tracking-[0.18em] text-stone-500 md:block">Money</p>
           <h1 className="font-display mt-1 hidden text-2xl font-bold tracking-tight text-stone-900 md:block">Revenue</h1>
           <p className="font-body mt-1.5 hidden max-w-2xl text-sm text-stone-600 md:block">
-            Every delivery is paid to Parcela, never to the rider. Parcela keeps {commission}% and pays the
-            rest to the rider who did the delivery.
+            Every payment is split: the goods money goes to the business, Parcela keeps {commission}% of the
+            delivery fee, and the rest goes to the rider{autoPay ? " automatically as soon as the delivery is done and paid" : ""}.
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -281,74 +300,31 @@ export function PlatformRevenueView() {
             ))}
           </div>
 
-          <div className="grid gap-4 lg:grid-cols-[1fr_320px]">
+          <div className="grid gap-4 lg:grid-cols-[1fr_320px] lg:items-start">
+            <div className="space-y-4">
             {/* Rider payouts */}
             <section className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
               <div className="flex items-center justify-between gap-3 border-b border-stone-100 px-4 py-3.5">
                 <h2 className="font-display flex items-center gap-2 text-sm font-bold text-stone-900">
-                  <Bike className="size-4 text-stone-400" /> Rider payouts
+                  <Bike className="size-4 text-stone-400" /> Rider pay
                 </h2>
-                <span className="font-body text-[11px] text-stone-500">From paid deliveries</span>
+                <span
+                  className={cn(
+                    "font-display inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase",
+                    autoPay ? "bg-emerald-100 text-emerald-800" : "bg-stone-100 text-stone-600",
+                  )}
+                >
+                  {autoPay ? <><Zap className="size-3" /> Automatic{paystackMode === "test" ? " (test mode)" : ""}</> : "Paid by hand (Paystack off)"}
+                </span>
               </div>
-              {riders.length === 0 ? (
-                <p className="font-body px-4 py-10 text-center text-sm text-stone-500">
-                  No paid deliveries yet. Record payments on the Deliveries page.
-                </p>
+              {riderRows.length === 0 ? (
+                <p className="font-body px-4 py-10 text-center text-sm text-stone-500">No rider earnings yet.</p>
               ) : (
-                <>
-                <ul className="divide-y divide-stone-100 md:hidden">
-                  {riders.map((g) => (
-                    <li key={g.key} className={cn("border-l-4 px-3.5 py-3", g.owed > 0 ? "border-l-amber-400" : "border-l-emerald-500")}>
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <p className="font-display truncate text-sm font-bold text-stone-900">{g.name}</p>
-                          <p className="font-body text-[11px] text-stone-500">
-                            {g.orders.length} deliver{g.orders.length === 1 ? "y" : "ies"} · share {money(g.earned)} · paid {money(g.paidOut)}
-                          </p>
-                        </div>
-                        <span
-                          className={cn(
-                            "font-display shrink-0 rounded-md px-2 py-0.5 text-xs font-bold",
-                            g.owed > 0 ? "bg-amber-100 text-amber-900" : "bg-emerald-100 text-emerald-800",
-                          )}
-                        >
-                          {g.owed > 0 ? `Owed ${money(g.owed)}` : "Settled"}
-                        </span>
-                      </div>
-                      {(g.phone || (g.owed > 0 && g.key !== "none")) && (
-                        <div className="mt-2.5 flex gap-2">
-                          {g.phone && (
-                            <a
-                              href={`https://wa.me/${waNumber(g.phone)}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="flex size-10 shrink-0 items-center justify-center rounded-xl border border-emerald-200 bg-emerald-50 text-emerald-800"
-                              aria-label={`WhatsApp ${g.name}`}
-                            >
-                              <MessageCircle className="size-4" />
-                            </a>
-                          )}
-                          {g.owed > 0 && g.key !== "none" && (
-                            <button
-                              type="button"
-                              disabled={busy === g.key}
-                              onClick={() => void payRider(g)}
-                              className="font-display inline-flex h-10 flex-1 items-center justify-center gap-1.5 rounded-xl bg-emerald-700 text-sm font-bold text-white disabled:opacity-60"
-                            >
-                              {busy === g.key ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />}
-                              Pay {money(g.owed)}
-                            </button>
-                          )}
-                        </div>
-                      )}
-                    </li>
-                  ))}
-                </ul>
-                <div className="hidden overflow-x-auto md:block">
-                  <table className="w-full min-w-[640px] text-left">
+                <div className="overflow-x-auto">
+                  <table className="w-full min-w-[620px] text-left">
                     <thead>
                       <tr className="bg-stone-50">
-                        {["Rider", "Deliveries", "Collected", "Rider's share", "Paid out", "Owed", ""].map((h, i) => (
+                        {["Rider", "Deliveries", "Earned", "Sent to MoMo", "Waiting", "Cash to hand in", ""].map((h, i) => (
                           <th key={i} className="font-display px-3 py-2.5 text-[10px] font-bold uppercase tracking-[0.14em] text-stone-500 first:pl-4">
                             {h}
                           </th>
@@ -356,60 +332,94 @@ export function PlatformRevenueView() {
                       </tr>
                     </thead>
                     <tbody>
-                      {riders.map((g) => (
-                        <tr key={g.key} className={cn("border-t border-stone-100 border-l-4", g.owed > 0 ? "border-l-amber-400" : "border-l-emerald-500")}>
-                          <td className="px-3 py-3 pl-4">
-                            <p className="font-display text-sm font-bold text-stone-900">{g.name}</p>
-                            {g.phone && <p className="font-body text-[11px] text-stone-500">{g.phone}</p>}
-                          </td>
-                          <td className="font-body px-3 py-3 text-sm text-stone-700">{g.orders.length}</td>
-                          <td className="font-body px-3 py-3 text-sm text-stone-700">{money(g.collected)}</td>
-                          <td className="font-display px-3 py-3 text-sm font-bold text-stone-900">{money(g.earned)}</td>
-                          <td className="font-body px-3 py-3 text-sm text-emerald-700">{money(g.paidOut)}</td>
-                          <td className="px-3 py-3">
-                            <span
-                              className={cn(
-                                "font-display inline-flex rounded-md px-2 py-0.5 text-xs font-bold",
-                                g.owed > 0 ? "bg-amber-100 text-amber-900" : "bg-emerald-100 text-emerald-800",
+                      {riderRows.map((w) => {
+                        const waiting = Math.max(0, w.balance) + w.pendingWithdrawals;
+                        return (
+                          <tr key={w.riderId} className="border-t border-stone-100">
+                            <td className="px-3 py-3 pl-4">
+                              <p className="font-display text-sm font-bold text-stone-900">{w.name}</p>
+                              <p className="font-body text-[11px] text-stone-500">{w.code}</p>
+                            </td>
+                            <td className="font-body px-3 py-3 text-sm text-stone-700">{w.deliveries}</td>
+                            <td className="font-display px-3 py-3 text-sm font-bold text-stone-900">{money(w.earnedTotal)}</td>
+                            <td className="font-body px-3 py-3 text-sm text-emerald-700">{money(w.paidOutTotal)}</td>
+                            <td className="font-body px-3 py-3 text-sm text-stone-700">
+                              {waiting > 0 ? money(waiting) : "—"}
+                              {w.pendingWithdrawals > 0 && <span className="block text-[10px] text-stone-400">sending now</span>}
+                            </td>
+                            <td className="px-3 py-3">
+                              {w.cashOwed > 0 ? (
+                                <span className="font-display rounded-md bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-900">{money(w.cashOwed)}</span>
+                              ) : (
+                                <span className="font-body text-xs text-stone-400">—</span>
                               )}
-                            >
-                              {g.owed > 0 ? money(g.owed) : "Settled"}
-                            </span>
-                          </td>
-                          <td className="px-3 py-3">
-                            <div className="flex justify-end gap-1.5">
-                              {g.phone && (
-                                <a
-                                  href={`https://wa.me/${waNumber(g.phone)}`}
-                                  target="_blank"
-                                  rel="noopener noreferrer"
-                                  className="rounded-lg border border-emerald-200 bg-emerald-50 p-1.5 text-emerald-800"
-                                  aria-label={`WhatsApp ${g.name}`}
-                                >
-                                  <MessageCircle className="size-3.5" />
-                                </a>
-                              )}
-                              {g.owed > 0 && g.key !== "none" && (
+                            </td>
+                            <td className="px-3 py-3 text-right">
+                              {!autoPay && w.balance > 0 && w.pendingWithdrawals === 0 && (
                                 <button
                                   type="button"
-                                  disabled={busy === g.key}
-                                  onClick={() => void payRider(g)}
-                                  className="font-display inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-emerald-700 px-2.5 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-800 disabled:opacity-60"
+                                  disabled={busy === w.riderId}
+                                  onClick={() => void paidByHand(w)}
+                                  className="font-display inline-flex items-center gap-1 whitespace-nowrap rounded-lg bg-emerald-700 px-2.5 py-1.5 text-[11px] font-bold text-white disabled:opacity-60"
                                 >
-                                  {busy === g.key ? <Loader2 className="size-3 animate-spin" /> : <CheckCircle2 className="size-3" />}
-                                  Pay {money(g.owed)}
+                                  {busy === w.riderId ? <Loader2 className="size-3 animate-spin" /> : <CheckCircle2 className="size-3" />}
+                                  Paid by hand
                                 </button>
                               )}
-                            </div>
-                          </td>
-                        </tr>
-                      ))}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
                 </div>
-                </>
               )}
+              <p className="font-body border-t border-stone-100 px-4 py-2.5 text-[11px] text-stone-500">
+                {autoPay
+                  ? "Each rider's share goes to their MoMo by itself once a delivery is done and paid. Cash orders: the rider keeps their share from the cash and hands in the rest."
+                  : "Paystack is off, so send riders their money by MoMo and tap Paid by hand."}
+              </p>
             </section>
+
+            {/* Business payouts */}
+            {businesses.length > 0 && (
+              <section className="overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm">
+                <div className="flex items-center justify-between gap-3 border-b border-stone-100 px-4 py-3.5">
+                  <h2 className="font-display flex items-center gap-2 text-sm font-bold text-stone-900">
+                    <Store className="size-4 text-stone-400" /> Business goods money
+                  </h2>
+                  <span className="font-body text-[11px] text-stone-500">One-payment businesses</span>
+                </div>
+                <ul className="divide-y divide-stone-100">
+                  {businesses.map((b) => (
+                    <li key={b.businessId} className="flex flex-wrap items-center justify-between gap-2 px-4 py-3">
+                      <div className="min-w-0">
+                        <p className="font-display truncate text-sm font-bold text-stone-900">{b.name}</p>
+                        <p className="font-body text-[11px] text-stone-500">
+                          Paid so far {money(b.paidTotal)}
+                          {b.lastPaidAt ? ` · last ${formatPlatformWhen(b.lastPaidAt)}` : ""}
+                        </p>
+                      </div>
+                      <div className="flex flex-wrap gap-1.5">
+                        {b.owed > 0 && (
+                          <span className="font-display rounded-md bg-amber-100 px-2 py-0.5 text-xs font-bold text-amber-900">Owed {money(b.owed)}</span>
+                        )}
+                        {b.pending > 0 && (
+                          <span className="font-display rounded-md bg-sky-100 px-2 py-0.5 text-xs font-bold text-sky-900">Sending {money(b.pending)}</span>
+                        )}
+                        {b.waiting > 0 && (
+                          <span className="font-display rounded-md bg-stone-100 px-2 py-0.5 text-xs font-bold text-stone-700">Customer to pay {money(b.waiting)}</span>
+                        )}
+                        {b.owed === 0 && b.pending === 0 && (
+                          <span className="font-display rounded-md bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-800">Up to date</span>
+                        )}
+                      </div>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+            </div>
 
             <div className="space-y-4">
               {/* Commission */}
@@ -498,7 +508,7 @@ export function PlatformRevenueView() {
                     <li key={r.id} className="px-3.5 py-3">
                       <div className="flex items-center justify-between gap-2">
                         <p className="font-display text-sm font-bold text-stone-900">{r.reference}</p>
-                        <p className="font-display text-sm font-bold text-stone-900">{money(r.price ?? 0)}</p>
+                        <p className="font-display text-sm font-bold text-stone-900">{money((r.price ?? 0) + goodsOf(r))}</p>
                       </div>
                       <div className="mt-0.5 flex items-center justify-between gap-2">
                         <p className="font-body min-w-0 truncate text-xs text-stone-500">
@@ -512,16 +522,13 @@ export function PlatformRevenueView() {
                         <span className="text-stone-500">
                           Parcela <b className="font-display text-[#1f7a6c]">{money(r.parcelaShare ?? 0)}</b>
                         </span>
+                        {r.collectGoods && r.goodsAmount ? (
+                          <span className="text-stone-500">
+                            Business <GoodsCell r={r} />
+                          </span>
+                        ) : null}
                         <span className="text-stone-500">
-                          {r.riderName ? r.riderName.split(" ")[0] : "Rider"} <b className="font-display text-stone-800">{money(r.riderShare ?? 0)}</b>
-                        </span>
-                        <span
-                          className={cn(
-                            "font-display rounded-md px-1.5 py-0.5 text-[10px] font-bold uppercase",
-                            r.riderPaidAt ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900",
-                          )}
-                        >
-                          {r.riderPaidAt ? "Paid out" : "Owed"}
+                          Rider <RiderCell r={r} auto={autoPay} />
                         </span>
                       </div>
                     </li>
@@ -531,7 +538,7 @@ export function PlatformRevenueView() {
                 <table className="w-full min-w-[760px] text-left">
                   <thead>
                     <tr className="bg-stone-50">
-                      {["Paid", "Order", "Business", "Method", "Price", "Parcela", "Rider", "Rider payout"].map((h) => (
+                      {["Paid", "Order", "Business", "Method", "Customer paid", "Goods → business", "Parcela", "Rider"].map((h) => (
                         <th key={h} className="font-display px-3 py-2.5 text-[10px] font-bold uppercase tracking-[0.14em] text-stone-500 first:pl-4">
                           {h}
                         </th>
@@ -552,21 +559,13 @@ export function PlatformRevenueView() {
                               {r.paymentMethod ? METHOD_LABEL[r.paymentMethod] : "—"}
                             </span>
                           </td>
-                          <td className="font-display px-3 py-2.5 text-sm font-bold text-stone-900">{money(r.price ?? 0)}</td>
-                          <td className="font-display px-3 py-2.5 text-sm font-bold text-[#1f7a6c]">{money(r.parcelaShare ?? 0)}</td>
-                          <td className="font-body px-3 py-2.5 text-sm text-stone-700">
-                            {money(r.riderShare ?? 0)}
-                            {r.riderName ? <span className="text-[11px] text-stone-400"> · {r.riderName.split(" ")[0]}</span> : null}
+                          <td className="font-display px-3 py-2.5 text-sm font-bold text-stone-900">{money((r.price ?? 0) + goodsOf(r))}</td>
+                          <td className="font-body px-3 py-2.5 text-sm">
+                            <GoodsCell r={r} />
                           </td>
-                          <td className="px-3 py-2.5">
-                            <span
-                              className={cn(
-                                "font-display rounded-md px-2 py-0.5 text-[10px] font-bold uppercase",
-                                r.riderPaidAt ? "bg-emerald-100 text-emerald-800" : "bg-amber-100 text-amber-900",
-                              )}
-                            >
-                              {r.riderPaidAt ? "Paid out" : "Owed"}
-                            </span>
+                          <td className="font-display px-3 py-2.5 text-sm font-bold text-[#1f7a6c]">{money(r.parcelaShare ?? 0)}</td>
+                          <td className="font-body px-3 py-2.5 text-sm">
+                            <RiderCell r={r} auto={autoPay} />
                           </td>
                         </tr>
                       ))}

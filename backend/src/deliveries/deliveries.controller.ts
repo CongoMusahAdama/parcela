@@ -556,6 +556,16 @@ export class PlatformRidersController {
     return this.wallet.riderWallet(id);
   }
 
+  /** The team paid a rider by hand (when Paystack is off): take it out of their wallet. */
+  @Post(':id/wallet/paid-out')
+  async paidOutByHand(@Param('id') id: string, @Body() dto: OfficeHandInDto, @Req() req: PlatformRequest) {
+    const result = await this.wallet.recordManualPayout(id, dto.amount, req.platform.admin.email);
+    await this.audit
+      .record({ action: 'Rider paid by hand', detail: `${id}: GHS ${dto.amount}`, actorEmail: req.platform.admin.email })
+      .catch(() => undefined);
+    return result;
+  }
+
   /** A withdrawal waiting to be paid by hand: mark it sent, or failed. */
   @Post('wallet/withdrawals/:entryId')
   async settleWithdrawal(@Param('entryId') entryId: string, @Body() dto: SettleWithdrawalDto, @Req() req: PlatformRequest) {

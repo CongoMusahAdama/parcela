@@ -79,16 +79,22 @@ export class PaystackWebhookController {
 @Controller('payments/business-payouts')
 @SkipThrottle()
 export class BusinessPayoutCronController {
-  constructor(private readonly payouts: BusinessPayoutsService) {}
+  constructor(
+    private readonly payouts: BusinessPayoutsService,
+    private readonly wallet: WalletService,
+  ) {}
 
   @Get('run')
-  run(@Headers('authorization') auth?: string) {
+  async run(@Headers('authorization') auth?: string) {
     const secret = (process.env.CRON_SECRET ?? '').trim();
     const given = Buffer.from(auth ?? '');
     const wanted = Buffer.from(`Bearer ${secret}`);
     if (!secret || given.length !== wanted.length || !timingSafeEqual(given, wanted)) {
       throw new ForbiddenException('Not allowed.');
     }
-    return this.payouts.runDaily();
+    // Businesses their goods money, then riders anything still waiting in their wallets.
+    const businesses = await this.payouts.runDaily();
+    const riders = await this.wallet.autoPayoutAll();
+    return { businesses, riders };
   }
 }
