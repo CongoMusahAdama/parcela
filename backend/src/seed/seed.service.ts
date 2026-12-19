@@ -35,7 +35,8 @@ export class SeedService implements OnModuleInit {
 
   async onModuleInit() {
     if (this.config.get<boolean>('seed.onStartup') !== false) {
-      await this.seedAll();
+      // In the background, so a cold start answers requests without waiting for it.
+      void this.seedAll().catch((err) => this.logger.error(`Seed failed: ${String(err)}`));
     }
   }
 

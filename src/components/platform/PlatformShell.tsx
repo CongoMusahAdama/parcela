@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, useEffect, useLayoutEffect, useState } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useState } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { Menu } from "lucide-react";
 import { PlatformSidebar } from "@/components/platform/PlatformSidebar";
@@ -19,6 +19,27 @@ import { showConfirmDialog, showInfoAlert, showSuccessAlert } from "@/lib/sweeta
 import { useInactivityLogout } from "@/hooks/use-inactivity-logout";
 import { useSessionValidation } from "@/hooks/use-session-validation";
 import type { PlatformSession } from "@/types/platform";
+
+/** Last good session for this tab, so a reload shows the page at once while it is re-checked. */
+const SESSION_CACHE_KEY = "parcela.platform.session";
+
+function cachedSession(): PlatformSession | null {
+  try {
+    const raw = window.sessionStorage.getItem(SESSION_CACHE_KEY);
+    return raw ? (JSON.parse(raw) as PlatformSession) : null;
+  } catch {
+    return null;
+  }
+}
+
+function rememberSession(next: PlatformSession | null) {
+  try {
+    if (next) window.sessionStorage.setItem(SESSION_CACHE_KEY, JSON.stringify(next));
+    else window.sessionStorage.removeItem(SESSION_CACHE_KEY);
+  } catch {
+    // Private mode etc.: just no instant reload.
+  }
+}
 
 const PlatformSessionContext = createContext<PlatformSession | null>(null);
 const PlatformSessionSetterContext = createContext<(next: PlatformSession) => void>(() => undefined);
@@ -83,16 +104,28 @@ function PlatformShellContent({
 export function PlatformShell({ children: _children }: { children: React.ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const [session, setSession] = useState<PlatformSession | null>(null);
+  const [session, setSessionState] = useState<PlatformSession | null>(null);
+  const setSession = useCallback((next: PlatformSession | null) => {
+    rememberSession(next);
+    setSessionState(next);
+  }, []);
   const [ready, setReady] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
 
   useLayoutEffect(() => {
     let cancelled = false;
+    // Show the page straight away from this tab's last session; the check below still runs.
+    const cached = cachedSession();
+    if (cached) {
+      setSessionState(cached);
+      setReady(true);
+    }
     void (async () => {
       const current = await restorePlatformSession();
       if (cancelled) return;
       if (!current) {
+        setSession(null);
+        setReady(false);
         router.replace("/platform/login");
         return;
       }
@@ -102,7 +135,7 @@ export function PlatformShell({ children: _children }: { children: React.ReactNo
     return () => {
       cancelled = true;
     };
-  }, [router]);
+  }, [router, setSession]);
 
   useEffect(() => {
     setMobileNavOpen(false);

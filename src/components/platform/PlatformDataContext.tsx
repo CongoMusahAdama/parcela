@@ -56,6 +56,8 @@ type PlatformDataContextValue = {
   refreshing: boolean;
   error: string | null;
   refresh: (options?: { silent?: boolean }) => Promise<void>;
+  /** Starts the first load; called by usePlatformData, so pages that never use it don't pay for it. */
+  requestLoad: () => void;
   createOperator: (payload: CreateTransportOperatorPayload) => Promise<CreateTransportOperatorResult>;
   updateOperator: (
     operatorId: string,
@@ -159,9 +161,12 @@ export function PlatformDataProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  // Loaded only once a page actually uses this data (the delivery pages don't).
+  const [wanted, setWanted] = useState(false);
+  const requestLoad = useCallback(() => setWanted(true), []);
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    if (wanted) void refresh();
+  }, [wanted, refresh]);
 
   const afterMutation = useCallback(
     (updatedOperator?: PlatformOperatorRow) => {
@@ -186,6 +191,7 @@ export function PlatformDataProvider({ children }: { children: ReactNode }) {
       refreshing,
       error,
       refresh,
+      requestLoad,
       async createOperator(payload) {
         const row = await createTransportOperatorApi(payload);
         afterMutation(row);
@@ -276,6 +282,7 @@ export function PlatformDataProvider({ children }: { children: ReactNode }) {
       refreshing,
       error,
       refresh,
+      requestLoad,
       afterMutation,
     ],
   );
@@ -283,10 +290,23 @@ export function PlatformDataProvider({ children }: { children: ReactNode }) {
   return <PlatformDataContext.Provider value={value}>{children}</PlatformDataContext.Provider>;
 }
 
+/** The shared data without starting a load (for wrappers that only check its status). */
+export function usePlatformDataStatus() {
+  const context = useContext(PlatformDataContext);
+  if (!context) {
+    throw new Error("usePlatformDataStatus must be used within PlatformDataProvider");
+  }
+  return context;
+}
+
 export function usePlatformData() {
   const context = useContext(PlatformDataContext);
   if (!context) {
     throw new Error("usePlatformData must be used within PlatformDataProvider");
   }
+  const { requestLoad } = context;
+  useEffect(() => {
+    requestLoad();
+  }, [requestLoad]);
   return context;
 }

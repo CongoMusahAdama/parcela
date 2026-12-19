@@ -216,7 +216,7 @@ export class PgQuery implements PromiseLike<any> {
       const projection = parseProjection(this.projection);
       return rows.map((r) => (this.isLean ? applyProjection(r.obj, projection) : r.doc));
     }
-    let rows = await this.model._load(this.filter);
+    let rows = await this.model._load(this.filter, this.sqlFields(sort));
     if (sort.length) {
       rows = [...rows].sort((a, b) => {
         for (const [path, dir] of sort) {
@@ -235,6 +235,20 @@ export class PgQuery implements PromiseLike<any> {
     return this.single ? (out[0] ?? null) : out;
   }
 
+  /**
+   * For a lean query that lists the fields it wants, the top-level fields to read
+   * (those, plus any the filter or sort looks at); undefined to read whole rows.
+   */
+  private sqlFields(sort: Array<[string, number]>): string[] | undefined {
+    if (!this.isLean) return undefined;
+    const projection = parseProjection(this.projection);
+    if (!projection?.include.length || projection.exclude.some((p) => p !== '_id')) return undefined;
+    const filterKeys = Object.keys(this.filter ?? {});
+    if (filterKeys.some((k) => k.startsWith('$'))) return undefined;
+    const tops = [...projection.include, ...filterKeys, ...sort.map(([path]) => path)].map((p) => p.split('.')[0]!);
+    return [...new Set(tops)];
+  }
+
   then<TResult1 = any, TResult2 = never>(
     onfulfilled?: ((value: any) => TResult1 | PromiseLike<TResult1>) | null,
     onrejected?: ((reason: any) => TResult2 | PromiseLike<TResult2>) | null,
@@ -245,6 +259,23 @@ export class PgQuery implements PromiseLike<any> {
   catch<TResult = never>(onrejected?: ((reason: any) => TResult | PromiseLike<TResult>) | null) {
     return this.exec().catch(onrejected);
   }
+}
+
+/** Tables and indexes already in the database, read once per pool (null if that read fails). */
+const relationsByPool = new WeakMap<Pool, Promise<Set<string> | null>>();
+function existingRelations(pool: Pool) {
+  let found = relationsByPool.get(pool);
+  if (!found) {
+    found = pool
+      .query<{ relname: string }>(
+        `SELECT c.relname FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
+         WHERE n.nspname = current_schema() AND c.relkind IN ('r', 'i')`,
+      )
+      .then((r) => new Set(r.rows.map((row) => row.relname)))
+      .catch(() => null);
+    relationsByPool.set(pool, found);
+  }
+  return found;
 }
 
 export class PgModel {
@@ -327,6 +358,17 @@ export class PgModel {
   /* ----------------------------------------------------------- setup */
 
   private async init() {
+    // One shared look at what already exists, instead of ~3 DDL statements per
+    // table on every cold start. Anything missing is still created below.
+    const have = await existingRelations(this.pool);
+    const uniqueName = (path: string) => `${this.collectionName}_${path}_key`.toLowerCase().slice(0, 63);
+    if (
+      have?.has(this.collectionName) &&
+      have.has(`${this.collectionName}_doc_gin`) &&
+      this.uniquePaths.every((p) => have.has(uniqueName(p)))
+    ) {
+      return;
+    }
     await this.pool.query(
       `CREATE TABLE IF NOT EXISTS ${this.table} (
          id text PRIMARY KEY,
@@ -454,11 +496,17 @@ export class PgModel {
     return result.rows.map((row) => this.hydrate(row.doc as AnyObj));
   }
 
-  async _load(filter: AnyObj | undefined): Promise<Loaded[]> {
+  async _load(filter: AnyObj | undefined, fields?: string[]): Promise<Loaded[]> {
     await this.ensureReady();
     const casted = objectIdsToStrings(this.castFilter(filter)) as AnyObj;
     const { where, params } = this.pushdown(casted);
-    const result = await this.sql(`SELECT doc FROM ${this.table} ${where} ORDER BY seq`, params);
+    // Only some top-level fields wanted: let Postgres leave the rest (e.g. photos) behind.
+    let select = 'doc';
+    if (fields?.length) {
+      params.push(['_id', ...fields]);
+      select = `(SELECT coalesce(jsonb_object_agg(e.key, e.value), '{}'::jsonb) FROM jsonb_each(doc) e WHERE e.key = ANY($${params.length}::text[])) AS doc`;
+    }
+    const result = await this.sql(`SELECT ${select} FROM ${this.table} ${where} ORDER BY seq`, params);
     const loaded = result.rows.map((row) => this.hydrate(row.doc as AnyObj));
     if (Object.keys(casted).length === 0) return loaded;
     const matcher = new MingoQuery(casted);

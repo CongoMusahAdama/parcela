@@ -1,9 +1,9 @@
 "use client";
 
-import type { ComponentType } from "react";
+import { useEffect, type ComponentType } from "react";
 import dynamic from "next/dynamic";
 import { AlertCircle, RefreshCw } from "lucide-react";
-import { usePlatformData } from "@/components/platform/PlatformDataContext";
+import { usePlatformDataStatus } from "@/components/platform/PlatformDataContext";
 import { usePlatformNav } from "@/components/platform/PlatformNavContext";
 import { PlatformViewLoader } from "@/components/platform/PlatformViewLoader";
 import { PLATFORM_NAV_ITEMS } from "@/lib/platform-nav";
@@ -118,16 +118,30 @@ const PLATFORM_VIEWS: Record<string, ComponentType> = {
   "/platform/audit": PlatformAuditView,
 };
 
+/** Pages built on the shared operators/users/audit data; the others load their own and open at once. */
+const WORKSPACE_PATHS = new Set([
+  "/platform/dashboard",
+  "/platform/operators",
+  "/platform/hq-admins",
+  "/platform/users",
+  "/platform/audit",
+]);
+
 export function PlatformMainView() {
   const { activePath } = usePlatformNav();
-  const { loading, error, refresh } = usePlatformData();
+  const { loading, error, refresh, requestLoad } = usePlatformDataStatus();
   const View = PLATFORM_VIEWS[activePath];
+  const needsWorkspace = !View || WORKSPACE_PATHS.has(activePath);
 
-  if (loading && !error) {
+  useEffect(() => {
+    if (needsWorkspace) requestLoad();
+  }, [needsWorkspace, requestLoad]);
+
+  if (needsWorkspace && loading && !error) {
     return <PlatformViewLoader message="Syncing platform workspace" />;
   }
 
-  if (error) {
+  if (needsWorkspace && error) {
     return (
       <div className="flex min-h-full flex-col items-center justify-center gap-4 px-6 py-16 text-center">
         <div className="flex size-12 items-center justify-center rounded-2xl bg-rose-50 text-rose-600">

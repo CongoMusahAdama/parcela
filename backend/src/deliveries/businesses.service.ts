@@ -100,7 +100,12 @@ export class BusinessesService implements OnModuleInit {
   }
 
   /** Hash + seal any plain-text keys left from before, and give every business a booking link. */
-  async onModuleInit() {
+  onModuleInit() {
+    // In the background, so a cold start answers requests without waiting for it.
+    void this.backfill().catch((err) => this.logger.warn(`Business backfill: ${String(err)}`));
+  }
+
+  private async backfill() {
     const rows = await this.businesses.find().lean<BusinessSource[]>();
     for (const row of rows) {
       const set: Record<string, unknown> = {};
