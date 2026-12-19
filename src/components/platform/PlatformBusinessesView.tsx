@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Rocket,
   Search,
+  Pencil,
   Store,
   UserRound,
 } from "lucide-react";
@@ -130,6 +131,11 @@ function ProgressBar({ type, checklist }: { type: SetupType; checklist: string[]
 }
 
 type BusinessPatch = {
+  name?: string;
+  contactName?: string;
+  phone?: string;
+  email?: string;
+  storeLink?: string;
   status?: BusinessStatus;
   checklist?: string[];
   notes?: string;
@@ -137,6 +143,89 @@ type BusinessPatch = {
   address?: string;
   pickupPoints?: PickupPoint[];
 } & PaymentSetup;
+
+/** Name, contact person, phone, email and website of a business, editable. */
+function BusinessInfoCard({ business, saving, onSave }: { business: DeliveryBusinessRow; saving: boolean; onSave: (patch: BusinessPatch) => void }) {
+  const pick = () => ({
+    name: business.name,
+    contactName: business.contactName ?? "",
+    phone: business.phone,
+    email: business.email ?? "",
+    storeLink: business.storeLink ?? "",
+  });
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(pick);
+  const field = "font-body h-10 w-full rounded-lg border border-stone-200 bg-stone-50 px-3 text-sm text-stone-900 outline-none focus:border-stone-400 focus:bg-white";
+  const lbl = "font-display mb-1 block text-[10px] font-bold uppercase tracking-wide text-stone-500";
+  const rows: [keyof ReturnType<typeof pick>, string, string][] = [
+    ["name", "Business name", "text"],
+    ["contactName", "Contact person", "text"],
+    ["phone", "Phone", "tel"],
+    ["email", "Email", "email"],
+    ["storeLink", "Website or shop link", "url"],
+  ];
+
+  async function save() {
+    if (draft.name.trim().length < 2) {
+      await showValidationAlert({ title: "Check the name", text: "Enter the business name." });
+      return;
+    }
+    const before = pick();
+    const patch: BusinessPatch = {};
+    for (const [key] of rows) if (draft[key].trim() !== before[key]) patch[key] = draft[key].trim();
+    if (Object.keys(patch).length) onSave(patch);
+    setEditing(false);
+  }
+
+  return (
+    <div className="rounded-xl border border-stone-200 bg-white p-4">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="font-display flex items-center gap-1.5 text-sm font-bold text-stone-900">
+          <Store className="size-4 text-stone-400" /> Business details
+        </h3>
+        {!editing && (
+          <button
+            type="button"
+            onClick={() => {
+              setDraft(pick());
+              setEditing(true);
+            }}
+            className="font-display inline-flex items-center gap-1 rounded-lg border border-stone-200 px-2.5 py-1 text-[11px] font-bold text-stone-700 hover:bg-stone-50"
+          >
+            <Pencil className="size-3" /> Edit
+          </button>
+        )}
+      </div>
+      {editing ? (
+        <div className="mt-3 grid gap-2.5 sm:grid-cols-2">
+          {rows.map(([key, text, type]) => (
+            <label key={key} className={key === "storeLink" ? "sm:col-span-2" : undefined}>
+              <span className={lbl}>{text}</span>
+              <input type={type} value={draft[key]} onChange={(e) => setDraft((d) => ({ ...d, [key]: e.target.value }))} className={field} />
+            </label>
+          ))}
+          <div className="flex justify-end gap-2 sm:col-span-2">
+            <button type="button" onClick={() => setEditing(false)} className="font-display rounded-lg border border-stone-200 px-3 py-1.5 text-xs font-bold text-stone-600">
+              Cancel
+            </button>
+            <button type="button" disabled={saving} onClick={() => void save()} className="font-display rounded-lg bg-stone-900 px-3 py-1.5 text-xs font-bold text-white disabled:opacity-60">
+              Save
+            </button>
+          </div>
+        </div>
+      ) : (
+        <dl className="font-body mt-2.5 grid gap-x-4 gap-y-1.5 text-sm sm:grid-cols-2">
+          {rows.map(([key, text]) => (
+            <div key={key} className={key === "storeLink" ? "sm:col-span-2" : undefined}>
+              <dt className="text-[11px] text-stone-500">{text}</dt>
+              <dd className="truncate font-semibold text-stone-800">{(business[key] as string | null) || "—"}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+    </div>
+  );
+}
 
 /** Checklist, pickup places, status and setup guide for one business. */
 function BusinessDetails({
@@ -219,6 +308,7 @@ function BusinessDetails({
       </div>
 
       <div className="space-y-3">
+        <BusinessInfoCard business={business} saving={saving} onSave={onSave} />
         <BusinessPaymentCard business={business} sample={sample} saving={saving} onSave={onSave} />
         <BusinessContractCard onPreview={() => setReading(true)} />
         {reading && (

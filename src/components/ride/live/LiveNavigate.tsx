@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { ArrowUp, CornerUpLeft, CornerUpRight, ExternalLink, LocateOff, MapPin, Phone, RotateCw, Store, Volume2, VolumeX, X } from "lucide-react";
-import { metresBetween, setVoiceOn, speak, useRoute, voiceOn, type LatLng, type Step } from "@/components/ride/route";
+import { metresBetween, setVoiceOn, speak, useTripRoute, voiceOn, type LatLng, type Step } from "@/components/ride/route";
 
 const LiveMap = dynamic(() => import("@/components/ride/live/LiveMapInner").then((m) => m.LiveMapInner), {
   ssr: false,
@@ -83,8 +83,7 @@ export function LiveNavigate({
 }) {
   const target = leg === "pickup" ? pickup : drop;
   const from = rider ?? (leg === "drop" ? pickup : null);
-  const fallback: LatLng = target ?? pickup ?? drop ?? [4.9, -1.76];
-  const route = useRoute(from ?? fallback, target ?? fallback);
+  const route = useTripRoute(rider, leg === "drop" ? pickup : null, target);
   const steps = from && target ? route.steps : NO_STEPS;
   const [i, setI] = useState(1);
   const [muted, setMuted] = useState(() => !voiceOn());
@@ -144,7 +143,7 @@ export function LiveNavigate({
   return (
     <div className="ride-keep-dark fixed inset-0 z-50 bg-r-app text-r-fg">
       <div className="absolute inset-0">
-        <LiveMap rider={rider} pickup={pickup} drop={drop} leg={leg} recenter={0} follow />
+        <LiveMap rider={rider} pickup={pickup} drop={drop} leg={leg} recenter={0} follow route={route} />
       </div>
 
       {/* Next turn */}

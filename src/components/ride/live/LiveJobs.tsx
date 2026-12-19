@@ -7,6 +7,7 @@ import {
   Banknote,
   BellRing,
   CheckCircle2,
+  ArrowLeft,
   ChevronRight,
   Crosshair,
   House,
@@ -32,7 +33,7 @@ import {
 import { BoxesArt } from "@/components/ride/art";
 import { Sheet } from "@/components/ride/ui";
 import { locate } from "@/components/ride/places";
-import { announce, type LatLng, type Route } from "@/components/ride/route";
+import { announce, metresBetween, type LatLng, type Route } from "@/components/ride/route";
 import { whatsappLink } from "@/components/ride/support";
 import { riderApi, type RiderJob, type RiderMe, type RiderOffer, type RiderWallet } from "@/lib/rider-api";
 import { cn } from "@/lib/utils";
@@ -446,7 +447,7 @@ function IncomingRequest({
               {o.item} · {o.size}
             </span>
             {o.payChoice && (
-              <span className="rounded-full bg-white/[0.07] px-2.5 py-1">{o.payChoice === "online" ? "Paid online" : "Customer pays on delivery"}</span>
+              <span className="rounded-full bg-white/[0.07] px-2.5 py-1">{o.payChoice === "online" ? "Customer pays online" : "Customer pays on delivery"}</span>
             )}
           </p>
           {o.notes && <p className="mt-2 rounded-xl bg-white/[0.04] px-3 py-2 text-[13px] text-r-fg/70">Note: {o.notes}</p>}
@@ -483,8 +484,181 @@ function OfferMap({ offer, rider }: { offer: Places; rider: LatLng | null }) {
   );
 }
 
+/** Where each request's pickup is, looked up one at a time (the lookups are cached). */
+function usePickupSpots(offers: RiderOffer[]) {
+  const [spots, setSpots] = useState<Record<string, LatLng | null>>({});
+  const key = offers.map((o) => o.id).join();
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      for (const o of offers) {
+        if (!live) return;
+        const f = await locate(o.pickupAddress, o.pickupArea);
+        if (live) setSpots((s) => (o.id in s ? s : { ...s, [o.id]: f?.at ?? null }));
+      }
+    })();
+    return () => {
+      live = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [key]);
+  return spots;
+}
+
+const SORTS = [
+  { id: "near", label: "Nearest" },
+  { id: "pay", label: "Best pay" },
+  { id: "new", label: "Newest" },
+] as const;
+
+const ago = (iso: string) => {
+  const mins = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 60_000));
+  return mins < 1 ? "just now" : mins < 60 ? `${mins} min ago` : `${Math.round(mins / 60)} h ago`;
+};
+const kmText = (m: number) => (m < 1000 ? `${Math.max(50, Math.round(m / 50) * 50)} m` : `${(m / 1000).toFixed(1)} km`);
+
+/** Open delivery requests in the rider's city: search by place, nearest first. */
+function FindDeliveries({
+  offers,
+  rider,
+  online,
+  canGoOnline,
+  switching,
+  onGoOnline,
+  onOpen,
+  onBack,
+}: {
+  offers: RiderOffer[];
+  rider: LatLng | null;
+  online: boolean;
+  canGoOnline: boolean;
+  switching: boolean;
+  onGoOnline: () => void;
+  onOpen: (o: RiderOffer) => void;
+  onBack: () => void;
+}) {
+  const [text, setText] = useState("");
+  const [sort, setSort] = useState<(typeof SORTS)[number]["id"]>("near");
+  const spots = usePickupSpots(offers);
+  const q = text.trim().toLowerCase();
+  const away = (o: RiderOffer) => (rider && spots[o.id] ? metresBetween(rider, spots[o.id]!) : null);
+  const list = offers
+    .filter(
+      (o) =>
+        !q ||
+        `${o.pickupArea} ${o.pickupAddress} ${o.dropoffArea} ${o.dropoffAddress} ${o.businessName} ${o.reference}`.toLowerCase().includes(q),
+    )
+    .map((o) => ({ o, m: away(o) }))
+    .sort((a, b) =>
+      sort === "pay"
+        ? (b.o.earning ?? 0) - (a.o.earning ?? 0)
+        : sort === "new"
+          ? b.o.createdAt.localeCompare(a.o.createdAt)
+          : (a.m ?? Infinity) - (b.m ?? Infinity),
+    );
+
+  return (
+    <div className="px-4 pb-8 pt-[max(0.9rem,env(safe-area-inset-top))]">
+      <header className="flex items-center gap-3">
+        <button type="button" onClick={onBack} aria-label="Back" className="flex size-11 items-center justify-center rounded-full bg-r-card ring-1 ring-white/[0.07]">
+          <ArrowLeft className="size-5" />
+        </button>
+        <h1 className="font-display text-[1.5rem] font-semibold">Find deliveries</h1>
+      </header>
+
+      {!online ? (
+        <div className="mt-5 rounded-3xl bg-r-card p-5 text-center ring-1 ring-white/[0.07]">
+          <p className="font-display text-lg font-semibold">Go online to see deliveries</p>
+          <p className="mt-1 text-sm text-r-fg/55">Open requests in your city show here once you&apos;re online.</p>
+          <button
+            type="button"
+            onClick={onGoOnline}
+            disabled={switching || !canGoOnline}
+            className="mt-4 inline-flex h-12 items-center gap-2 rounded-full bg-leaf px-6 font-semibold text-r-onleaf disabled:opacity-50"
+          >
+            {switching ? <Loader2 className="size-4 animate-spin" /> : <Power className="size-4" />} Go online
+          </button>
+        </div>
+      ) : (
+        <>
+          <label className="mt-4 flex h-12 items-center gap-3 rounded-full bg-r-card px-4 ring-1 ring-white/[0.07] focus-within:ring-leaf/50">
+            <Search className="size-5 shrink-0 text-r-fg/60" />
+            <span className="sr-only">Search by place</span>
+            <input
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              placeholder="Search area, street or shop"
+              className="ride-input min-w-0 flex-1 bg-transparent text-[15px] outline-none placeholder:text-r-fg/45"
+            />
+            {text && (
+              <button type="button" onClick={() => setText("")} aria-label="Clear">
+                <X className="size-4 text-r-fg/50" />
+              </button>
+            )}
+          </label>
+          <div className="mt-3 flex gap-2">
+            {SORTS.map((x) => (
+              <button
+                key={x.id}
+                type="button"
+                onClick={() => setSort(x.id)}
+                className={cn(
+                  "h-9 rounded-full px-4 text-sm font-medium ring-1",
+                  sort === x.id ? "bg-leaf text-r-onleaf ring-leaf" : "bg-r-card text-r-fg/70 ring-white/[0.07]",
+                )}
+              >
+                {x.label}
+              </button>
+            ))}
+          </div>
+          {!rider && sort === "near" && <p className="mt-2 px-1 text-[13px] text-r-fg/50">Turn on location to sort by distance.</p>}
+
+          {list.length === 0 ? (
+            <p className="mt-4 rounded-3xl bg-r-card p-4 text-sm text-r-fg/55">
+              {q ? `No open delivery matches “${text}”.` : "No open deliveries right now. New ones pop up as soon as they're booked."}
+            </p>
+          ) : (
+            <ul className="mt-4 space-y-2.5">
+              {list.map(({ o, m }) => (
+                <li key={o.id}>
+                  <button type="button" onClick={() => onOpen(o)} className="w-full rounded-3xl bg-r-card p-4 text-left ring-1 ring-white/[0.07] active:scale-[0.99]">
+                    <div className="flex items-start justify-between gap-3">
+                      <div className="min-w-0">
+                        <p className="font-display text-2xl font-semibold text-leaf">{money(o.earning)}</p>
+                        <p className="text-[13px] text-r-fg/50">
+                          {m != null ? `${kmText(m)} to pickup · ` : ""}
+                          {ago(o.createdAt)}
+                        </p>
+                      </div>
+                      <span className="rounded-full bg-white/[0.07] px-2.5 py-1 text-[12px]">{o.size}</span>
+                    </div>
+                    <div className="mt-3 space-y-1.5 text-[14px]">
+                      <p className="flex items-center gap-2">
+                        <Store className="size-4 shrink-0 text-r-fg/50" />
+                        <span className="min-w-0 truncate">
+                          <b className="font-semibold">{o.pickupArea}</b> · {o.businessName}
+                        </span>
+                      </p>
+                      <p className="flex items-center gap-2">
+                        <MapPin className="size-4 shrink-0 text-leaf" />
+                        <span className="min-w-0 truncate">
+                          <b className="font-semibold">{o.dropoffArea}</b> · {o.dropoffAddress}
+                        </span>
+                      </p>
+                    </div>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </>
+      )}
+    </div>
+  );
+}
+
 /** Home for approved riders: the orders the team assigned to them. */
-type Tab = "home" | "orders" | "wallet" | "me";
+type Tab = "home" | "orders" | "wallet" | "me" | "find";
 
 const TODAY_LABEL = () => new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 const sameDay = (iso: string) => new Date(iso).toDateString() === new Date().toDateString();
@@ -681,6 +855,7 @@ export function LiveJobs({ me, onLogOut, onMe }: { me: RiderMe; onLogOut: () => 
   const [offers, setOffers] = useState<RiderOffer[]>([]);
   /** Requests whose 30 seconds ran out: they wait on Home instead of popping up again. */
   const [dismissed, setDismissed] = useState<Set<string>>(() => new Set());
+  const [chosen, setChosen] = useState<string | null>(null);
   /** Which open order the delivery screen shows, and whether the rider went back to Home. */
   const [focus, setFocus] = useState<string | null>(null);
   const [dash, setDash] = useState(false);
@@ -851,8 +1026,11 @@ export function LiveJobs({ me, onLogOut, onMe }: { me: RiderMe; onLogOut: () => 
   const canGoOnline = me.status === "active";
   const goHome = () => setTab("home");
   const waiting = offers.filter((o) => dismissed.has(o.id));
-  const popup = offers.find((o) => !dismissed.has(o.id)) ?? null;
-  const dismiss = useCallback((o: RiderOffer) => setDismissed((d) => new Set(d).add(o.id)), []);
+  const popup = offers.find((o) => o.id === chosen) ?? offers.find((o) => !dismissed.has(o.id)) ?? null;
+  const dismiss = useCallback((o: RiderOffer) => {
+    setDismissed((d) => new Set(d).add(o.id));
+    setChosen(null);
+  }, []);
   const current = tab === "home" && !dash && active.length ? (active.find((j) => j.id === focus) ?? active[0]) : null;
 
   let page: ReactNode;
@@ -872,6 +1050,19 @@ export function LiveJobs({ me, onLogOut, onMe }: { me: RiderMe; onLogOut: () => 
       />
     );
   else if (tab === "wallet") page = <LiveWallet me={me} onBack={goHome} />;
+  else if (tab === "find")
+    page = (
+      <FindDeliveries
+        offers={offers}
+        rider={riderAt}
+        online={online}
+        canGoOnline={canGoOnline}
+        switching={switching}
+        onGoOnline={switchOnline}
+        onOpen={(o) => setChosen(o.id)}
+        onBack={goHome}
+      />
+    );
   else if (tab === "me") page = <LiveProfile me={me} onBack={goHome} onMe={(m) => onMe?.(m)} onLogOut={onLogOut} />;
   else if (tab === "orders")
     page = (
@@ -1038,7 +1229,7 @@ export function LiveJobs({ me, onLogOut, onMe }: { me: RiderMe; onLogOut: () => 
         {waiting.length > 0 && (
           <button
             type="button"
-            onClick={() => setDismissed(new Set())}
+            onClick={() => setTab("find")}
             className="mt-3 flex w-full items-center gap-3 rounded-[22px] bg-r-card p-4 text-left ring-2 ring-leaf/60"
           >
             <BellRing className="size-6 shrink-0 text-leaf" />
@@ -1046,7 +1237,7 @@ export function LiveJobs({ me, onLogOut, onMe }: { me: RiderMe; onLogOut: () => 
               <span className="block text-[15px] font-semibold">
                 {waiting.length} delivery request{waiting.length > 1 ? "s" : ""} waiting
               </span>
-              <span className="block text-[13px] text-r-fg/55">Tap to see {waiting.length > 1 ? "them" : "it"} and accept.</span>
+              <span className="block text-[13px] text-r-fg/55">Tap to see {waiting.length > 1 ? "them" : "it"}, nearest first.</span>
             </span>
             <ChevronRight className="size-5 text-r-fg/40" />
           </button>
@@ -1078,9 +1269,9 @@ export function LiveJobs({ me, onLogOut, onMe }: { me: RiderMe; onLogOut: () => 
 
         <div className="mt-5 grid grid-cols-4 gap-2">
           {[
+            { label: "Find", icon: Search, onClick: () => setTab("find") },
             { label: "Orders", icon: ListChecks, onClick: () => setTab("orders") },
             { label: "Wallet", icon: Wallet, onClick: () => setTab("wallet") },
-            { label: "Hand in", icon: Banknote, onClick: () => setTab("wallet") },
             { label: "Help", icon: MessageCircle, onClick: () => window.open(help, "_blank", "noopener") },
           ].map(({ label, icon: Icon, onClick }) => (
             <button key={label} type="button" onClick={onClick} className="flex flex-col items-center gap-1.5 text-[13px] text-r-fg/75">

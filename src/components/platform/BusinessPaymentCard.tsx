@@ -267,9 +267,9 @@ export function BusinessPaymentCard({
               setDraft(pickSetup(business));
               setEditing(true);
             }}
-            className="font-display text-[11px] font-bold text-[#1f7a6c] hover:underline"
+            className="font-display rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-1 text-[11px] font-bold text-emerald-800 hover:bg-emerald-100"
           >
-            Change
+            Edit payment details
           </button>
         )}
       </div>

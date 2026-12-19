@@ -6,6 +6,7 @@ import Link from "next/link";
 import { BOOKING_PATH } from "@/lib/landing-contact";
 import { Reveal } from "@/components/home/Reveal";
 import { cn } from "@/lib/utils";
+import { currentPricing, routePrice, usePricing, type DeliveryPricing } from "@/lib/delivery-pricing";
 
 /* ------------------------------------------------------------------------ */
 /* PLACEHOLDER DATA: check the areas and rates below against Parcela's real  */
@@ -36,8 +37,6 @@ export const CITIES: readonly { name: string; fromAccra?: readonly [number, numb
   { name: "Wa", fromAccra: [85, 110] },
 ];
 
-/** Accra to any area of Sekondi-Takoradi (GH₵). */
-const ACCRA_TO_TAKORADI = [50, 65] as const;
 
 /** Our city in a typed place: "Kumasi" or "Adum, Kumasi" -> "Kumasi". Null for areas of Sekondi-Takoradi. */
 export function cityOf(place: string): string | null {
@@ -117,7 +116,7 @@ export const PRICE_GRID: Record<SizeId, readonly [number, number, number]> = {
   large: [35, 55, 80],
 };
 
-/** No delivery within Sekondi-Takoradi costs more than this (GH₵). */
+/** No delivery within Sekondi-Takoradi costs more than this (GH₵): the default; admin can change it. */
 export const MAX_PRICE = 80;
 
 /** Straight-line distance × 1.3 is a fair stand-in for road distance. */
@@ -135,7 +134,7 @@ function roadKm(a: (typeof AREAS)[number], b: (typeof AREAS)[number]) {
 }
 
 /** Which row of the grid a distance falls in. */
-export const bandFor = (km: number) => DISTANCE_BANDS.findIndex((b) => km <= b.upToKm);
+export const bandFor = (km: number, p: DeliveryPricing = currentPricing()) => (km <= p.bandsKm[0] ? 0 : km <= p.bandsKm[1] ? 1 : 2);
 
 /**
  * Price between two places, or null when we have no set price (we quote it on
@@ -146,23 +145,25 @@ export function estimate(
   fromArea: string,
   toArea: string,
   size: SizeId,
+  p: DeliveryPricing = currentPricing(),
 ): { km: number | null; band: number | null; low: number; high: number } | null {
   const fromCity = cityOf(fromArea);
   const toCity = cityOf(toArea);
+  const from = AREAS.find((a) => a.name === fromArea);
+  const to = AREAS.find((a) => a.name === toArea);
+  const km = from && to ? roadKm(from, to) : null;
+  // A price the team set for this exact route comes first.
+  const fixed = routePrice(p, fromArea, toArea, size);
+  if (fixed !== null) return { km, band: null, low: fixed, high: fixed };
   if (fromCity || toCity) {
     // The intercity prices are for a standard parcel sent from Accra.
     if (fromCity !== "Accra" || size === "large") return null;
-    const range = AREAS.some((a) => a.name === toArea)
-      ? ACCRA_TO_TAKORADI
-      : CITIES.find((c) => c.name === toCity)?.fromAccra;
+    const range = AREAS.some((a) => a.name === toArea) ? p.accraToHome : toCity ? p.fromAccra[toCity] : undefined;
     return range ? { km: null, band: null, low: range[0], high: range[1] } : null;
   }
-  const from = AREAS.find((a) => a.name === fromArea);
-  const to = AREAS.find((a) => a.name === toArea);
-  if (!from || !to) return null;
-  const km = roadKm(from, to);
-  const band = bandFor(km);
-  const price = Math.min(MAX_PRICE, PRICE_GRID[size][band]!);
+  if (km === null) return null;
+  const band = bandFor(km, p);
+  const price = Math.min(p.maxPrice, p.grid[size][band]!);
   return { km, band, low: price, high: price };
 }
 
@@ -180,7 +181,8 @@ export function PricingSection() {
   const [to, setTo] = useState<string>("Anaji");
   const [size, setSize] = useState<SizeId>("small");
 
-  const result = useMemo(() => estimate(from, to, size), [from, to, size]);
+  const pricing = usePricing();
+  const result = useMemo(() => estimate(from, to, size, pricing), [from, to, size, pricing]);
 
   const bookHref = `${BOOKING_PATH}?${new URLSearchParams({ from, to, size }).toString()}`;
 
@@ -210,7 +212,7 @@ export function PricingSection() {
           </h2>
           <p className="font-body mt-3 max-w-xl text-sm leading-relaxed text-white/70 sm:text-base">
             We&apos;re live in {SERVICE_CITY}, Accra, Kumasi and more cities across Ghana. No delivery
-            within {SERVICE_CITY} costs more than GH₵ {MAX_PRICE}. Pick two places to see an
+            within {SERVICE_CITY} costs more than GH₵ {pricing.maxPrice}. Pick two places to see an
             estimate.
           </p>
         </Reveal>

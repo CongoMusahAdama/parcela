@@ -6,6 +6,7 @@ import {
   IsIn,
   IsInt,
   IsNumber,
+  IsObject,
   IsOptional,
   IsString,
   Matches,
@@ -106,6 +107,12 @@ export class RiderPayoutDto {
 
   @IsBoolean()
   paid!: boolean;
+}
+
+export class DeliveryPricingDto {
+  /** Checked and cleaned field by field in cleanPricing(). */
+  @IsObject()
+  pricing!: Record<string, unknown>;
 }
 
 export class DeliverySettingsDto {

@@ -878,6 +878,16 @@ export type RiderWalletView = {
   entries: RiderWalletEntryRow[];
 };
 
+export function fetchDeliveryPricingApi(): Promise<import("@/lib/delivery-pricing").DeliveryPricing> {
+  return apiFetch("/platform/deliveries/pricing");
+}
+
+export function saveDeliveryPricingApi(
+  pricing: import("@/lib/delivery-pricing").DeliveryPricing,
+): Promise<import("@/lib/delivery-pricing").DeliveryPricing> {
+  return apiFetch("/platform/deliveries/pricing", { method: "PUT", body: JSON.stringify({ pricing }) });
+}
+
 export type RiderWalletOverview = {
   riderId: string;
   code: string;

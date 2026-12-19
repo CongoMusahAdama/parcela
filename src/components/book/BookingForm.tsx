@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { AREAS, CITIES, PlaceOptions, SIZES, estimate, isCity, placeLabel, type SizeId } from "@/components/home/PricingSection";
 import { apiFetch } from "@/lib/api-client";
+import { usePricing } from "@/lib/delivery-pricing";
 import { WHATSAPP_DISPLAY, whatsappLink } from "@/lib/landing-contact";
 import { cn } from "@/lib/utils";
 
@@ -135,9 +136,10 @@ export function BookingForm() {
   const reference = saved?.reference ?? null;
   const cardRef = useRef<HTMLDivElement>(null);
 
+  const pricing = usePricing();
   const quote = useMemo(
-    () => estimate(values.fromArea, values.toArea, values.size),
-    [values.fromArea, values.toArea, values.size],
+    () => estimate(values.fromArea, values.toArea, values.size, pricing),
+    [values.fromArea, values.toArea, values.size, pricing],
   );
   const sizeLabel = SIZES.find((s) => s.id === values.size)?.label ?? values.size;
 

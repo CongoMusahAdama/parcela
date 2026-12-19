@@ -9,6 +9,7 @@ import type { PlatformAuthService } from '../platform/services/platform-auth.ser
 import {
   AssignRiderDto,
   CreateDeliveryOrderDto,
+  DeliveryPricingDto,
   DeliverySettingsDto,
   IncomingOrderDto,
   RateDeliveryDto,
@@ -47,6 +48,14 @@ export class PublicDeliveriesController {
   @Throttle({ default: { limit: 10, ttl: 60_000 } })
   create(@Body() dto: CreateDeliveryOrderDto) {
     return this.deliveries.create(dto);
+  }
+
+  /** Delivery prices for the booking pages. Public: the same prices the website shows. */
+  @Get('pricing')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @SkipThrottle({ auth: true })
+  pricing() {
+    return this.deliveries.getPricing();
   }
 
   /** Customer tracking page (/d/PD-XXXXXX). Shows no phones, addresses or codes. */
@@ -137,6 +146,20 @@ export class PlatformDeliveriesController {
     if (req.platform.admin.role !== 'owner') throw new ForbiddenException('Only the owner can change Parcela\'s share.');
     const result = await this.deliveries.updateSettings(dto.commissionPercent, req.platform.admin.email);
     await this.note(req, 'Parcela share changed', `${dto.commissionPercent}%`);
+    return result;
+  }
+
+  @Get('pricing')
+  pricing() {
+    return this.deliveries.getPricing();
+  }
+
+  /** Delivery prices customers see when booking: the owner only. */
+  @Put('pricing')
+  async updatePricing(@Body() dto: DeliveryPricingDto, @Req() req: PlatformRequest) {
+    if (req.platform.admin.role !== 'owner') throw new ForbiddenException('Only the owner can change delivery prices.');
+    const result = await this.deliveries.updatePricing(dto.pricing, req.platform.admin.email);
+    await this.note(req, 'Delivery prices changed', `${result.routes.length} route price(s), cap GHS ${result.maxPrice}`);
     return result;
   }
 

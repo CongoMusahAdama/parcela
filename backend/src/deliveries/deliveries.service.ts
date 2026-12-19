@@ -19,6 +19,7 @@ import { DeliveryClaim, DeliveryClaimDocument } from './delivery-claim.schema';
 import { DeliveryRider, DeliveryRiderDocument, isOnline } from './delivery-rider.schema';
 import { DeliveryBusiness, DeliveryBusinessDocument } from './delivery-business.schema';
 import { amountDue, goodsToCollect } from './order-money';
+import { cleanPricing, priceFor, type DeliveryPricing } from './delivery-pricing';
 import {
   DeliveryOrder,
   DeliveryOrderDocument,
@@ -95,6 +96,9 @@ export class DeliveriesService {
     const business = await this.businessFor(origin.businessId, isPublic ? '' : dto.businessPhone);
     const oneTotal = business?.paymentMode === 'one-payment';
     const goodsAmount = oneTotal && !isPublic && dto.goodsAmount ? dto.goodsAmount : undefined;
+    // The fee from Parcela's price list (route price or city grid), for every order:
+    // website bookings, shop pages and orders from a business's own store.
+    const listed = priceFor(await this.getPricing(), clean(dto.pickupArea), clean(dto.dropoffArea), dto.size);
     const doc = await this.orders.create({
       orderId: randomUUID(),
       reference: await this.newReference(),
@@ -113,8 +117,8 @@ export class DeliveriesService {
       item: clean(dto.item),
       size: dto.size,
       notes: clean(dto.notes) || undefined,
-      estimateLow: dto.estimateLow,
-      estimateHigh: dto.estimateHigh,
+      estimateLow: listed?.low ?? dto.estimateLow,
+      estimateHigh: listed?.high ?? dto.estimateHigh,
       payChoice: dto.payChoice,
       collectGoods: oneTotal || undefined,
       goodsAmount,
@@ -350,6 +354,23 @@ export class DeliveriesService {
   async getSettings() {
     const row = await this.settings.findOne({ key: 'default' }).lean<DeliverySettings | null>();
     return { commissionPercent: row?.commissionPercent ?? DEFAULT_COMMISSION };
+  }
+
+  /** Delivery prices: what admin set, or the defaults. */
+  async getPricing(): Promise<DeliveryPricing> {
+    const row = await this.settings.findOne({ key: 'default' }).lean<DeliverySettings | null>();
+    return cleanPricing(row?.pricing);
+  }
+
+  async updatePricing(input: unknown, actorEmail: string): Promise<DeliveryPricing> {
+    const pricing = cleanPricing(input);
+    const existing = await this.settings.findOne({ key: 'default' }).lean();
+    if (existing) {
+      await this.settings.updateOne({ key: 'default' }, { $set: { pricing, updatedBy: actorEmail } });
+    } else {
+      await this.settings.create({ key: 'default', commissionPercent: DEFAULT_COMMISSION, pricing, updatedBy: actorEmail });
+    }
+    return pricing;
   }
 
   async updateSettings(commissionPercent: number, actorEmail: string) {

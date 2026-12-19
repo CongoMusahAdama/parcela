@@ -13,6 +13,10 @@ export class DeliverySettings {
   @Prop({ required: true, default: 20 })
   commissionPercent!: number;
 
+  /** Delivery prices set in admin (see delivery-pricing.ts). Empty means the defaults. */
+  @Prop({ type: Object })
+  pricing?: Record<string, unknown>;
+
   @Prop()
   updatedBy?: string;
 }

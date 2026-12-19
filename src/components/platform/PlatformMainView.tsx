@@ -47,6 +47,13 @@ const PlatformRidersView = dynamic(
     })),
   { loading: () => <PlatformViewLoader message="Loading riders" /> },
 );
+const PlatformPricesView = dynamic(
+  () =>
+    import("@/components/platform/PlatformPricesView").then((mod) => ({
+      default: mod.PlatformPricesView,
+    })),
+  { loading: () => <PlatformViewLoader message="Loading prices" /> },
+);
 const PlatformRevenueView = dynamic(
   () =>
     import("@/components/platform/PlatformRevenueView").then((mod) => ({
@@ -111,6 +118,7 @@ const PLATFORM_VIEWS: Record<string, ComponentType> = {
   "/platform/riders": PlatformRidersView,
   "/platform/team": PlatformTeamView,
   "/platform/revenue": PlatformRevenueView,
+  "/platform/prices": PlatformPricesView,
   "/platform/operators": PlatformOperatorsView,
   "/platform/hq-admins": PlatformHqAdminsView,
   "/platform/users": PlatformUsersView,

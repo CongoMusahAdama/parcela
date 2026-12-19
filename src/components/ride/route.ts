@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export type LatLng = [number, number];
 
@@ -90,4 +90,75 @@ export function spokenMoney(n: number) {
   const whole = Math.floor(n);
   const pesewas = Math.round((n - whole) * 100);
   return pesewas ? `${whole} cedis ${pesewas}` : `${whole} cedis`;
+}
+
+/** Compass direction from a to b, in degrees (0 = north). */
+export function bearingBetween(a: LatLng, b: LatLng) {
+  const rad = (d: number) => (d * Math.PI) / 180;
+  const y = Math.sin(rad(b[1] - a[1])) * Math.cos(rad(b[0]));
+  const x = Math.cos(rad(a[0])) * Math.sin(rad(b[0])) - Math.sin(rad(a[0])) * Math.cos(rad(b[0])) * Math.cos(rad(b[1] - a[1]));
+  return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
+}
+
+/**
+ * The closest point on a route line to where the rider is, how far off it they
+ * are, and which way the road goes there.
+ */
+export function snapToLine(p: LatLng, line: LatLng[]) {
+  if (line.length < 2) return null;
+  // Flat metres around the rider: good enough over a few kilometres.
+  const kx = 111_320 * Math.cos((p[0] * Math.PI) / 180);
+  const ky = 110_540;
+  let best = { at: line[0], metres: Infinity, index: 0, heading: 0 };
+  for (let i = 0; i < line.length - 1; i++) {
+    const a = line[i];
+    const b = line[i + 1];
+    const ax = (a[1] - p[1]) * kx;
+    const ay = (a[0] - p[0]) * ky;
+    const dx = (b[1] - a[1]) * kx;
+    const dy = (b[0] - a[0]) * ky;
+    const len = dx * dx + dy * dy;
+    const t = len ? Math.max(0, Math.min(1, -(ax * dx + ay * dy) / len)) : 0;
+    const cx = ax + t * dx;
+    const cy = ay + t * dy;
+    const d = Math.hypot(cx, cy);
+    if (d < best.metres) {
+      best = { at: [a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])], metres: d, index: i, heading: bearingBetween(a, b) };
+    }
+  }
+  return best;
+}
+
+/**
+ * The road route for a trip that stays put while the rider follows it, and is
+ * only looked up again when they leave it (wrong turn) or the trip changes.
+ * Looking it up from every GPS reading made the line jump and loop.
+ */
+export function useTripRoute(rider: LatLng | null, start: LatLng | null, target: LatLng | null): Route {
+  const [origin, setOrigin] = useState<LatLng | null>(rider ?? start);
+  const fallback: LatLng = target ?? start ?? [4.9, -1.76];
+  const route = useRoute(origin ?? fallback, target ?? fallback);
+  const lastLookup = useRef(0);
+  const targetKey = target?.join() ?? "";
+
+  // A new destination: route again from where the rider is now.
+  useEffect(() => {
+    setOrigin(rider ?? start);
+    lastLookup.current = Date.now();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [targetKey]);
+
+  useEffect(() => {
+    if (!rider) return;
+    if (!origin) return setOrigin(rider);
+    // Off the route by more than 60 m (or no road route yet): look it up again, at most every 15 s.
+    const snap = snapToLine(rider, route.line);
+    const off = !route.steps.length || !snap || snap.metres > 60;
+    if (off && Date.now() - lastLookup.current > 15_000 && metresBetween(rider, origin) > 25) {
+      lastLookup.current = Date.now();
+      setOrigin(rider);
+    }
+  }, [rider, origin, route]);
+
+  return route;
 }
