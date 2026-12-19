@@ -400,6 +400,13 @@ export type DeliveryOrderRow = {
   estimateHigh: number | null;
   /** How the customer chose to pay on /book: "online" or "on-delivery" (null: not asked). */
   payChoice?: "online" | "on-delivery" | null;
+  /** One payment business: Parcela collects the goods money too. */
+  collectGoods?: boolean;
+  goodsAmount?: number | null;
+  /** Delivery fee + goods (when collected): what the customer pays Parcela. */
+  amountDue?: number;
+  goodsPayout?: "pending" | "paid" | null;
+  goodsPaidAt?: string | null;
   /** "book" (the /book page) or "website" (sent by a business's own site). */
   source: string;
   businessId: string | null;
@@ -533,9 +540,69 @@ export type DeliveryBusinessRow = {
   bookingSlug: string | null;
   /** Last order that came in from their website, store, link or the team. */
   lastOrderAt: string | null;
+  /** How customers pay: delivery fee only, or one payment (goods + delivery) through Parcela. */
+  paymentMode?: PaymentMode;
+  payoutMethod?: "momo" | "bank" | null;
+  /** MoMo network (MTN, Telecel, AT) or the bank's Paystack code. */
+  payoutNetwork?: string | null;
+  payoutBankName?: string | null;
+  payoutNumber?: string | null;
+  payoutName?: string | null;
   createdAt: string;
   updatedAt: string;
 };
+
+export type PaymentMode = "fee-only" | "one-payment";
+
+/** What Parcela owes a "one payment" business for goods it collected. */
+export type BusinessPayoutSummary = {
+  businessId: string;
+  name: string;
+  paymentMode: PaymentMode;
+  payoutReady: boolean;
+  owed: number;
+  owedOrders: number;
+  pending: number;
+  waiting: number;
+  paidTotal: number;
+  lastPaidAt: string | null;
+};
+
+export type BusinessPayoutOrder = {
+  id: string;
+  reference: string;
+  customerName: string;
+  goodsAmount: number;
+  status: DeliveryStatus;
+  paymentStatus: string;
+  payout: "owed" | "pending" | "paid" | "not-yet";
+  paidAt: string | null;
+  createdAt: string;
+};
+
+export function businessPayoutsApi(): Promise<BusinessPayoutSummary[]> {
+  return apiFetch("/platform/businesses/payouts");
+}
+
+export function businessPayoutOrdersApi(id: string): Promise<BusinessPayoutOrder[]> {
+  return apiFetch(`/platform/businesses/${encodeURIComponent(id)}/payouts`);
+}
+
+export function payBusinessApi(id: string): Promise<{ sent: boolean; amount: number; message: string }> {
+  return apiFetch(`/platform/businesses/${encodeURIComponent(id)}/payouts/pay`, { method: "POST" });
+}
+
+export function markBusinessPaidApi(id: string): Promise<{ amount: number; orders: number }> {
+  return apiFetch(`/platform/businesses/${encodeURIComponent(id)}/payouts/manual`, { method: "POST" });
+}
+
+export function ghanaBanksApi(): Promise<{ name: string; code: string }[]> {
+  return apiFetch("/platform/businesses/banks");
+}
+
+export function setOrderGoodsApi(id: string, goodsAmount: number): Promise<DeliveryOrderRow> {
+  return apiFetch(`/platform/deliveries/${encodeURIComponent(id)}/goods`, { method: "PATCH", body: JSON.stringify({ goodsAmount }) });
+}
 
 export type BusinessInput = {
   name: string;
@@ -548,6 +615,12 @@ export type BusinessInput = {
   setupType: SetupType;
   storeLink?: string;
   notes?: string;
+  paymentMode?: PaymentMode;
+  payoutMethod?: "momo" | "bank";
+  payoutNetwork?: string;
+  payoutBankName?: string;
+  payoutNumber?: string;
+  payoutName?: string;
 };
 
 export async function listBusinessesApi(): Promise<DeliveryBusinessRow[]> {

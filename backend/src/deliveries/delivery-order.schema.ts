@@ -83,6 +83,26 @@ export class DeliveryOrder {
   @Prop({ enum: PAY_CHOICES })
   payChoice?: PayChoice;
 
+  /* ---- One payment: the customer pays goods + delivery to Parcela ---- */
+
+  /** The business is on "one payment": Parcela collects the goods money too. */
+  @Prop()
+  collectGoods?: boolean;
+
+  /** Price of the goods, GHS. Parcela sends it to the business after delivery. */
+  @Prop()
+  goodsAmount?: number;
+
+  /** Sending the goods money to the business: on its way, or done. */
+  @Prop({ enum: ['pending', 'paid'] })
+  goodsPayout?: 'pending' | 'paid';
+
+  @Prop({ index: true })
+  goodsPayoutRef?: string;
+
+  @Prop()
+  goodsPaidAt?: Date;
+
   /** Riders who pressed Decline on this delivery request. */
   @Prop({ type: [String], default: undefined })
   declinedBy?: string[];

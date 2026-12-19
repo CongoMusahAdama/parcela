@@ -1,4 +1,5 @@
 import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BusinessPayoutsService } from './business-payouts.service';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -16,6 +17,8 @@ import type {
 import { DeliverySettings, DeliverySettingsDocument } from './delivery-settings.schema';
 import { DeliveryClaim, DeliveryClaimDocument } from './delivery-claim.schema';
 import { DeliveryRider, DeliveryRiderDocument, isOnline } from './delivery-rider.schema';
+import { DeliveryBusiness, DeliveryBusinessDocument } from './delivery-business.schema';
+import { amountDue, goodsToCollect } from './order-money';
 import {
   DeliveryOrder,
   DeliveryOrderDocument,
@@ -46,6 +49,9 @@ export class DeliveriesService {
     private readonly claims: Model<DeliveryClaimDocument>,
     @InjectModel(DeliveryRider.name)
     private readonly riders: Model<DeliveryRiderDocument>,
+    @InjectModel(DeliveryBusiness.name)
+    private readonly businessModel: Model<DeliveryBusinessDocument>,
+    private readonly businessPayouts: BusinessPayoutsService,
     private readonly sms: SmsService,
     private readonly config: ConfigService,
     private readonly push: PushService,
@@ -64,6 +70,9 @@ export class DeliveriesService {
   ) {
     const clean = (v?: string) => v?.trim() ?? '';
     const now = new Date();
+    // The business, from its website key or its phone number, to know how its customers pay.
+    const business = await this.businessFor(origin.businessId, dto.businessPhone);
+    const oneTotal = business?.paymentMode === 'one-payment';
     const doc = await this.orders.create({
       orderId: randomUUID(),
       reference: await this.newReference(),
@@ -85,8 +94,10 @@ export class DeliveriesService {
       estimateLow: dto.estimateLow,
       estimateHigh: dto.estimateHigh,
       payChoice: dto.payChoice,
+      collectGoods: oneTotal || undefined,
+      goodsAmount: oneTotal && dto.goodsAmount ? dto.goodsAmount : undefined,
       source: origin.source ?? 'book',
-      businessId: origin.businessId,
+      businessId: origin.businessId ?? business?.businessId,
       externalRef: origin.externalRef?.trim() || undefined,
       alertsSent: 0,
     });
@@ -138,7 +149,8 @@ export class DeliveriesService {
       item: row.item,
       size: row.size,
       riderFirstName: row.riderName ? firstName(row.riderName) : null,
-      price: row.price ?? null,
+      price: row.price ? amountDue(row) : null,
+      goodsAmount: goodsToCollect(row) || null,
       paid: row.paymentStatus === 'paid',
       payChoice: row.payChoice ?? null,
       // The Paystack link, so the customer can pay from the tracking page.
@@ -338,12 +350,38 @@ export class DeliveriesService {
     return this.toRow(await this.findRaw(orderId));
   }
 
+  /** The goods price, for a business where Parcela collects one payment. */
+  async setGoods(orderId: string, goodsAmount: number, actorEmail: string) {
+    const current = await this.findRaw(orderId);
+    if (current.paymentStatus === 'paid') throw new BadRequestException('This order is already paid. Undo the payment first.');
+    const amount = Math.round(goodsAmount * 100) / 100;
+    await this.orders.updateOne(
+      { orderId },
+      // A new amount needs a new payment link.
+      { $set: { goodsAmount: amount, collectGoods: amount > 0, updatedBy: actorEmail }, $unset: { payLink: 1, payReference: 1 } },
+    );
+    return this.toRow(await this.findRaw(orderId));
+  }
+
+  /** The business behind an order: by its id, or by the phone number it booked with. */
+  private async businessFor(businessId: string | undefined, phone: string) {
+    type Row = DeliveryBusiness & { businessId: string };
+    if (businessId) return this.businessModel.findOne({ businessId }).lean<Row | null>();
+    const key = phoneKey(phone ?? '');
+    if (key.length < 9) return null;
+    const all = await this.businessModel.find().lean<Row[]>();
+    return all.find((b) => phoneKey(b.phone) === key) ?? null;
+  }
+
   /** Records that Parcela was paid (or undoes it), fixing the commission split. */
   async recordPayment(orderId: string, dto: RecordPaymentDto, actorEmail: string) {
     const current = await this.findRaw(orderId);
     if (!dto.paid) {
       if (current.riderPaidAt) {
         throw new BadRequestException('The rider was already paid for this delivery. Undo the payout first.');
+      }
+      if (current.goodsPayout) {
+        throw new BadRequestException('The goods money was already sent to the business, so this payment cannot be undone.');
       }
       await this.orders.updateOne(
         { orderId },
@@ -370,6 +408,7 @@ export class DeliveriesService {
         },
       },
     );
+    if (goodsToCollect(current) > 0) this.businessPayouts.payWhenPaid(current.businessId);
     return this.toRow(await this.findRaw(orderId));
   }
 
@@ -381,14 +420,16 @@ export class DeliveriesService {
     const reference = `${current.reference}-${randomBytes(3).toString('hex')}`;
     const link = await this.paystack.createPaymentLink({
       reference,
-      amount: current.price,
+      amount: amountDue(current),
       metadata: { kind: 'order', orderId },
       callbackUrl: this.trackUrl(current.reference),
     });
     await this.orders.updateOne({ orderId }, { $set: { payLink: link.url, payReference: reference, updatedBy: actorEmail } });
     const smsSent = await this.sms.sendSms(
       current.customerPhone,
-      `Parcela: pay GHS ${current.price} for your delivery ${current.reference} from ${current.businessName} by MoMo here: ${link.url}`,
+      goodsToCollect(current)
+        ? `Parcela: pay GHS ${amountDue(current)} for your order ${current.reference} from ${current.businessName} (goods GHS ${goodsToCollect(current)} + delivery GHS ${current.price}) by MoMo or card here: ${link.url}`
+        : `Parcela: pay GHS ${current.price} for your delivery ${current.reference} from ${current.businessName} by MoMo here: ${link.url}`,
     );
     return { ...this.toRow(await this.findRaw(orderId)), smsSent: smsSent && this.sms.enabled };
   }
@@ -406,8 +447,18 @@ export class DeliveriesService {
       this.logger.warn(`Payment ${reference} is for another order, not ${order.reference}`);
       return;
     }
-    if (tx.status !== 'success' || tx.currency !== 'GHS' || tx.amount < Math.round((order.price ?? 0) * 100)) {
+    if (tx.status !== 'success' || tx.currency !== 'GHS' || tx.amount < Math.round(amountDue(order) * 100)) {
       this.logger.warn(`Payment ${reference} for ${order.reference} not accepted: ${tx.status} ${tx.amount}`);
+      if (tx.status === 'success') {
+        // Money came in but less than is owed now (e.g. an old link): a person must sort it out.
+        keepAlive(
+          this.push.sendToAll({
+            title: `Short payment on ${order.reference}`,
+            body: `Customer paid GHS ${tx.amount / 100}, but GHS ${amountDue(order)} is owed. Check it in Paystack.`,
+            url: `/platform/deliveries?order=${encodeURIComponent(order.orderId)}`,
+          }),
+        ).catch(() => undefined);
+      }
       return;
     }
     const commissionPercent = order.commissionPercent ?? (await this.getSettings()).commissionPercent;
@@ -425,8 +476,9 @@ export class DeliveriesService {
       },
     );
     this.logger.log(`${order.reference} paid by Paystack (${tx.channel})`);
+    if (goodsToCollect(order) > 0) this.businessPayouts.payWhenPaid(order.businessId);
     keepAlive(
-      this.sms.sendSms(order.customerPhone, `Parcela: GHS ${order.price} received for order ${order.reference}. Thank you.`),
+      this.sms.sendSms(order.customerPhone, `Parcela: GHS ${amountDue(order)} received for order ${order.reference}. Thank you.`),
     ).catch(() => undefined);
   }
 
@@ -649,6 +701,11 @@ export class DeliveriesService {
       riderPhone: row.riderPhone ?? null,
       riderAssignedAt: row.riderAssignedAt ? iso(row.riderAssignedAt) : null,
       price: row.price ?? null,
+      collectGoods: Boolean(row.collectGoods),
+      goodsAmount: row.goodsAmount ?? null,
+      amountDue: amountDue(row),
+      goodsPayout: row.goodsPayout ?? null,
+      goodsPaidAt: row.goodsPaidAt ? iso(row.goodsPaidAt) : null,
       paymentStatus: row.paymentStatus ?? 'unpaid',
       paymentMethod: row.paymentMethod ?? null,
       payLink: row.payLink ?? null,

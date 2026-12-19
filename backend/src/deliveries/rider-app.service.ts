@@ -411,6 +411,8 @@ export class RiderAppService {
         size: o.size,
         notes: o.notes,
         price: o.price ?? o.estimateHigh ?? null,
+        goodsAmount: o.collectGoods ? (o.goodsAmount ?? null) : null,
+        amountDue: o.price ? o.amountDue : null,
         paymentStatus: o.paymentStatus,
         paymentMethod: o.paymentMethod,
         payLink: o.payLink,

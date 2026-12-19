@@ -39,7 +39,8 @@ import {
 import { PushService } from '../deliveries/push.service';
 import { WalletService } from '../deliveries/wallet.service';
 import { PaystackService } from '../deliveries/paystack.service';
-import { PaystackWebhookController } from '../deliveries/payments.controller';
+import { BusinessPayoutCronController, PaystackWebhookController } from '../deliveries/payments.controller';
+import { BusinessPayoutsService } from '../deliveries/business-payouts.service';
 import { RiderWalletEntry, RiderWalletEntrySchema } from '../deliveries/wallet.schema';
 import { DeliveryClaim, DeliveryClaimSchema } from '../deliveries/delivery-claim.schema';
 import { PortalUpdatesModule } from './portal-updates.module';
@@ -103,6 +104,7 @@ import { PlatformWorkspaceService } from './services/platform-workspace.service'
     StoreOrdersController,
     ShopLinkController,
     PaystackWebhookController,
+    BusinessPayoutCronController,
   ],
   providers: [
     PlatformAuthService,
@@ -120,6 +122,7 @@ import { PlatformWorkspaceService } from './services/platform-workspace.service'
     PushService,
     WalletService,
     PaystackService,
+    BusinessPayoutsService,
   ],
   exports: [PlatformOperatorsService, PlatformAuditService],
 })

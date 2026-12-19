@@ -28,6 +28,7 @@ import {
 import { useWebsiteCheck, WebsiteCheckField } from "@/components/platform/WebsiteCheck";
 import { PlatformModalShell } from "@/components/platform/PlatformModalShell";
 import { BusinessContractCard, ContractPreview } from "@/components/platform/BusinessContract";
+import { BusinessPaymentCard, PaymentSetupFields, payoutProblem, type PaymentSetup } from "@/components/platform/BusinessPaymentCard";
 import { BusinessOrderConnection } from "@/components/platform/BusinessOrderConnection";
 import {
   BUSINESS_STATUS_META,
@@ -135,7 +136,7 @@ type BusinessPatch = {
   area?: string;
   address?: string;
   pickupPoints?: PickupPoint[];
-};
+} & PaymentSetup;
 
 /** Checklist, pickup places, status and setup guide for one business. */
 function BusinessDetails({
@@ -218,6 +219,7 @@ function BusinessDetails({
       </div>
 
       <div className="space-y-3">
+        <BusinessPaymentCard business={business} sample={sample} saving={saving} onSave={onSave} />
         <BusinessContractCard onPreview={() => setReading(true)} />
         {reading && (
           <ContractPreview business={business} whatsapp={waNumber(business.phone)} onClose={() => setReading(false)} />
@@ -317,6 +319,7 @@ const EMPTY_FORM: BusinessInput = {
   setupType: "whatsapp",
   storeLink: "",
   notes: "",
+  paymentMode: "fee-only",
 };
 
 /** Onboard a business: details, then pick how they sell (one of the "Works with" setups). */
@@ -352,6 +355,11 @@ function AddBusinessModal({
     const pickup = checkPickupPoints(points);
     if (pickup.problem) {
       await showValidationAlert({ title: "Check the pickup places", text: pickup.problem });
+      return;
+    }
+    const payout = payoutProblem(form);
+    if (payout) {
+      await showValidationAlert({ title: "Check the payout details", text: payout });
       return;
     }
     const link = form.storeLink?.trim();
@@ -464,6 +472,11 @@ function AddBusinessModal({
           </ul>
           <p className="font-body mt-2 text-[11px] text-stone-500">{way.intro}</p>
         </div>
+
+        <fieldset>
+          <legend className={label}>How do their customers pay?</legend>
+          <PaymentSetupFields value={form} onChange={(p) => setForm((f) => ({ ...f, ...p }))} fieldClass={field} labelClass={label} />
+        </fieldset>
 
         <div className="grid gap-3 sm:grid-cols-2">
           <label>
@@ -637,6 +650,12 @@ export function PlatformBusinessesView() {
         checklist: [],
         storeLink: input.storeLink ?? null,
         notes: input.notes ?? null,
+        paymentMode: input.paymentMode ?? "fee-only",
+        payoutMethod: input.payoutMethod ?? null,
+        payoutNetwork: input.payoutNetwork ?? null,
+        payoutBankName: input.payoutBankName ?? null,
+        payoutNumber: input.payoutNumber ?? null,
+        payoutName: input.payoutName ?? null,
         liveAt: null,
         hasOrderKey: true,
         orderKeyHint: Date.now().toString(36).slice(-4),

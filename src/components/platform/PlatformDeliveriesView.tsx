@@ -32,6 +32,7 @@ import {
   fetchDeliverySettingsApi,
   listDeliveryOrdersApi,
   recordDeliveryPaymentApi,
+  setOrderGoodsApi,
   setDeliveryPriceApi,
   sendDeliveryPayLinkApi,
   sendTestDeliveryPushApi,
@@ -307,6 +308,80 @@ function PaymentChip({ row }: { row: DeliveryOrderRow }) {
  * Price and payment. The business or customer always pays Parcela; Parcela
  * keeps its percentage and owes the rest to the rider (paid out on Revenue).
  */
+/** Goods money Parcela collects for a "one payment" business, on top of the delivery fee. */
+function GoodsLine({
+  row,
+  sample,
+  paid,
+  onSaved,
+}: {
+  row: DeliveryOrderRow;
+  sample: boolean;
+  paid: boolean;
+  onSaved: (row: DeliveryOrderRow) => void;
+}) {
+  const [value, setValue] = useState(row.goodsAmount ? String(row.goodsAmount) : "");
+  const [saving, setSaving] = useState(false);
+  const goods = row.collectGoods ? (row.goodsAmount ?? 0) : 0;
+
+  async function save() {
+    const amount = value.trim() === "" ? 0 : Number(value);
+    if (!Number.isFinite(amount) || amount < 0 || amount > 100000) {
+      await showValidationAlert({ title: "Check the goods price", text: "Type the goods price in cedis, e.g. 150." });
+      return;
+    }
+    if (amount === goods) return;
+    if (sample) {
+      onSaved({ ...row, goodsAmount: amount, collectGoods: amount > 0, amountDue: (row.price ?? 0) + amount });
+      return;
+    }
+    setSaving(true);
+    try {
+      onSaved(await setOrderGoodsApi(row.id, amount));
+    } catch (err) {
+      await showValidationAlert({ title: "Could not save", text: err instanceof Error ? err.message : "Try again." });
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  if (paid || row.status === "cancelled") {
+    if (!goods) return null;
+    return (
+      <p className="font-body mt-1 text-[11px] text-stone-600">
+        Goods {money(goods)} for the business ·{" "}
+        <span className={row.goodsPayout === "paid" ? "text-emerald-700" : "text-amber-700"}>
+          {row.goodsPayout === "paid" ? "sent to the business" : row.goodsPayout === "pending" ? "being sent" : "not sent to the business yet"}
+        </span>
+      </p>
+    );
+  }
+  if (!row.collectGoods && row.goodsAmount == null) {
+    return null;
+  }
+  return (
+    <div className="mt-2 flex flex-wrap items-center gap-2">
+      <label className="relative w-32">
+        <span className="font-body pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-xs text-stone-400">GH₵</span>
+        <input
+          value={value}
+          onChange={(e) => setValue(e.target.value.replace(/[^0-9.]/g, ""))}
+          onBlur={() => void save()}
+          inputMode="decimal"
+          placeholder="Goods"
+          aria-label="Goods price"
+          disabled={saving}
+          className="font-display w-full rounded-lg border border-stone-200 bg-white py-2 pl-10 pr-2 text-sm font-bold outline-none focus:border-stone-400"
+        />
+      </label>
+      <p className="font-body text-[11px] text-stone-600">
+        Goods price (one payment). Customer pays <b className="text-stone-900">{money((row.price ?? 0) + goods)}</b>
+        {row.price ? "" : " + delivery"}; the goods money goes to the business.
+      </p>
+    </div>
+  );
+}
+
 function PaymentPanel({
   row,
   sample,
@@ -371,7 +446,7 @@ function PaymentPanel({
       await showSuccessAlert({
         title: smsSent ? "Payment link sent" : "Link made, SMS is off",
         text: smsSent
-          ? `${row.customerName} got an SMS to pay GH₵ ${row.price} by MoMo. It shows as paid here by itself.`
+          ? `${row.customerName} got an SMS to pay GH₵ ${updated.amountDue ?? row.price} by MoMo. It shows as paid here by itself.`
           : `Send this link to ${row.customerName} on WhatsApp: ${updated.payLink ?? ""}`,
       });
     } catch (err) {
@@ -397,6 +472,8 @@ function PaymentPanel({
           {row.payChoice === "online" ? "Wants to pay online: the link is texted when you set the price" : "Pays when the parcel arrives"}
         </p>
       )}
+
+      <GoodsLine row={row} sample={sample} paid={paid} onSaved={onSaved} />
 
       {paid ? (
         <div className="mt-1.5 flex flex-wrap items-center justify-between gap-2">

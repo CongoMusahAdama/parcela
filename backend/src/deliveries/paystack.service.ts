@@ -105,6 +105,22 @@ export class PaystackService {
     return data.recipient_code;
   }
 
+  /** A saved Ghana bank account to send transfers to (bank code from listBanks). */
+  async createBankRecipient(input: { name: string; number: string; bankCode: string }) {
+    const data = await this.call<{ recipient_code: string }>('/transferrecipient', {
+      method: 'POST',
+      body: { type: 'ghipss', name: input.name, account_number: input.number, bank_code: input.bankCode, currency: 'GHS' },
+    });
+    return data.recipient_code;
+  }
+
+  /** Ghana banks Paystack can send to, for the business payout form. */
+  async listBanks() {
+    if (!this.enabled) return [];
+    const data = await this.call<Array<{ name: string; code: string; type: string }>>('/bank?currency=GHS&type=ghipss');
+    return data.map((b) => ({ name: b.name, code: b.code }));
+  }
+
   /** Sends money from Parcela's Paystack balance to a rider's MoMo. */
   async transfer(input: { recipient: string; amount: number; reference: string; reason: string }) {
     return this.call<{ transfer_code: string; status: string }>('/transfer', {

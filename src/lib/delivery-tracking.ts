@@ -14,7 +14,10 @@ export type PublicDeliveryTrack = {
   item: string;
   size: "small" | "medium" | "large";
   riderFirstName: string | null;
+  /** What the customer pays in total (goods + delivery for "one payment" shops). */
   price?: number | null;
+  /** Goods money included in price, when Parcela collects it for the shop. */
+  goodsAmount?: number | null;
   paid?: boolean;
   payChoice?: "online" | "on-delivery" | null;
   payLink?: string | null;

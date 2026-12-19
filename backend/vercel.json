@@ -4,12 +4,25 @@
   "installCommand": "npm install --include=dev",
   "buildCommand": "npm run build",
   "outputDirectory": "public",
-  "regions": ["cle1"],
+  "regions": [
+    "cle1"
+  ],
   "functions": {
     "api/index.js": {
       "includeFiles": "dist/**",
       "maxDuration": 30
     }
   },
-  "rewrites": [{ "source": "/(.*)", "destination": "/api/index.js" }]
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": "/api/index.js"
+    }
+  ],
+  "crons": [
+    {
+      "path": "/api/payments/business-payouts/run",
+      "schedule": "0 17 * * *"
+    }
+  ]
 }

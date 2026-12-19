@@ -143,11 +143,12 @@ function ActiveDelivery({
 
   async function cash() {
     if (!job.price) return;
-    if (!window.confirm(`Did ${job.customerName} give you GHS ${job.price} in cash?`)) return;
+    const due = job.amountDue ?? job.price;
+    if (!window.confirm(`Did ${job.customerName} give you GHS ${due} in cash?`)) return;
     setBusy(true);
     try {
       await riderApi.collectCash(job.id);
-      announce(`Cash recorded. ${job.price} cedis.`);
+      announce(`Cash recorded. ${due} cedis.`);
       await onRefresh();
     } catch (e) {
       window.alert(e instanceof Error ? e.message : "Couldn't record the cash.");
@@ -303,8 +304,13 @@ function ActiveDelivery({
               </p>
             ) : job.price ? (
               <>
-                <p className="text-[13px] text-r-fg/60">Customer pays the delivery fee</p>
-                <p className="font-display text-[1.6rem] font-semibold">GHS {job.price}</p>
+                <p className="text-[13px] text-r-fg/60">{job.goodsAmount ? "Customer pays goods + delivery" : "Customer pays the delivery fee"}</p>
+                <p className="font-display text-[1.6rem] font-semibold">GHS {job.amountDue ?? job.price}</p>
+                {job.goodsAmount ? (
+                  <p className="text-[13px] text-r-fg/60">
+                    Goods GHS {job.goodsAmount} + delivery GHS {job.price}
+                  </p>
+                ) : null}
                 <div className="mt-2.5 grid grid-cols-2 gap-2">
                   <button type="button" disabled={busy} onClick={cash} className="flex h-11 items-center justify-center gap-1.5 rounded-xl bg-r-card text-[14px] font-semibold ring-1 ring-white/10 disabled:opacity-50">
                     <Banknote className="size-4" /> Got cash

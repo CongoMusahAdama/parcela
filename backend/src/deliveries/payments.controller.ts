@@ -1,8 +1,10 @@
-import { Controller, ForbiddenException, Headers, HttpCode, Logger, Post, Req } from '@nestjs/common';
+import { Controller, ForbiddenException, Get, Headers, HttpCode, Logger, Post, Req } from '@nestjs/common';
+import { timingSafeEqual } from 'crypto';
 import { SkipThrottle } from '@nestjs/throttler';
 import { DeliveriesService } from './deliveries.service';
 import { PaystackService } from './paystack.service';
 import { WalletService } from './wallet.service';
+import { BusinessPayoutsService } from './business-payouts.service';
 
 type PaystackEvent = {
   event: string;
@@ -28,6 +30,7 @@ export class PaystackWebhookController {
     private readonly paystack: PaystackService,
     private readonly deliveries: DeliveriesService,
     private readonly wallet: WalletService,
+    private readonly payouts: BusinessPayoutsService,
   ) {}
 
   @Post('webhook')
@@ -48,10 +51,11 @@ export class PaystackWebhookController {
             await this.wallet.recordHandIn(data.metadata.riderId, tx.amount / 100, reference, 'paystack');
           }
         }
-      } else if (event === 'transfer.success') {
-        await this.wallet.transferResult(reference, 'done');
-      } else if (event === 'transfer.failed' || event === 'transfer.reversed') {
-        await this.wallet.transferResult(reference, 'failed');
+      } else if (event === 'transfer.success' || event === 'transfer.failed' || event === 'transfer.reversed') {
+        const result = event === 'transfer.success' ? 'done' : 'failed';
+        // Goods money to a business ("biz-..."), otherwise a rider's withdrawal.
+        if (reference.startsWith('biz-')) await this.payouts.transferResult(reference, result);
+        else await this.wallet.transferResult(reference, result);
       }
     } catch (err) {
       // Answer 200 anyway so Paystack doesn't retry forever; the log shows what went wrong.
@@ -59,5 +63,27 @@ export class PaystackWebhookController {
       this.wallet.alertTeam(`Paystack ${event} not saved`, `${reference}: ${String(err)}. Check it in Paystack.`);
     }
     return { ok: true };
+  }
+}
+
+/**
+ * Vercel runs this once a day (see "crons" in backend/vercel.json) to send
+ * "one payment" businesses their goods money. Vercel sends CRON_SECRET as a
+ * Bearer token; without that secret set on the server, nothing runs.
+ */
+@Controller('payments/business-payouts')
+@SkipThrottle()
+export class BusinessPayoutCronController {
+  constructor(private readonly payouts: BusinessPayoutsService) {}
+
+  @Get('run')
+  run(@Headers('authorization') auth?: string) {
+    const secret = (process.env.CRON_SECRET ?? '').trim();
+    const given = Buffer.from(auth ?? '');
+    const wanted = Buffer.from(`Bearer ${secret}`);
+    if (!secret || given.length !== wanted.length || !timingSafeEqual(given, wanted)) {
+      throw new ForbiddenException('Not allowed.');
+    }
+    return this.payouts.runDaily();
   }
 }

@@ -1,4 +1,5 @@
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BusinessPayoutsService } from './business-payouts.service';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import { randomBytes, randomUUID } from 'crypto';
@@ -9,6 +10,7 @@ import { DeliveryOrder, DeliveryOrderDocument } from './delivery-order.schema';
 import { DeliveryRider, DeliveryRiderDocument } from './delivery-rider.schema';
 import { DeliverySettings, DeliverySettingsDocument } from './delivery-settings.schema';
 import { PaystackService, PaystackUnreachableError } from './paystack.service';
+import { amountDue, goodsToCollect } from './order-money';
 import { PushService } from './push.service';
 import { findRiderByPhone } from './rider-lookup';
 import { phoneKey } from './rider-steps';
@@ -54,6 +56,7 @@ export class WalletService {
     private readonly paystack: PaystackService,
     private readonly sms: SmsService,
     private readonly push: PushService,
+    private readonly businessPayouts: BusinessPayoutsService,
   ) {}
 
   /* ------------------------------ split ------------------------------ */
@@ -220,10 +223,10 @@ export class WalletService {
         key: `cash:${orderId}`,
         riderId: rider.riderId,
         type: 'cash_held',
-        amount: -price,
+        amount: -amountDue(order),
         orderId,
         reference: order.reference,
-        note: 'Cash collected from the customer',
+        note: goodsToCollect(order) ? 'Cash collected: goods + delivery' : 'Cash collected from the customer',
         by: 'system',
       });
     }
@@ -238,6 +241,8 @@ export class WalletService {
     if (order.paymentStatus === 'paid') throw new BadRequestException('This order is already paid.');
     const price = order.price;
     if (!price) throw new BadRequestException('Parcela has not set the price yet. Call Parcela.');
+    // For "one payment" businesses the rider collects the goods money too.
+    const due = amountDue(order);
     // Keep a split already saved on the order (Parcela's share may have changed since).
     const split =
       order.riderShare != null && order.commissionPercent != null
@@ -257,10 +262,12 @@ export class WalletService {
       },
     );
     keepAlive(
-      this.sms.sendSms(order.customerPhone, `Parcela: cash payment of GHS ${price} recorded for order ${order.reference}. Thank you.`),
+      this.sms.sendSms(order.customerPhone, `Parcela: cash payment of GHS ${due} recorded for order ${order.reference}. Thank you.`),
     ).catch(() => undefined);
+    // The customer paid in full, so the business gets its goods money now.
+    if (goodsToCollect(order) > 0) this.businessPayouts.payWhenPaid(order.businessId);
     await this.creditDelivery(orderId); // in case it was already marked delivered
-    return { ok: true, amount: price };
+    return { ok: true, amount: due };
   }
 
   /* ------------------------------ rider ------------------------------ */

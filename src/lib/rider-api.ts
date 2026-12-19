@@ -93,6 +93,10 @@ export type RiderJob = {
   size: string;
   notes: string | null;
   price: number | null;
+  /** Goods money collected for a "one payment" business (0 or missing when none). */
+  goodsAmount?: number | null;
+  /** What the customer pays in total: goods + delivery. */
+  amountDue?: number | null;
   paymentStatus: string;
   paymentMethod?: string | null;
   payLink?: string | null;

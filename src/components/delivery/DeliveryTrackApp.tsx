@@ -101,11 +101,13 @@ function Timeline({ data }: { data: PublicDeliveryTrack }) {
 /** How the delivery fee is paid: a Pay now button when there is a link. */
 function Payment({ data }: { data: PublicDeliveryTrack }) {
   if (data.status === "cancelled") return null;
+  const what = data.goodsAmount ? "Goods + delivery" : "Delivery fee";
+  const whatLower = data.goodsAmount ? "goods and delivery" : "delivery fee";
   if (data.paid) {
     return (
       <div className="flex items-center gap-3 rounded-2xl bg-mint px-4 py-3.5">
         <CheckCircle2 className="size-5 shrink-0 text-primary" />
-        <p className="font-body text-sm font-medium text-foreground">Delivery fee paid{data.price ? `: GH₵ ${data.price}` : ""}. Thank you.</p>
+        <p className="font-body text-sm font-medium text-foreground">{what} paid{data.price ? `: GH₵ ${data.price}` : ""}. Thank you.</p>
       </div>
     );
   }
@@ -113,8 +115,11 @@ function Payment({ data }: { data: PublicDeliveryTrack }) {
     return (
       <div className="rounded-2xl border border-border bg-surface p-4">
         <p className="font-display text-[15px] font-semibold text-foreground">
-          Delivery fee{data.price ? `: GH₵ ${data.price}` : ""}
+          {what}{data.price ? `: GH₵ ${data.price}` : ""}
         </p>
+        {data.goodsAmount ? (
+          <p className="font-body text-xs text-muted">Includes GH₵ {data.goodsAmount} for your goods.</p>
+        ) : null}
         <p className="font-body mt-0.5 text-sm text-muted">Pay securely with MoMo or card.</p>
         <a
           href={data.payLink}
@@ -137,7 +142,7 @@ function Payment({ data }: { data: PublicDeliveryTrack }) {
       <p className="font-body text-sm text-muted">
         {data.payChoice === "online"
           ? "We'll text you a link to pay online once the price is confirmed. You can also pay here."
-          : `Pay the delivery fee${data.price ? ` (GH₵ ${data.price})` : ""} when your parcel arrives, by cash or MoMo.`}
+          : `Pay the ${whatLower}${data.price ? ` (GH₵ ${data.price})` : ""} when your parcel arrives, by cash or MoMo.`}
       </p>
     </div>
   );

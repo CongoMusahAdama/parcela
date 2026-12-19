@@ -60,6 +60,10 @@ export class CreateDeliveryOrderDto {
 
   @IsOptional() @IsIn(PAY_CHOICES)
   payChoice?: (typeof PAY_CHOICES)[number];
+
+  /** Price of the goods, for businesses where Parcela collects one payment. */
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(100000)
+  goodsAmount?: number;
 }
 
 export class AssignRiderDto {
@@ -73,6 +77,11 @@ export class AssignRiderDto {
 export class UpdateDeliveryStatusDto {
   @IsIn(DELIVERY_STATUSES)
   status!: (typeof DELIVERY_STATUSES)[number];
+}
+
+export class SetGoodsDto {
+  @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(100000)
+  goodsAmount!: number;
 }
 
 export class SetPriceDto {
@@ -137,6 +146,10 @@ export class IncomingOrderDto {
   /** Their own order number, e.g. "1042". */
   @IsOptional() @IsString() @MaxLength(60)
   orderNumber?: string;
+
+  /** Price of the goods, when Parcela collects one payment for this business. */
+  @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(100000)
+  goodsAmount?: number;
 }
 
 /** A customer booking from a business's own link (useparcela.com/shop/<slug>). */

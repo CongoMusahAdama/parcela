@@ -15,6 +15,7 @@ import {
   RecordPaymentDto,
   RiderPayoutDto,
   SetPriceDto,
+  SetGoodsDto,
   ShopOrderDto,
   TeamOrderDto,
   UpdateDeliveryStatusDto,
@@ -26,6 +27,7 @@ import { CreateRiderDto, UpdateRiderDto } from './delivery-rider.dto';
 import { OfficeHandInDto, RiderDocumentDto, RiderMomoDecisionDto, RiderReviewDto, SettleWithdrawalDto } from './rider-app.dto';
 import { WalletService } from './wallet.service';
 import { PaystackService } from './paystack.service';
+import { BusinessPayoutsService } from './business-payouts.service';
 import { RidersService } from './riders.service';
 import { DeliveriesService } from './deliveries.service';
 import { PushSubscribeDto, PushUnsubscribeDto } from './push.dto';
@@ -176,6 +178,11 @@ export class PlatformDeliveriesController {
     return this.deliveries.updateStatus(id, dto.status, req.platform.admin.email);
   }
 
+  @Patch(':id/goods')
+  setGoods(@Param('id') id: string, @Body() dto: SetGoodsDto, @Req() req: PlatformRequest) {
+    return this.deliveries.setGoods(id, dto.goodsAmount, req.platform.admin.email);
+  }
+
   @Patch(':id/price')
   setPrice(@Param('id') id: string, @Body() dto: SetPriceDto, @Req() req: PlatformRequest) {
     return this.deliveries.setPrice(id, dto.price, req.platform.admin.email);
@@ -208,6 +215,8 @@ export class PlatformBusinessesController {
     private readonly deliveries: DeliveriesService,
     private readonly auth: PlatformAuth,
     private readonly audit: PlatformAuditService,
+    private readonly payouts: BusinessPayoutsService,
+    private readonly paystack: PaystackService,
   ) {}
 
   @Get()
@@ -218,6 +227,50 @@ export class PlatformBusinessesController {
   @Post()
   create(@Body() dto: CreateBusinessDto, @Req() req: PlatformRequest) {
     return this.businesses.create(dto, req.platform.admin.email);
+  }
+
+  /** What each "one payment" business is owed. */
+  @Get('payouts')
+  payoutSummary() {
+    return this.payouts.summary();
+  }
+
+  /** Ghana banks for the payout form (empty until Paystack is set up). */
+  @Get('banks')
+  banks() {
+    return this.paystack.listBanks();
+  }
+
+  @Get(':id/payouts')
+  businessPayouts(@Param('id') id: string) {
+    return this.payouts.ordersOf(id);
+  }
+
+  /** Send what the business is owed now, through Paystack. */
+  @Post(':id/payouts/pay')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 5, ttl: 60_000 } })
+  async payBusiness(@Param('id') id: string, @Req() req: PlatformRequest) {
+    const result = await this.payouts.payBusiness(id, req.platform.admin.email);
+    await this.audit.record({
+      action: 'Business payout sent',
+      detail: `${id}: GHS ${result.amount}`,
+      actorEmail: req.platform.admin.email,
+    });
+    return result;
+  }
+
+  /** The team sent the goods money by hand. */
+  @Post(':id/payouts/manual')
+  @HttpCode(200)
+  async markPaidByHand(@Param('id') id: string, @Req() req: PlatformRequest) {
+    const result = await this.payouts.markPaidByHand(id, req.platform.admin.email);
+    await this.audit.record({
+      action: 'Business payout marked paid by hand',
+      detail: `${id}: GHS ${result.amount}`,
+      actorEmail: req.platform.admin.email,
+    });
+    return result;
   }
 
   /** Is this business's website online and working? Nothing is saved. */
@@ -317,6 +370,7 @@ export class IncomingOrdersController {
         item: dto.item,
         size: dto.size ?? 'small',
         notes: dto.notes,
+        goodsAmount: dto.goodsAmount,
       },
       { source: 'website', businessId: business.businessId, externalRef: dto.orderNumber },
     );

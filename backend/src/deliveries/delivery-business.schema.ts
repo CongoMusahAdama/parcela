@@ -18,6 +18,18 @@ export type BusinessStatus = (typeof BUSINESS_STATUSES)[number];
 
 export type PickupPoint = { area: string; address?: string };
 
+/**
+ * How this business's customers pay, chosen at onboarding:
+ * - fee-only:    Parcela collects only the delivery fee; goods money is the business's own.
+ * - one-payment: the customer pays goods + delivery once; Parcela keeps the delivery fee
+ *                and sends the goods money to the business every day.
+ */
+export const PAYMENT_MODES = ['fee-only', 'one-payment'] as const;
+export type PaymentMode = (typeof PAYMENT_MODES)[number];
+
+export const PAYOUT_METHODS = ['momo', 'bank'] as const;
+export type PayoutMethod = (typeof PAYOUT_METHODS)[number];
+
 /** A business onboarded to use Parcela delivery. */
 @Schema({ collection: 'delivery_businesses', timestamps: true })
 export class DeliveryBusiness {
@@ -98,6 +110,33 @@ export class DeliveryBusiness {
 
   @Prop()
   updatedBy?: string;
+
+  /* ---- One payment: where Parcela sends the goods money ---- */
+
+  @Prop({ enum: PAYMENT_MODES, default: 'fee-only' })
+  paymentMode?: PaymentMode;
+
+  @Prop({ enum: PAYOUT_METHODS })
+  payoutMethod?: PayoutMethod;
+
+  /** MoMo network (MTN, Telecel, AT) or the bank's Paystack code. */
+  @Prop()
+  payoutNetwork?: string;
+
+  /** The bank's name, for people to read. */
+  @Prop()
+  payoutBankName?: string;
+
+  @Prop()
+  payoutNumber?: string;
+
+  /** Name on the MoMo or bank account. */
+  @Prop()
+  payoutName?: string;
+
+  /** Paystack's saved recipient for these details (cleared when they change). */
+  @Prop()
+  payoutRecipient?: string;
 }
 
 export const DeliveryBusinessSchema = SchemaFactory.createForClass(DeliveryBusiness);

@@ -182,6 +182,12 @@ export class BusinessesService implements OnModuleInit {
       checklist: [],
       storeLink: dto.storeLink?.trim() || undefined,
       notes: dto.notes?.trim() || undefined,
+      paymentMode: dto.paymentMode ?? 'fee-only',
+      payoutMethod: dto.payoutMethod,
+      payoutNetwork: dto.payoutNetwork?.trim() || undefined,
+      payoutBankName: dto.payoutBankName?.trim() || undefined,
+      payoutNumber: dto.payoutNumber?.replace(/\s/g, '') || undefined,
+      payoutName: dto.payoutName?.trim() || undefined,
       ...this.keyFields(newOrderKey()),
       bookingSlug: await this.freeSlug(dto.name),
       updatedBy: actorEmail,
@@ -203,6 +209,11 @@ export class BusinessesService implements OnModuleInit {
       if (value === undefined) continue;
       set[key] = typeof value === 'string' ? value.trim() : value;
     }
+    if (typeof set.payoutNumber === 'string') set.payoutNumber = set.payoutNumber.replace(/\s/g, '');
+    // New payout details need a new Paystack recipient.
+    const payoutKeys = ['payoutMethod', 'payoutNetwork', 'payoutNumber', 'payoutName'] as const;
+    const payoutChanged = payoutKeys.some((k) => set[k] !== undefined && set[k] !== current[k]);
+    const unsetPayout: Record<string, ''> = payoutChanged ? { payoutRecipient: '' } : {};
     if (
       dto.pickupPoints ||
       dto.area !== undefined ||
@@ -229,7 +240,10 @@ export class BusinessesService implements OnModuleInit {
       set.checklist = [];
     if (dto.status === 'live' && current.status !== 'live')
       set.liveAt = new Date();
-    await this.businesses.updateOne({ businessId }, { $set: set });
+    await this.businesses.updateOne(
+      { businessId },
+      Object.keys(unsetPayout).length ? { $set: set, $unset: unsetPayout } : { $set: set },
+    );
     const row = await this.businesses
       .findOne({ businessId })
       .lean<BusinessSource | null>();
@@ -338,6 +352,12 @@ export class BusinessesService implements OnModuleInit {
         ? iso(row.orderKeyCreatedAt)
         : null,
       bookingSlug: row.bookingSlug ?? null,
+      paymentMode: row.paymentMode ?? 'fee-only',
+      payoutMethod: row.payoutMethod ?? null,
+      payoutNetwork: row.payoutNetwork ?? null,
+      payoutBankName: row.payoutBankName ?? null,
+      payoutNumber: row.payoutNumber ?? null,
+      payoutName: row.payoutName ?? null,
       lastOrderAt: row.lastOrderAt ? iso(row.lastOrderAt) : null,
       createdAt: iso(row.createdAt),
       updatedAt: iso(row.updatedAt),
