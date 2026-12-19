@@ -642,6 +642,10 @@ export async function riderDocumentsApi(id: string): Promise<RiderDocument[]> {
   return apiFetch(`/platform/riders/${encodeURIComponent(id)}/documents`);
 }
 
+export async function deleteRiderApi(id: string): Promise<{ ok: boolean }> {
+  return apiFetch(`/platform/riders/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
 export async function reviewRiderApi(
   id: string,
   decision: RiderDecision,

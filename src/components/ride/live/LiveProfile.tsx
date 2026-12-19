@@ -9,6 +9,7 @@ import { getTheme, setTheme, type RideTheme } from "@/components/ride/theme";
 import type { DeliveryRiderRow } from "@/lib/platform-api";
 import { resizePhoto } from "@/lib/rider-card";
 import { riderApi, type RiderMe } from "@/lib/rider-api";
+import { choosePhoto } from "@/components/ride/confirm";
 import { cn } from "@/lib/utils";
 
 const NETWORKS = [
@@ -252,7 +253,6 @@ export function LiveProfile({
   const [page, setPage] = useState<Page>("main");
   const [photoBusy, setPhotoBusy] = useState(false);
   const [photoError, setPhotoError] = useState("");
-  const fileRef = useRef<HTMLInputElement>(null);
   const initials = me.name
     .split(" ")
     .map((w) => w[0])
@@ -269,7 +269,6 @@ export function LiveProfile({
       setPhotoError(e instanceof Error ? e.message : "The photo could not be saved.");
     } finally {
       setPhotoBusy(false);
-      if (fileRef.current) fileRef.current.value = "";
     }
   }
 
@@ -305,20 +304,15 @@ export function LiveProfile({
                 )}
                 <button
                   type="button"
-                  onClick={() => fileRef.current?.click()}
+                  onClick={async () => {
+                    const file = await choosePhoto({ title: "Profile photo", camera: "user" });
+                    if (file) void changePhoto(file);
+                  }}
                   aria-label="Change profile photo"
                   className="absolute -bottom-1 -right-1 flex size-9 items-center justify-center rounded-full bg-leaf text-r-onleaf ring-4 ring-r-app"
                 >
                   {photoBusy ? <Loader2 className="size-4 animate-spin" /> : <Camera className="size-4" />}
                 </button>
-                <input
-                  ref={fileRef}
-                  type="file"
-                  accept="image/*"
-                  capture="user"
-                  className="hidden"
-                  onChange={(e) => void changePhoto(e.target.files?.[0])}
-                />
               </div>
               <p className="mt-3 text-[19px] font-semibold">{me.name}</p>
               <p className="text-[13px] text-r-fg/50">

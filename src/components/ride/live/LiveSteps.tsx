@@ -8,6 +8,7 @@ import { AREAS } from "@/components/home/PricingSection";
 import { BigButton, Field, Screen } from "@/components/ride/ui";
 import { riderApi, shrinkDocument, type RiderMe } from "@/lib/rider-api";
 import { resizePhoto } from "@/lib/rider-card";
+import { choosePhoto } from "@/components/ride/confirm";
 import { cn } from "@/lib/utils";
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong. Try again.");
@@ -28,7 +29,6 @@ function LivePhoto({
   onUploaded: (kind: string) => void;
   compact?: boolean;
 }) {
-  const input = useRef<HTMLInputElement>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState("");
@@ -47,7 +47,6 @@ function LivePhoto({
       setProblem(errorText(e));
     } finally {
       setBusy(false);
-      if (input.current) input.current.value = "";
     }
   }
 
@@ -55,7 +54,7 @@ function LivePhoto({
     <div>
       <button
         type="button"
-        onClick={() => input.current?.click()}
+        onClick={async () => pick((await choosePhoto({ title: label, camera: "environment" })) ?? undefined)}
         disabled={busy}
         className={cn(
           "relative flex aspect-[1.58] w-full flex-col items-center justify-center gap-1.5 overflow-hidden text-center",
@@ -89,7 +88,6 @@ function LivePhoto({
           )}
         </span>
       </button>
-      <input ref={input} type="file" accept="image/*" capture="environment" className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
       {problem && <p className="mt-2 text-[14px] text-rose-300">{problem}</p>}
     </div>
   );

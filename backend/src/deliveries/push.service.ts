@@ -78,6 +78,12 @@ export class PushService {
   }
 
   /** Sends to one rider's phones. Returns how many got it. */
+  /** Forget a deleted rider's phones. */
+  async removeRider(riderPhone: string) {
+    const subs = (await this.subs.find().lean<PushSubscriptionRecord[]>()).filter((s) => s.riderPhone === riderPhone);
+    for (const sub of subs) await this.subs.deleteOne({ endpoint: (sub as { endpoint: string }).endpoint });
+  }
+
   async sendToRider(riderPhone: string, payload: PushPayload): Promise<number> {
     if (!this.configured) return 0;
     const subs = (await this.subs.find().lean<PushSubscriptionRecord[]>()).filter((s) => s.riderPhone === riderPhone);

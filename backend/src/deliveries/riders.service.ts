@@ -9,7 +9,18 @@ import { SmsService } from '../sms/sms.service';
 import { keepAlive } from '../common/utils/background.util';
 import type { CreateRiderDto, UpdateRiderDto } from './delivery-rider.dto';
 import { DeliveryRider, DeliveryRiderDocument, RIDER_STEPS, type RiderStatus } from './delivery-rider.schema';
-import { RiderDocumentDocument, RiderDocumentRecord, type RiderDocKind } from './rider-account.schema';
+import {
+  RiderDocumentDocument,
+  RiderDocumentRecord,
+  RiderOtp,
+  RiderOtpDocument,
+  RiderSession,
+  RiderSessionDocument,
+  type RiderDocKind,
+} from './rider-account.schema';
+import { DeliveryOrder, DeliveryOrderDocument } from './delivery-order.schema';
+import { RiderWalletEntry, RiderWalletEntryDocument } from './wallet.schema';
+import { PushService } from './push.service';
 import { completedSteps } from './rider-steps';
 import { findRiderByPhone } from './rider-lookup';
 import { openDocument, sealDocument } from '../common/utils/doc-crypto.util';
@@ -63,8 +74,38 @@ export class RidersService {
     private readonly riders: Model<DeliveryRiderDocument>,
     @InjectModel(RiderDocumentRecord.name)
     private readonly docs: Model<RiderDocumentDocument>,
+    @InjectModel(RiderOtp.name) private readonly otps: Model<RiderOtpDocument>,
+    @InjectModel(RiderSession.name) private readonly sessions: Model<RiderSessionDocument>,
+    @InjectModel(RiderWalletEntry.name) private readonly walletEntries: Model<RiderWalletEntryDocument>,
+    @InjectModel(DeliveryOrder.name) private readonly orders: Model<DeliveryOrderDocument>,
     private readonly sms: SmsService,
+    private readonly push: PushService,
   ) {}
+
+  /**
+   * Removes a rider for good: their account, documents, logins and codes.
+   * Refused when it would lose money records or leave an order without a rider.
+   */
+  async remove(riderId: string, actorEmail: string) {
+    const rider = await this.findRaw(riderId);
+    const key = phoneKey(rider.phone);
+    const open = (await this.orders.find().lean<Array<{ riderPhone?: string; status: string; reference: string }>>()).filter(
+      (o) => o.riderPhone && phoneKey(o.riderPhone) === key && !['delivered', 'cancelled'].includes(o.status),
+    );
+    if (open.length) {
+      throw new BadRequestException(`${rider.name} has ${open.length} order(s) in progress (${open[0]!.reference}). Give them to another rider first.`);
+    }
+    if (await this.walletEntries.exists({ riderId })) {
+      throw new BadRequestException(`${rider.name} has wallet history, which we keep for the accounts. Deactivate them instead.`);
+    }
+    await this.docs.deleteMany({ riderId });
+    await this.sessions.deleteMany({ riderId });
+    await this.otps.deleteMany({ phone: key });
+    await this.push.removeRider(key);
+    await this.riders.deleteOne({ riderId });
+    this.logger.warn(`Rider ${rider.code} (${rider.name}) deleted by ${actorEmail}`);
+    return { ok: true };
+  }
 
   async list() {
     const [rows, docs] = await Promise.all([

@@ -1,5 +1,5 @@
 import { SmsService } from '../sms/sms.service';
-import { Body, Controller, ForbiddenException, Get, Header, Headers, HttpCode, Param, Patch, Post, Put, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Header, Headers, HttpCode, Param, Patch, Post, Put, Req, UseGuards } from '@nestjs/common';
 import { ConfirmPasswordDto } from '../platform/dto/platform-login.dto';
 import { PlatformAuditService } from '../platform/services/platform-audit.service';
 import { PlatformAuthService as PlatformAuth } from '../platform/services/platform-auth.service';
@@ -507,6 +507,11 @@ export class PlatformRidersController {
   }
 
   /** Text the rider a new password for the rider app. */
+  @Delete(':id')
+  remove(@Param('id') id: string, @Req() req: PlatformRequest) {
+    return this.riders.remove(id, req.platform.admin.email);
+  }
+
   @Post(':id/send-login')
   sendLogin(@Param('id') id: string, @Req() req: PlatformRequest) {
     return this.riders.sendLogin(id, req.platform.admin.email);

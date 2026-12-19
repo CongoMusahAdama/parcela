@@ -16,6 +16,7 @@ import {
   Search,
   ShieldAlert,
   ShieldCheck,
+  Trash2,
   UserRound,
   Wallet,
 } from "lucide-react";
@@ -35,6 +36,7 @@ import {
   decideRiderMomoApi,
   sendRiderLoginApi,
   saveRiderDocumentApi,
+  deleteRiderApi,
 } from "@/lib/platform-api";
 import { RiderFormModal, type RiderFormResult } from "@/components/platform/AdminRiderForm";
 import { RiderApplication } from "@/components/platform/RiderApplication";
@@ -51,13 +53,13 @@ const STATUS_FILTERS: { id: RiderStatus | "all"; label: string }[] = [
   { id: "applicant", label: "Still applying" },
   { id: "active", label: "Active" },
   { id: "paused", label: "Paused" },
-  { id: "suspended", label: "Suspended" },
+  { id: "suspended", label: "Deactivated" },
   { id: "rejected", label: "Rejected" },
 ];
 
 const STATUS_META: Record<RiderStatus, { label: string; tone: string; row: string }> = {
   active: { label: "Active", tone: "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200", row: "border-l-emerald-500" },
-  suspended: { label: "Suspended", tone: "bg-rose-50 text-rose-700 ring-1 ring-rose-200", row: "border-l-rose-400" },
+  suspended: { label: "Deactivated", tone: "bg-rose-50 text-rose-700 ring-1 ring-rose-200", row: "border-l-rose-400" },
   pending: { label: "To review", tone: "bg-sky-50 text-sky-800 ring-1 ring-sky-200", row: "border-l-sky-500" },
   applicant: { label: "Still applying", tone: "bg-stone-100 text-stone-600 ring-1 ring-stone-200", row: "border-l-stone-300" },
   paused: { label: "Paused", tone: "bg-amber-50 text-amber-800 ring-1 ring-amber-200", row: "border-l-amber-400" },
@@ -68,7 +70,7 @@ const DECISION_LABEL: Record<RiderDecision, string> = {
   approve: "Approved",
   reject: "Rejected",
   pause: "Paused",
-  suspend: "Suspended",
+  suspend: "Deactivated",
   reactivate: "Active again",
 };
 
@@ -113,6 +115,7 @@ function ProfileModal({
   onSendLogin,
   onMomo,
   onDownload,
+  onDelete,
   onClose,
 }: {
   rider: DeliveryRiderRow;
@@ -124,6 +127,7 @@ function ProfileModal({
   onSendLogin: () => void;
   onMomo: (decision: "approve" | "decline") => void;
   onDownload: () => void;
+  onDelete: () => void;
   onClose: () => void;
 }) {
   const meta = STATUS_META[rider.status] ?? STATUS_META.applicant;
@@ -149,11 +153,16 @@ function ProfileModal({
         : rider.status === "active"
           ? [
               { decision: "pause", label: "Pause", cls: warn, icon: ShieldAlert },
-              { decision: "suspend", label: "Suspend", cls: bad, icon: ShieldAlert },
+              { decision: "suspend", label: "Deactivate", cls: bad, icon: ShieldAlert },
             ]
-          : rider.status === "paused" || rider.status === "suspended"
-            ? [{ decision: "reactivate", label: "Make active", cls: good, icon: ShieldCheck }]
-            : [];
+          : rider.status === "paused"
+            ? [
+                { decision: "suspend", label: "Deactivate", cls: bad, icon: ShieldAlert },
+                { decision: "reactivate", label: "Make active", cls: good, icon: ShieldCheck },
+              ]
+            : rider.status === "suspended"
+              ? [{ decision: "reactivate", label: "Make active", cls: good, icon: ShieldCheck }]
+              : [];
   const info: [string, string | null][] = [
     ["Phone", rider.phone],
     ["Base area", rider.area],
@@ -176,6 +185,9 @@ function ProfileModal({
           <span className={cn("font-display rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide", meta.tone)}>{meta.label}</span>
           <div className="flex flex-wrap gap-2">
             {saving && <Loader2 className="size-4 animate-spin self-center text-stone-400" />}
+            <button type="button" disabled={saving} onClick={onDelete} className={bad} title="Remove this rider for good">
+              <Trash2 className="size-3.5" /> Delete
+            </button>
             {actions.map((a) => (
               <button
                 key={a.decision}
@@ -556,12 +568,14 @@ export function PlatformRidersView() {
       if (!ok) return;
     } else {
       const text = await showNotePrompt({
-        title: decision === "reject" ? `Reject ${first}'s application?` : decision === "pause" ? `Pause ${first}?` : `Suspend ${first}?`,
+        title: decision === "reject" ? `Reject ${first}'s application?` : decision === "pause" ? `Pause ${first}?` : `Deactivate ${first}?`,
         text:
           decision === "reject"
             ? "Say why, so they know what to fix. They get it by SMS."
-            : "They won't get new orders until you make them active again. Add a reason (optional).",
-        confirmText: decision === "reject" ? "Reject" : decision === "pause" ? "Pause" : "Suspend",
+            : decision === "suspend"
+              ? "They are logged out and can't use the rider app until you make them active again. Add a reason (optional)."
+              : "They won't get new orders until you make them active again. Add a reason (optional).",
+        confirmText: decision === "reject" ? "Reject" : decision === "pause" ? "Pause" : "Deactivate",
         required: decision === "reject",
         danger: true,
       });
@@ -583,6 +597,33 @@ export function PlatformRidersView() {
       });
     } catch (err) {
       await showValidationAlert({ title: "Could not save", text: err instanceof Error ? err.message : "Try again." });
+    } finally {
+      setSavingId(null);
+    }
+  }
+
+  async function removeRider(r: DeliveryRiderRow) {
+    const ok = await showConfirmDialog({
+      title: `Delete ${r.name}?`,
+      text: "Their account, documents and app logins are removed for good. This can't be undone. To stop them for now, use Deactivate instead.",
+      confirmText: "Delete rider",
+      icon: "warning",
+      confirmButtonColor: "#e11d48",
+    });
+    if (!ok) return;
+    if (sample) {
+      setSampleRows((prev) => (prev ?? []).filter((x) => x.id !== r.id));
+      setViewId(null);
+      return;
+    }
+    setSavingId(r.id);
+    try {
+      await deleteRiderApi(r.id);
+      setLiveRows((list) => list.filter((x) => x.id !== r.id));
+      setViewId(null);
+      await showSuccessAlert({ title: "Rider deleted", text: `${r.name} has been removed.` });
+    } catch (err) {
+      await showValidationAlert({ title: "Could not delete", text: err instanceof Error ? err.message : "Try again." });
     } finally {
       setSavingId(null);
     }
@@ -952,6 +993,7 @@ export function PlatformRidersView() {
           onSendLogin={() => void sendLogin(viewing)}
           onMomo={(d) => void decideMomo(viewing, d)}
           onDownload={() => void downloadCard(viewing)}
+          onDelete={() => void removeRider(viewing)}
           onClose={() => setViewId(null)}
         />
       )}

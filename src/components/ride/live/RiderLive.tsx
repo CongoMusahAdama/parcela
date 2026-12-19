@@ -11,6 +11,7 @@ import { riderApi, riderToken, type RiderMe, type Session } from "@/lib/rider-ap
 import { LiveJobs } from "./LiveJobs";
 import { LiveFace, LiveStepForm } from "./LiveSteps";
 import { LiveTerms } from "./LiveTerms";
+import { confirmRide } from "@/components/ride/confirm";
 import { RIDER_TERMS_VERSION } from "@/lib/rider-terms";
 
 type View =
@@ -118,6 +119,12 @@ export function RiderLive() {
   };
 
   const logOut = async () => {
+    const ok = await confirmRide({
+      title: "Log out?",
+      text: "You won't get new orders on this phone until you log in again.",
+      confirm: "Log out",
+    });
+    if (!ok) return;
     await riderApi.logout().catch(() => {});
     riderToken.clear();
     setMe(null);
