@@ -1,4 +1,4 @@
-import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -14,6 +14,8 @@ import type {
   RecordPaymentDto,
 } from './delivery-order.dto';
 import { DeliverySettings, DeliverySettingsDocument } from './delivery-settings.schema';
+import { DeliveryClaim, DeliveryClaimDocument } from './delivery-claim.schema';
+import { DeliveryRider, DeliveryRiderDocument, isOnline } from './delivery-rider.schema';
 import {
   DeliveryOrder,
   DeliveryOrderDocument,
@@ -40,6 +42,10 @@ export class DeliveriesService {
     private readonly orders: Model<DeliveryOrderDocument>,
     @InjectModel(DeliverySettings.name)
     private readonly settings: Model<DeliverySettingsDocument>,
+    @InjectModel(DeliveryClaim.name)
+    private readonly claims: Model<DeliveryClaimDocument>,
+    @InjectModel(DeliveryRider.name)
+    private readonly riders: Model<DeliveryRiderDocument>,
     private readonly sms: SmsService,
     private readonly config: ConfigService,
     private readonly push: PushService,
@@ -205,6 +211,91 @@ export class DeliveriesService {
         `Item: ${row.item} (${row.size}).`,
     );
     return { ...row, riderSmsSent: smsSent };
+  }
+
+  /* --------------------------- rider requests ---------------------------- */
+
+  /** Deliveries no rider has yet (last 2 days), for online riders to accept. */
+  async openOffers() {
+    const since = Date.now() - 2 * 86_400_000;
+    const [fresh, confirmed] = await Promise.all([
+      this.orders.find({ status: 'new' }).lean<DeliveryRowSource[]>(),
+      this.orders.find({ status: 'confirmed' }).lean<DeliveryRowSource[]>(),
+    ]);
+    return [...fresh, ...confirmed]
+      .filter((o) => !o.riderPhone && new Date(o.createdAt ?? 0).getTime() >= since)
+      .sort((a, b) => new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime());
+  }
+
+  /**
+   * A rider pressed Accept. The claim row is unique per order, so if two riders
+   * accept at once only the first gets it; the other is told someone was faster.
+   */
+  async claimForRider(orderId: string, rider: { riderId: string; name: string; phone: string; code: string }) {
+    const taken = () => new ConflictException('Another rider already took this delivery.');
+    const current = await this.findRaw(orderId);
+    if (current.riderPhone || (current.status !== 'new' && current.status !== 'confirmed')) throw taken();
+    try {
+      await this.claims.create({ orderId, riderId: rider.riderId });
+    } catch (err) {
+      if ((err as { code?: number }).code === 11000) throw taken();
+      throw err;
+    }
+    // The team may have assigned someone by hand a moment ago.
+    if ((await this.findRaw(orderId)).riderPhone) throw taken();
+    await this.orders.updateOne(
+      { orderId },
+      { $set: { riderName: rider.name, riderPhone: rider.phone, riderAssignedAt: new Date(), updatedBy: `rider ${rider.code}` } },
+    );
+    if (current.status === 'new') await this.updateStatus(orderId, 'confirmed', `rider ${rider.code}`);
+    keepAlive(
+      this.push.sendToAll({
+        title: `${rider.name} took ${current.reference}`,
+        body: `${current.pickupArea} to ${current.dropoffArea}. The rider accepted it in the app.`,
+        url: `/platform/deliveries?order=${encodeURIComponent(orderId)}`,
+        orderId,
+        tag: `delivery-${current.reference}`,
+      }),
+    ).catch(() => undefined);
+    this.logger.log(`${current.reference} accepted by rider ${rider.code}`);
+  }
+
+  /** A rider pressed Decline: stop showing them this request. */
+  async declineOffer(orderId: string, riderId: string) {
+    const current = await this.findRaw(orderId);
+    const list = current.declinedBy ?? [];
+    if (!list.includes(riderId)) {
+      await this.orders.updateOne({ orderId }, { $set: { declinedBy: [...list, riderId] } });
+    }
+  }
+
+  /** The city a rider works in, from the area they gave. */
+  riderCity(area?: string) {
+    return matchCity(area ?? '') ?? HOME_CITY;
+  }
+
+  /** Tells online riders in the order's city that a new delivery is waiting. */
+  private async pushToOnlineRiders(row: DeliveryRow): Promise<number> {
+    try {
+      const riders = (await this.riders.find({ online: true }).lean<DeliveryRider[]>()).filter(
+        (r) => isOnline(r) && this.riderCity(r.area) === row.city,
+      );
+      let sent = 0;
+      for (const r of riders) {
+        sent += await this.push
+          .sendToRider(phoneKey(r.phone), {
+            title: `New delivery request: ${row.pickupArea} → ${row.dropoffArea}`,
+            body: `${row.item} (${row.size}). Open the app to accept it before another rider does.`,
+            url: '/ride',
+            tag: `offer-${row.reference}`,
+          })
+          .catch(() => 0);
+      }
+      return sent;
+    } catch (err) {
+      this.logger.error(`Rider request push failed for ${row.reference}: ${String(err)}`);
+      return 0;
+    }
   }
 
   /* ------------------------------ payments ------------------------------ */
@@ -465,6 +556,7 @@ export class DeliveriesService {
     const link = this.trackUrl(row.reference);
 
     const pushing = this.pushNewOrder(row);
+    const offering = this.pushToOnlineRiders(row);
     const [customerSms, businessSms] = await Promise.all([
       this.sms.sendSms(
         row.customerPhone,
@@ -479,6 +571,7 @@ export class DeliveriesService {
     ]);
 
     const pushed = await pushing;
+    const ridersPushed = await offering;
 
     const phones = this.teamPhones();
     let teamSms = 0;
@@ -495,7 +588,7 @@ export class DeliveriesService {
     }
     this.logger.log(
       `New delivery ${row.reference}: customer SMS ${customerSms ? 'ok' : 'failed'}, ` +
-        `business SMS ${businessSms ? 'ok' : 'failed'}, push ${pushed}, team SMS ${teamSms}`,
+        `business SMS ${businessSms ? 'ok' : 'failed'}, push ${pushed}, riders ${ridersPushed}, team SMS ${teamSms}`,
     );
     await this.orders.updateOne({ orderId: row.id }, { $set: { alertsSent: teamSms + pushed } });
   }

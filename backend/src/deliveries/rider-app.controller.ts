@@ -202,6 +202,23 @@ export class RiderMeController {
     return this.app.submit(req.rider);
   }
 
+  @Get('offers')
+  offers(@Req() req: RiderRequest) {
+    return this.app.offers(req.rider);
+  }
+
+  @Post('offers/:id/accept')
+  @HttpCode(200)
+  acceptOffer(@Req() req: RiderRequest, @Param('id') id: string) {
+    return this.app.acceptOffer(req.rider, id);
+  }
+
+  @Post('offers/:id/decline')
+  @HttpCode(200)
+  declineOffer(@Req() req: RiderRequest, @Param('id') id: string) {
+    return this.app.declineOffer(req.rider, id);
+  }
+
   @Get('orders')
   orders(@Req() req: RiderRequest) {
     return this.app.orders(req.rider);

@@ -41,6 +41,7 @@ import { WalletService } from '../deliveries/wallet.service';
 import { PaystackService } from '../deliveries/paystack.service';
 import { PaystackWebhookController } from '../deliveries/payments.controller';
 import { RiderWalletEntry, RiderWalletEntrySchema } from '../deliveries/wallet.schema';
+import { DeliveryClaim, DeliveryClaimSchema } from '../deliveries/delivery-claim.schema';
 import { PortalUpdatesModule } from './portal-updates.module';
 import { PlatformAuthController } from './controllers/platform-auth.controller';
 import { PlatformNotificationsController } from './controllers/platform-notifications.controller';
@@ -78,6 +79,7 @@ import { PlatformWorkspaceService } from './services/platform-workspace.service'
       { name: RiderSession.name, schema: RiderSessionSchema },
       { name: PushSubscriptionRecord.name, schema: PushSubscriptionSchema },
       { name: RiderWalletEntry.name, schema: RiderWalletEntrySchema },
+      { name: DeliveryClaim.name, schema: DeliveryClaimSchema },
     ]),
     PortalUpdatesModule,
     StaffModule,

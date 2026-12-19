@@ -35,7 +35,7 @@ import { BoxesArt } from "@/components/ride/art";
 import { locate } from "@/components/ride/places";
 import { announce, type LatLng, type Route } from "@/components/ride/route";
 import { whatsappLink } from "@/components/ride/support";
-import { riderApi, type RiderJob, type RiderMe, type RiderWallet } from "@/lib/rider-api";
+import { riderApi, type RiderJob, type RiderMe, type RiderOffer, type RiderWallet } from "@/lib/rider-api";
 import { cn } from "@/lib/utils";
 import { LiveNavigate } from "./LiveNavigate";
 import { LiveProfile } from "./LiveProfile";
@@ -560,6 +560,83 @@ function OrderRow({ job, onOpen }: { job: RiderJob; onOpen?: () => void }) {
   );
 }
 
+/** A new delivery waiting for a rider: Accept takes it, Decline hides it. */
+function OfferCard({ offer, onAccept, onDecline }: { offer: RiderOffer; onAccept: () => Promise<void>; onDecline: () => Promise<void> }) {
+  const [busy, setBusy] = useState<"" | "accept" | "decline">("");
+  const run = async (what: "accept" | "decline") => {
+    setBusy(what);
+    try {
+      await (what === "accept" ? onAccept() : onDecline());
+    } finally {
+      setBusy("");
+    }
+  };
+  return (
+    <article className="overflow-hidden rounded-[24px] bg-r-card ring-2 ring-leaf/60">
+      <div className="flex items-center justify-between bg-leaf/15 px-4 py-2.5">
+        <span className="flex items-center gap-2 text-[13px] font-semibold text-leaf">
+          <BellRing className="size-4" /> New delivery request
+        </span>
+        <span className="text-[12px] text-r-fg/50">{when(offer.createdAt)}</span>
+      </div>
+      <div className="space-y-3 p-4">
+        {offer.earning != null && (
+          <p className="font-display text-[1.6rem] font-semibold leading-none text-leaf">
+            {offer.priceConfirmed ? "" : "About "}
+            {money(offer.earning)} <span className="font-body text-[14px] font-normal text-r-fg/55">for you</span>
+          </p>
+        )}
+        <div className="space-y-2.5">
+          <p className="flex gap-2.5">
+            <Store className="mt-0.5 size-4 shrink-0 text-r-fg/50" />
+            <span className="min-w-0">
+              <span className="block text-[15px] font-semibold">{offer.businessName}</span>
+              <span className="block text-[13px] text-r-fg/60">
+                {offer.pickupAddress}, {offer.pickupArea}
+              </span>
+            </span>
+          </p>
+          <p className="flex gap-2.5">
+            <MapPin className="mt-0.5 size-4 shrink-0 text-leaf" />
+            <span className="min-w-0">
+              <span className="block text-[15px] font-semibold">{offer.dropoffArea}</span>
+              <span className="block text-[13px] text-r-fg/60">{offer.dropoffAddress}</span>
+            </span>
+          </p>
+        </div>
+        <p className="flex flex-wrap gap-1.5 text-[12px]">
+          <span className="rounded-full bg-white/[0.07] px-2.5 py-1">
+            <Package className="mr-1 inline size-3.5 -translate-y-px" />
+            {offer.item} · {offer.size}
+          </span>
+          {offer.payChoice && (
+            <span className="rounded-full bg-white/[0.07] px-2.5 py-1">{offer.payChoice === "online" ? "Paid online" : "Customer pays on delivery"}</span>
+          )}
+        </p>
+        {offer.notes && <p className="rounded-xl bg-white/[0.04] px-3 py-2 text-[13px] text-r-fg/70">Note: {offer.notes}</p>}
+        <div className="flex gap-2 pt-1">
+          <button
+            type="button"
+            disabled={Boolean(busy)}
+            onClick={() => void run("decline")}
+            className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-full bg-white/[0.08] text-[15px] font-medium disabled:opacity-60"
+          >
+            {busy === "decline" ? <Loader2 className="size-4 animate-spin" /> : <X className="size-4" />} Decline
+          </button>
+          <button
+            type="button"
+            disabled={Boolean(busy)}
+            onClick={() => void run("accept")}
+            className="flex h-12 flex-[2] items-center justify-center gap-1.5 rounded-full bg-leaf text-[15px] font-semibold text-r-onleaf disabled:opacity-60"
+          >
+            {busy === "accept" ? <Loader2 className="size-4 animate-spin" /> : <CheckCircle2 className="size-4" />} Accept
+          </button>
+        </div>
+      </div>
+    </article>
+  );
+}
+
 /** The rider's app once approved: Home, Orders, Wallet and Me, like the design. */
 export function LiveJobs({ me, onLogOut, onMe }: { me: RiderMe; onLogOut: () => void; onMe?: (m: RiderMe) => void }) {
   const [tab, setTab] = useState<Tab>("home");
@@ -568,6 +645,40 @@ export function LiveJobs({ me, onLogOut, onMe }: { me: RiderMe; onLogOut: () => 
   const [alerts, setAlerts] = useState<RiderPushState | "busy">("on");
   const [wallet, setWallet] = useState<RiderWallet | null>(null);
   const [switching, setSwitching] = useState(false);
+  const [offers, setOffers] = useState<RiderOffer[]>([]);
+  const knownOffers = useRef<Set<string> | null>(null);
+  const online = Boolean(me.online);
+
+  /** New delivery requests while online; read out the newest one when it arrives. */
+  const loadOffers = useCallback(async () => {
+    if (!online) {
+      setOffers([]);
+      knownOffers.current = null;
+      return;
+    }
+    try {
+      const list = await riderApi.offers();
+      if (knownOffers.current) {
+        const fresh = list.find((o) => !knownOffers.current!.has(o.id));
+        if (fresh) announce(`New delivery request. ${fresh.pickupArea} to ${fresh.dropoffArea}. Tap accept to take it.`);
+      } else if (list[0]) {
+        announce(`${list.length} delivery request${list.length > 1 ? "s" : ""} waiting.`);
+      }
+      knownOffers.current = new Set(list.map((o) => o.id));
+      setOffers(list);
+    } catch {
+      // Try again on the next round.
+    }
+  }, [online]);
+
+  useEffect(() => {
+    void loadOffers();
+    if (!online) return;
+    const id = setInterval(() => {
+      if (document.visibilityState === "visible") void loadOffers();
+    }, 15_000);
+    return () => clearInterval(id);
+  }, [online, loadOffers]);
   useEffect(() => {
     // Keep this phone signed up for alerts if the rider already allowed them.
     void riderPushState().then((st) => {
@@ -641,6 +752,23 @@ export function LiveJobs({ me, onLogOut, onMe }: { me: RiderMe; onLogOut: () => 
     } catch (e) {
       window.alert(e instanceof Error ? e.message : "Couldn't update the order.");
     }
+  }
+
+  async function acceptOffer(offer: RiderOffer) {
+    try {
+      await riderApi.acceptOffer(offer.id);
+      announce(`Accepted. Go to ${offer.businessName} in ${offer.pickupArea}.`);
+      setOffers((l) => l.filter((o) => o.id !== offer.id));
+      await load();
+    } catch (e) {
+      window.alert(e instanceof Error ? e.message : "Couldn't accept this delivery.");
+      await loadOffers();
+    }
+  }
+
+  async function declineOffer(offer: RiderOffer) {
+    setOffers((l) => l.filter((o) => o.id !== offer.id));
+    await riderApi.declineOffer(offer.id).catch(() => undefined);
   }
 
   async function switchOnline() {
@@ -803,7 +931,13 @@ export function LiveJobs({ me, onLogOut, onMe }: { me: RiderMe; onLogOut: () => 
                 {me.online ? "You're online" : "You're offline"}
               </p>
               <p className="font-display mt-1 text-[1.65rem] font-semibold leading-[1.1]">
-                {active.length ? `${active.length} order${active.length > 1 ? "s" : ""} to do` : me.online ? "Finding orders" : "Ready to ride?"}
+                {active.length
+                  ? `${active.length} order${active.length > 1 ? "s" : ""} to do`
+                  : offers.length
+                    ? `${offers.length} new request${offers.length > 1 ? "s" : ""}`
+                    : me.online
+                      ? "Finding orders"
+                      : "Ready to ride?"}
               </p>
               <button
                 type="button"
@@ -826,6 +960,14 @@ export function LiveJobs({ me, onLogOut, onMe }: { me: RiderMe; onLogOut: () => 
         </div>
 
         {problem && <p className="mt-3 rounded-2xl bg-rose-500/10 p-3 text-[14px] text-rose-200">{problem}</p>}
+
+        {offers.length > 0 && (
+          <div className="mt-3 space-y-3">
+            {offers.map((o) => (
+              <OfferCard key={o.id} offer={o} onAccept={() => acceptOffer(o)} onDecline={() => declineOffer(o)} />
+            ))}
+          </div>
+        )}
 
         {jobs === null ? (
           <div className="mt-6 flex justify-center">

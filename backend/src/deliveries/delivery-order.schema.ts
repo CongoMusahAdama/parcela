@@ -83,6 +83,10 @@ export class DeliveryOrder {
   @Prop({ enum: PAY_CHOICES })
   payChoice?: PayChoice;
 
+  /** Riders who pressed Decline on this delivery request. */
+  @Prop({ type: [String], default: undefined })
+  declinedBy?: string[];
+
   /**
    * 4-digit code the business asks for at pickup. Sent to the business and to
    * the assigned rider; the parcel is handed over only to a rider who knows it.

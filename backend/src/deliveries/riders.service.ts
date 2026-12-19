@@ -8,7 +8,7 @@ import { useLocalDevCredentials } from '../common/utils/temp-password.util';
 import { SmsService } from '../sms/sms.service';
 import { keepAlive } from '../common/utils/background.util';
 import type { CreateRiderDto, UpdateRiderDto } from './delivery-rider.dto';
-import { DeliveryRider, DeliveryRiderDocument, RIDER_STEPS, type RiderStatus } from './delivery-rider.schema';
+import { DeliveryRider, DeliveryRiderDocument, RIDER_STEPS, isOnline, type RiderStatus } from './delivery-rider.schema';
 import {
   RiderDocumentDocument,
   RiderDocumentRecord,
@@ -384,7 +384,7 @@ export class RidersService {
       submittedAt: row.submittedAt ? iso(row.submittedAt) : null,
       termsVersion: row.termsVersion ?? null,
       termsAcceptedAt: row.termsAcceptedAt ? iso(row.termsAcceptedAt) : null,
-      online: row.status === 'active' && Boolean(row.online),
+      online: isOnline(row),
       onlineAt: row.onlineAt ? iso(row.onlineAt) : null,
       reviewedAt: row.reviewedAt ? iso(row.reviewedAt) : null,
       reviewedBy: row.reviewedBy ?? null,

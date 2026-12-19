@@ -16,6 +16,15 @@ export const RIDER_STATUSES = ['applicant', 'pending', 'active', 'paused', 'susp
 /** Application steps, in order. "details" is done at sign-up. */
 export const RIDER_STEPS = ['details', 'ghana-card', 'licence', 'bike', 'momo', 'guarantor', 'face'] as const;
 export type RiderStep = (typeof RIDER_STEPS)[number];
+
+/** "Go online" lasts this long, so a rider who forgets to go offline isn't sent requests all night. */
+export const ONLINE_HOURS = 12;
+
+/** True when an approved rider is online now. */
+export function isOnline(r: { status?: string; online?: boolean; onlineAt?: Date | string }) {
+  if (r.status !== 'active' || !r.online || !r.onlineAt) return false;
+  return Date.now() - new Date(r.onlineAt).getTime() < ONLINE_HOURS * 3_600_000;
+}
 export type RiderStatus = (typeof RIDER_STATUSES)[number];
 
 /**

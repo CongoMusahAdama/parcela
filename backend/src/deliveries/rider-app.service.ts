@@ -15,7 +15,7 @@ import { hashSecret, verifySecret } from '../common/utils/password.util';
 import { useLocalDevCredentials } from '../common/utils/temp-password.util';
 import { SmsService } from '../sms/sms.service';
 import { DeliveriesService } from './deliveries.service';
-import { DeliveryRider, DeliveryRiderDocument, RIDER_STEPS, type RiderStep } from './delivery-rider.schema';
+import { DeliveryRider, DeliveryRiderDocument, RIDER_STEPS, isOnline, type RiderStep } from './delivery-rider.schema';
 import { PushService } from './push.service';
 import type { RiderRegisterDto } from './rider-app.dto';
 import {
@@ -55,6 +55,8 @@ const testPhones = () =>
 
 /** Wrong passwords in a row before the login locks, and for how long. */
 const MAX_FAILED_LOGINS = 5;
+/** A rider can carry this many deliveries at once. */
+const MAX_OPEN_JOBS = 3;
 const LOCK_MS = 15 * 60_000;
 
 @Injectable()
@@ -272,7 +274,7 @@ export class RiderAppService {
       termsVersion: RIDER_TERMS_VERSION,
       reviewNote: rider.reviewNote ?? null,
       policeDueAt: rider.policeDueAt ? new Date(rider.policeDueAt).toISOString() : null,
-      online: rider.status === 'active' && Boolean(rider.online),
+      online: isOnline(rider),
       createdAt: new Date(rider.createdAt ?? Date.now()).toISOString(),
     };
   }
@@ -421,6 +423,51 @@ export class RiderAppService {
   }
 
   /** At the door: the customer pays by MoMo/card from an SMS link. */
+  /** New deliveries an online rider can accept, in their city, minus ones they declined. */
+  async offers(rider: RiderSource) {
+    if (!isOnline(rider)) return [];
+    const city = this.deliveries.riderCity(rider.area);
+    const { commissionPercent } = await this.deliveries.getSettings();
+    return (await this.deliveries.openOffers())
+      .filter((o) => o.city === city && !(o.declinedBy ?? []).includes(rider.riderId))
+      .map((o) => {
+        const fee = o.price ?? o.estimateHigh ?? null;
+        return {
+          id: o.orderId,
+          reference: o.reference,
+          businessName: o.businessName,
+          pickupArea: o.pickupArea,
+          pickupAddress: o.pickupAddress,
+          dropoffArea: o.dropoffArea,
+          dropoffAddress: o.dropoffAddress,
+          item: o.item,
+          size: o.size,
+          notes: o.notes ?? null,
+          payChoice: o.payChoice ?? null,
+          // What the rider keeps (90%), from the price or the website estimate.
+          earning: fee == null ? null : Math.round(fee * (100 - commissionPercent)) / 100,
+          priceConfirmed: o.price != null,
+          createdAt: new Date(o.createdAt ?? Date.now()).toISOString(),
+        };
+      });
+  }
+
+  async acceptOffer(rider: RiderSource, orderId: string) {
+    if (rider.status !== 'active') throw new ForbiddenException('Your account is not active.');
+    if (!isOnline(rider)) throw new ForbiddenException('Go online first to take deliveries.');
+    const open = (await this.orders(rider)).filter((o) => o.status !== 'delivered' && o.status !== 'cancelled');
+    if (open.length >= MAX_OPEN_JOBS) {
+      throw new BadRequestException(`Finish your ${open.length} open deliveries before taking another.`);
+    }
+    await this.deliveries.claimForRider(orderId, { riderId: rider.riderId, name: rider.name, phone: rider.phone, code: rider.code });
+    return this.orders(rider);
+  }
+
+  async declineOffer(rider: RiderSource, orderId: string) {
+    await this.deliveries.declineOffer(orderId, rider.riderId);
+    return { ok: true };
+  }
+
   async sendPayLink(rider: RiderSource, orderId: string) {
     if (rider.status !== 'active') throw new ForbiddenException('Your account is not active.');
     const mine = (await this.orders(rider)).find((o) => o.id === orderId);

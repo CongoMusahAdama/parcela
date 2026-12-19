@@ -102,6 +102,24 @@ export type RiderJob = {
   updatedAt: string;
 };
 
+/** A new delivery an online rider can accept or decline. */
+export type RiderOffer = {
+  id: string;
+  reference: string;
+  businessName: string;
+  pickupArea: string;
+  pickupAddress: string;
+  dropoffArea: string;
+  dropoffAddress: string;
+  item: string;
+  size: string;
+  notes: string | null;
+  payChoice: "online" | "on-delivery" | null;
+  earning: number | null;
+  priceConfirmed: boolean;
+  createdAt: string;
+};
+
 export type WalletEntry = {
   id: string;
   type: "earning" | "cash_held" | "cash_handin" | "withdrawal" | "adjustment";
@@ -142,6 +160,9 @@ export const riderApi = {
   acceptTerms: (version: string) => authed<RiderMe>("/rider-app/me/terms", post({ version })),
   jobs: () => authed<RiderJob[]>("/rider-app/me/orders"),
   wallet: () => authed<RiderWallet>("/rider-app/me/wallet"),
+  offers: () => authed<RiderOffer[]>("/rider-app/me/offers"),
+  acceptOffer: (id: string) => authed<RiderJob[]>(`/rider-app/me/offers/${encodeURIComponent(id)}/accept`, post({})),
+  declineOffer: (id: string) => authed<{ ok: boolean }>(`/rider-app/me/offers/${encodeURIComponent(id)}/decline`, post({})),
   setOnline: (online: boolean) => authed<RiderMe>("/rider-app/me/online", post({ online })),
   withdraw: (amount: number) => authed<RiderWallet>("/rider-app/me/wallet/withdraw", post({ amount })),
   handIn: (amount?: number) => authed<{ url: string; amount: number }>("/rider-app/me/wallet/hand-in", post(amount ? { amount } : {})),
