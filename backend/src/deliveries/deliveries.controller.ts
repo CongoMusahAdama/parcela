@@ -84,7 +84,13 @@ export class PlatformDeliveriesController {
     private readonly push: PushService,
     private readonly businesses: BusinessesService,
     private readonly sms: SmsService,
+    private readonly audit: PlatformAuditService,
   ) {}
+
+  /** Who changed money on an order, for the audit log. */
+  private note(req: PlatformRequest, action: string, detail: string) {
+    return this.audit.record({ action, detail, actorEmail: req.platform.admin.email }).catch(() => undefined);
+  }
 
   /** Every SMS sent, newest first, and the credits left. */
   @Get('sms-log')
@@ -126,14 +132,20 @@ export class PlatformDeliveriesController {
   }
 
   @Patch('settings')
-  updateSettings(@Body() dto: DeliverySettingsDto, @Req() req: PlatformRequest) {
-    return this.deliveries.updateSettings(dto.commissionPercent, req.platform.admin.email);
+  async updateSettings(@Body() dto: DeliverySettingsDto, @Req() req: PlatformRequest) {
+    // Parcela's share changes every rider's pay: the owner only.
+    if (req.platform.admin.role !== 'owner') throw new ForbiddenException('Only the owner can change Parcela\'s share.');
+    const result = await this.deliveries.updateSettings(dto.commissionPercent, req.platform.admin.email);
+    await this.note(req, 'Parcela share changed', `${dto.commissionPercent}%`);
+    return result;
   }
 
   /** Mark riders' shares as paid out for a batch of deliveries. */
   @Post('payouts')
-  payouts(@Body() dto: RiderPayoutDto, @Req() req: PlatformRequest) {
-    return this.deliveries.riderPayout(dto.orderIds, dto.paid, req.platform.admin.email);
+  async payouts(@Body() dto: RiderPayoutDto, @Req() req: PlatformRequest) {
+    const result = await this.deliveries.riderPayout(dto.orderIds, dto.paid, req.platform.admin.email);
+    await this.note(req, dto.paid ? 'Rider payout marked paid' : 'Rider payout undone', `${result.updated} order(s)`);
+    return result;
   }
 
   /** Public VAPID key + current badge count, for the Deliveries app. */
@@ -179,13 +191,17 @@ export class PlatformDeliveriesController {
   }
 
   @Patch(':id/goods')
-  setGoods(@Param('id') id: string, @Body() dto: SetGoodsDto, @Req() req: PlatformRequest) {
-    return this.deliveries.setGoods(id, dto.goodsAmount, req.platform.admin.email);
+  async setGoods(@Param('id') id: string, @Body() dto: SetGoodsDto, @Req() req: PlatformRequest) {
+    const row = await this.deliveries.setGoods(id, dto.goodsAmount, req.platform.admin.email);
+    await this.note(req, 'Goods price set', `${row.reference}: GHS ${dto.goodsAmount}`);
+    return row;
   }
 
   @Patch(':id/price')
-  setPrice(@Param('id') id: string, @Body() dto: SetPriceDto, @Req() req: PlatformRequest) {
-    return this.deliveries.setPrice(id, dto.price, req.platform.admin.email);
+  async setPrice(@Param('id') id: string, @Body() dto: SetPriceDto, @Req() req: PlatformRequest) {
+    const row = await this.deliveries.setPrice(id, dto.price, req.platform.admin.email);
+    await this.note(req, 'Delivery price set', `${row.reference}: GHS ${dto.price}`);
+    return row;
   }
 
   /** Text the customer a Paystack link to pay the delivery fee. */
@@ -195,8 +211,14 @@ export class PlatformDeliveriesController {
   }
 
   @Patch(':id/payment')
-  recordPayment(@Param('id') id: string, @Body() dto: RecordPaymentDto, @Req() req: PlatformRequest) {
-    return this.deliveries.recordPayment(id, dto, req.platform.admin.email);
+  async recordPayment(@Param('id') id: string, @Body() dto: RecordPaymentDto, @Req() req: PlatformRequest) {
+    const row = await this.deliveries.recordPayment(id, dto, req.platform.admin.email);
+    await this.note(
+      req,
+      dto.paid ? 'Payment recorded' : 'Payment undone',
+      `${row.reference}${dto.paid ? `: GHS ${row.price} by ${dto.method ?? 'momo'}` : ''}`,
+    );
+    return row;
   }
 
   @Patch(':id/rider')
@@ -402,7 +424,19 @@ export class StoreOrdersController {
     @Headers() headers: Record<string, string | undefined>,
   ) {
     const business = await this.businesses.findByKey(key?.trim());
-    const order = parseStoreOrder(body, headers);
+    const parsed = parseStoreOrder(body, headers);
+    // Store data isn't checked by our forms: cut every field to the lengths the forms allow.
+    const clip = (v: string | undefined, n: number) => (v ?? '').slice(0, n);
+    const order = parsed && {
+      ...parsed,
+      orderNumber: clip(parsed.orderNumber, 60),
+      customerName: clip(parsed.customerName, 80),
+      customerPhone: clip(parsed.customerPhone, 20),
+      dropoffArea: clip(parsed.dropoffArea, 80),
+      dropoffAddress: clip(parsed.dropoffAddress, 200),
+      item: clip(parsed.item, 150),
+      notes: parsed.notes ? clip(parsed.notes, 300) : undefined,
+    };
     // WooCommerce pings the link when it is saved; answer OK so the webhook stays on.
     if (!order) return { ok: true, kept: false, reason: 'Not an order.' };
     if (!order.choseParcela) return { ok: true, kept: false, reason: 'Customer did not choose Parcela delivery.' };
@@ -494,6 +528,7 @@ export class PlatformRidersController {
     private readonly riders: RidersService,
     private readonly wallet: WalletService,
     private readonly paystack: PaystackService,
+    private readonly audit: PlatformAuditService,
   ) {}
 
   /** Every rider's wallet, and whether Paystack is on. */
@@ -510,15 +545,25 @@ export class PlatformRidersController {
   /** Cash the rider handed in at the office. */
   @Post(':id/wallet/hand-in')
   async officeHandIn(@Param('id') id: string, @Body() dto: OfficeHandInDto, @Req() req: PlatformRequest) {
-    const ref = `office-${Date.now()}`;
-    await this.wallet.recordHandIn(id, dto.amount, ref, req.platform.admin.email);
+    // Same request sent twice (double click, retry) is only counted once.
+    const ref = dto.requestId ? `office-${id}-${dto.requestId}` : `office-${id}-${dto.amount}-${Math.floor(Date.now() / 60_000)}`;
+    const { added } = await this.wallet.recordHandIn(id, dto.amount, ref, req.platform.admin.email);
+    if (added) {
+      await this.audit
+        .record({ action: 'Cash hand-in recorded', detail: `${id}: GHS ${dto.amount}`, actorEmail: req.platform.admin.email })
+        .catch(() => undefined);
+    }
     return this.wallet.riderWallet(id);
   }
 
   /** A withdrawal waiting to be paid by hand: mark it sent, or failed. */
   @Post('wallet/withdrawals/:entryId')
-  settleWithdrawal(@Param('entryId') entryId: string, @Body() dto: SettleWithdrawalDto, @Req() req: PlatformRequest) {
-    return this.wallet.settleWithdrawal(entryId, dto.result, req.platform.admin.email);
+  async settleWithdrawal(@Param('entryId') entryId: string, @Body() dto: SettleWithdrawalDto, @Req() req: PlatformRequest) {
+    const result = await this.wallet.settleWithdrawal(entryId, dto.result, req.platform.admin.email);
+    await this.audit
+      .record({ action: `Withdrawal marked ${dto.result}`, detail: entryId, actorEmail: req.platform.admin.email })
+      .catch(() => undefined);
+    return result;
   }
 
   @Get()

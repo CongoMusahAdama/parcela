@@ -8,8 +8,7 @@ import {
   Post,
   Req,
   Res,
-  UseGuards,
-} from '@nestjs/common';
+  UseGuards, ForbiddenException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SkipThrottle, Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
@@ -91,12 +90,18 @@ export class PlatformAuthController {
   @UseGuards(PlatformAuthGuard)
   @AllowPendingPassword()
   @Throttle({ auth: { limit: 5, ttl: 60_000 } })
-  async changePassword(@Body() dto: ChangePlatformPasswordDto, @Req() req: PlatformRequest) {
+  async changePassword(
+    @Body() dto: ChangePlatformPasswordDto,
+    @Req() req: PlatformRequest,
+    @Res({ passthrough: true }) res: Response,
+  ) {
     const admin = await this.platformAuth.changeOwnPassword(
       req.platform.admin.id,
       dto.currentPassword,
       dto.newPassword,
     );
+    // Other devices are now signed out; this one gets a new session.
+    setAuthCookie(res, PLATFORM_AUTH_COOKIE, this.platformAuth.newSessionToken(admin.id), this.platformAuth.getTokenTtlMs());
     await this.audit.record({
       action: 'Password changed',
       detail: `${admin.displayName} set a new platform password`,
@@ -174,6 +179,7 @@ export class PlatformAuthController {
   @Post('sessions/revoke-all')
   @UseGuards(PlatformAuthGuard)
   async revokeAllSessions(@Req() req: PlatformRequest) {
+    if (req.platform.admin.role !== 'owner') throw new ForbiddenException('Only the owner can sign everyone out.');
     const result = await this.sessionRevocation.revokeAllSessions();
     this.staffAuth.clearAllActiveSessions();
     await this.audit.record({

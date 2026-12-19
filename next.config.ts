@@ -18,6 +18,14 @@ const securityHeaders = [
     key: "Permissions-Policy",
     value: "camera=(self), microphone=(), geolocation=(self)",
   },
+  // Browsers only ever use HTTPS for this site (and its subdomains) for 2 years.
+  { key: "Strict-Transport-Security", value: "max-age=63072000; includeSubDomains" },
+  // Rules that can't break scripts, maps or payments: no plugins, no <base> tricks,
+  // forms only post here, and other sites can't frame our pages (clickjacking).
+  {
+    key: "Content-Security-Policy",
+    value: "object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'; upgrade-insecure-requests",
+  },
 ];
 
 const nextConfig: NextConfig = {

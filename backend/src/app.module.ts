@@ -1,7 +1,9 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { DatabaseModule } from './database/database.module';
-import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
+import { ThrottlerModule } from '@nestjs/throttler';
+import { ClientIpThrottlerGuard, SharedThrottlerStorage } from './common/throttler/shared-throttler.storage';
+import { PgService } from './database/pg.service';
 import { APP_GUARD } from '@nestjs/core';
 import configuration from './config/configuration';
 import { SessionRevocationModule } from './common/session-revocation.module';
@@ -24,18 +26,17 @@ import { StationsModule } from './stations/stations.module';
     }),
     // Neon Postgres when DATABASE_URL is set (or DB_DRIVER=postgres); MongoDB otherwise.
     DatabaseModule.forRoot(),
-    ThrottlerModule.forRoot([
-      {
-        name: 'default',
-        ttl: 60_000,
-        limit: 120,
-      },
-      {
-        name: 'auth',
-        ttl: 60_000,
-        limit: 10,
-      },
-    ]),
+    // Strict limits are shared through Postgres so they hold on every serverless instance.
+    ThrottlerModule.forRootAsync({
+      inject: [{ token: PgService, optional: true }],
+      useFactory: (pg?: PgService) => ({
+        throttlers: [
+          { name: 'default', ttl: 60_000, limit: 120 },
+          { name: 'auth', ttl: 60_000, limit: 10 },
+        ],
+        storage: new SharedThrottlerStorage(pg),
+      }),
+    }),
     SessionRevocationModule,
     SeedModule,
     StationsModule,
@@ -49,7 +50,7 @@ import { StationsModule } from './stations/stations.module';
   providers: [
     {
       provide: APP_GUARD,
-      useClass: ThrottlerGuard,
+      useClass: ClientIpThrottlerGuard,
     },
   ],
 })

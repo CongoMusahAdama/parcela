@@ -50,6 +50,10 @@ export class DeliveryRider {
   @Prop({ index: true })
   phoneKey?: string;
 
+  /** Sign-up details sent again for an unfinished account, applied once the SMS code is confirmed. */
+  @Prop({ type: Object })
+  pendingDetails?: Record<string, unknown>;
+
   /** Where they usually work from. */
   @Prop({ required: true })
   area!: string;

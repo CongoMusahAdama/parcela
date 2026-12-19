@@ -17,6 +17,8 @@ type MnotifyQuickSmsResponse = {
 const CREDITS_CACHE_MS = 5 * 60_000;
 /** Most texts one (non-team) number gets in 24 hours. */
 const DAILY_LIMIT = 15;
+/** Texts a day to one team phone (new-order alerts); push alerts still arrive past it. */
+const TEAM_DAILY_LIMIT = Number(process.env.TEAM_SMS_DAILY_LIMIT ?? 150);
 const LOG_KEEP_MS = 90 * 86_400_000;
 
 @Injectable()
@@ -81,13 +83,14 @@ export class SmsService {
       .map((p) => p.trim())
       .filter(Boolean)
       .map((p) => normalizeGhanaPhone(p));
-    if (team.includes(recipient)) return false;
+    // The team gets every new-order alert, so a much higher cap, but still a cap.
+    const limit = team.includes(recipient) ? TEAM_DAILY_LIMIT : DAILY_LIMIT;
     try {
       const since = Date.now() - 86_400_000;
       const sent = (await this.logs.find({ to: recipient }).lean<(SmsLog & { createdAt?: Date })[]>()).filter(
         (r) => r.status === 'sent' && new Date(r.createdAt ?? 0).getTime() >= since,
       ).length;
-      return sent >= DAILY_LIMIT;
+      return sent >= limit;
     } catch {
       return false; // never block a text because the log couldn't be read
     }

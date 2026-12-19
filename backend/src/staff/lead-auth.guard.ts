@@ -26,7 +26,7 @@ export class LeadAuthGuard implements CanActivate {
 
 
 
-  canActivate(context: ExecutionContext): boolean {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
 
     const request = context.switchToHttp().getRequest<{
 
@@ -58,6 +58,7 @@ export class LeadAuthGuard implements CanActivate {
 
 
 
+    await this.staffAuth.refresh();
     const session = this.staffAuth.verifyToken(token);
 
 

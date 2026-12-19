@@ -146,9 +146,33 @@ export class StaffAuthService implements OnModuleInit {
     return this.config.get<number>('staff.tokenTtlMs') ?? 8 * 60 * 60 * 1000;
   }
 
-  /** Staff + lead stay signed in until they log out manually. */
+  /** Staff + lead stay signed in for 30 days (was effectively forever). */
   private get persistentTokenTtlMs() {
-    return 10 * 365 * 24 * 60 * 60 * 1000;
+    return 30 * 24 * 60 * 60 * 1000;
+  }
+
+  private accountsLoadedAt = Date.now();
+  private accountsLoading: Promise<void> | null = null;
+
+  /**
+   * Re-reads staff accounts (removed, disabled, new password or PIN) and the global
+   * sign-out at most every 30 seconds, so a change on one server reaches the others.
+   */
+  async refresh() {
+    await this.sessionRevocation.refresh();
+    if (Date.now() - this.accountsLoadedAt < 30_000) return;
+    this.accountsLoading ??= (async () => {
+      try {
+        const docs = await this.staffModel.find().lean();
+        this.accounts.splice(0, this.accounts.length, ...docs.map((doc) => this.fromDocument(doc)));
+        this.accountsLoadedAt = Date.now();
+      } catch (err) {
+        this.logger.warn(`Could not refresh staff accounts: ${String(err)}`);
+      } finally {
+        this.accountsLoading = null;
+      }
+    })();
+    await this.accountsLoading;
   }
 
   private isPersistentStaffRole(role: StaffAccountRecord['role']) {
@@ -534,9 +558,7 @@ export class StaffAuthService implements OnModuleInit {
     }
 
     if (!payload.exp || Date.now() > payload.exp) {
-      if (!this.isPersistentStaffRole(account.role)) {
-        throw new UnauthorizedException('Staff session expired');
-      }
+      throw new UnauthorizedException('Staff session expired');
     }
 
     return payload;

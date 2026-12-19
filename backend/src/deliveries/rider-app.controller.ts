@@ -40,6 +40,9 @@ import { phoneKey } from './rider-steps';
 
 type RiderRequest = {
   headers: { authorization?: string };
+  method?: string;
+  originalUrl?: string;
+  url?: string;
   rider: Awaited<ReturnType<RiderAppService['resolve']>>;
   riderToken: string;
 };
@@ -55,6 +58,14 @@ export class RiderAuthGuard implements CanActivate {
     if (!token) throw new UnauthorizedException('Please log in.');
     req.rider = await this.app.resolve(token);
     req.riderToken = token;
+    // A password the team gave out must be replaced before anything else is allowed.
+    if ((req.rider as { mustChangePassword?: boolean }).mustChangePassword) {
+      const path = (req.originalUrl ?? req.url ?? '').split('?')[0]!.replace(/\/+$/, '');
+      const allowed =
+        (req.method === 'GET' && path.endsWith('/rider-app/me')) ||
+        (req.method === 'POST' && (path.endsWith('/rider-app/me/password') || path.endsWith('/rider-app/me/logout')));
+      if (!allowed) throw new ForbiddenException('Choose your own password first.');
+    }
     return true;
   }
 }
@@ -209,7 +220,11 @@ export class RiderMeController {
 
   @Post('offers/:id/accept')
   @HttpCode(200)
-  acceptOffer(@Req() req: RiderRequest, @Param('id') id: string) {
+  async acceptOffer(@Req() req: RiderRequest, @Param('id') id: string) {
+    // Holding too much cash: hand it in before taking more deliveries.
+    if ((await this.wallets.summary(req.rider.riderId)).overCashLimit) {
+      throw new ForbiddenException('Hand in the cash you are holding before taking more deliveries.');
+    }
     return this.app.acceptOffer(req.rider, id);
   }
 

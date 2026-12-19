@@ -1,3 +1,4 @@
+import { randomBytes } from 'crypto';
 import { BadRequestException, Injectable, Logger, NotFoundException } from '@nestjs/common';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
@@ -114,6 +115,22 @@ export class BusinessPayoutsService {
     return code;
   }
 
+  /**
+   * Claims owed orders for one payout: each order is marked only if it is still
+   * unclaimed at that moment, so two payouts running at once can't both take it.
+   */
+  private async claim(orders: OrderSource[], set: Record<string, unknown>) {
+    const claimed: OrderSource[] = [];
+    for (const o of orders) {
+      const r = await this.orders.updateOne(
+        { orderId: o.orderId, paymentStatus: 'paid', goodsPayout: { $exists: false } },
+        { $set: set },
+      );
+      if (r.modifiedCount === 1) claimed.push(o);
+    }
+    return claimed;
+  }
+
   private async settle(reference: string, result: 'paid' | 'failed') {
     const rows = await this.orders.find({ goodsPayoutRef: reference }).lean<OrderSource[]>();
     for (const o of rows.filter((r) => r.goodsPayout === 'pending')) {
@@ -137,16 +154,15 @@ export class BusinessPayoutsService {
     if (!BusinessPayoutsService.hasPayout(b)) {
       throw new BadRequestException(`Add ${b.name}'s MoMo or bank details first.`);
     }
-    const owed = (await this.orders.find({ businessId }).lean<OrderSource[]>()).filter(isOwed);
-    const amount = sum(owed);
-    if (!owed.length || amount <= 0) return { sent: false, amount: 0, message: 'Nothing to send.' };
+    const candidates = (await this.orders.find({ businessId }).lean<OrderSource[]>()).filter(isOwed);
+    if (!candidates.length) return { sent: false, amount: 0, message: 'Nothing to send.' };
 
     const recipient = await this.recipientFor(b);
-    const reference = `biz-${b.businessId.slice(0, 8)}-${Date.now().toString(36)}`;
-    // Mark first, so a second run can't send the same money again.
-    for (const o of owed) {
-      await this.orders.updateOne({ orderId: o.orderId }, { $set: { goodsPayout: 'pending', goodsPayoutRef: reference } });
-    }
+    const reference = `biz-${b.businessId.slice(0, 8)}-${Date.now().toString(36)}-${randomBytes(3).toString('hex')}`;
+    // Claim first, so a second run (another server, the 5pm job, Pay now) can't send the same money.
+    const owed = await this.claim(candidates, { goodsPayout: 'pending', goodsPayoutRef: reference });
+    const amount = sum(owed);
+    if (!owed.length || amount <= 0) return { sent: false, amount: 0, message: 'Nothing to send.' };
     try {
       const t = await this.paystack.transfer({
         recipient,
@@ -206,9 +222,36 @@ export class BusinessPayoutsService {
   /** The customer paid through a split link: Paystack already gave the business its goods money. */
   async markPaidBySplit(orderId: string, reference: string) {
     await this.orders.updateOne(
-      { orderId },
+      { orderId, goodsPayout: { $exists: false } },
       { $set: { goodsPayout: 'paid', goodsPayoutRef: `split-${reference}`, goodsPaidAt: new Date() } },
     );
+  }
+
+  /**
+   * The customer paid in full some other way (team marked it paid, rider took cash).
+   * If a split link for this order was already paid, Paystack gave the business its
+   * money: record that instead of sending it again. Otherwise Parcela sends it now.
+   */
+  afterCustomerPaid(order: { orderId: string; businessId?: string | null; paySplitRefs?: string[] }) {
+    const run = async () => {
+      for (const ref of order.paySplitRefs ?? []) {
+        try {
+          const tx = await this.paystack.verify(ref);
+          if (tx.status === 'success') {
+            await this.markPaidBySplit(order.orderId, ref);
+            this.alert('Customer may have paid twice', `Order paid by split link ${ref} and also marked paid. Check if a refund is due.`);
+            return;
+          }
+        } catch (err) {
+          // Can't tell if the split link was paid: don't risk paying the business twice.
+          this.alert('Business payout on hold', `Could not check split link ${ref}. Pay the business by hand once checked.`);
+          this.logger.warn(`Split check ${ref}: ${String(err)}`);
+          return;
+        }
+      }
+      this.payWhenPaid(order.businessId);
+    };
+    keepAlive(run()).catch((err) => this.logger.warn(`After paid ${order.orderId}: ${String(err)}`));
   }
 
   /**
@@ -236,14 +279,9 @@ export class BusinessPayoutsService {
   /** The team sent the money by hand (bank, MoMo): mark everything owed as paid. */
   async markPaidByHand(businessId: string, by: string) {
     const b = await this.business(businessId);
-    const owed = (await this.orders.find({ businessId }).lean<OrderSource[]>()).filter(isOwed);
+    const candidates = (await this.orders.find({ businessId }).lean<OrderSource[]>()).filter(isOwed);
     const reference = `manual-${Date.now().toString(36)}`;
-    for (const o of owed) {
-      await this.orders.updateOne(
-        { orderId: o.orderId },
-        { $set: { goodsPayout: 'paid', goodsPayoutRef: reference, goodsPaidAt: new Date() } },
-      );
-    }
+    const owed = await this.claim(candidates, { goodsPayout: 'paid', goodsPayoutRef: reference, goodsPaidAt: new Date() });
     this.logger.log(`Goods for ${b.name} marked paid by hand by ${by}: GHS ${sum(owed)}`);
     return { amount: sum(owed), orders: owed.length };
   }

@@ -76,6 +76,8 @@ export class PaystackService {
     amount: number;
     metadata: Record<string, string>;
     callbackUrl?: string;
+    /** Payment methods offered (default MoMo and card). */
+    channels?: Array<'mobile_money' | 'card'>;
     /** Split: the business's subaccount gets everything except Parcela's part. */
     split?: { subaccount: string; parcelaAmount: number };
   }) {
@@ -86,7 +88,7 @@ export class PaystackService {
         amount: Math.round(input.amount * 100),
         currency: 'GHS',
         reference: input.reference,
-        channels: ['mobile_money', 'card'],
+        channels: input.channels ?? ['mobile_money', 'card'],
         metadata: input.metadata,
         callback_url: input.callbackUrl,
         ...(input.split

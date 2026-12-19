@@ -1,8 +1,8 @@
-import { Controller, ForbiddenException, Get, Headers, HttpCode, Logger, Post, Req } from '@nestjs/common';
+import { Controller, ForbiddenException, Get, Headers, HttpCode, Logger, Post, Req, ServiceUnavailableException } from '@nestjs/common';
 import { timingSafeEqual } from 'crypto';
 import { SkipThrottle } from '@nestjs/throttler';
 import { DeliveriesService } from './deliveries.service';
-import { PaystackService } from './paystack.service';
+import { PaystackService, PaystackUnreachableError } from './paystack.service';
 import { WalletService } from './wallet.service';
 import { BusinessPayoutsService } from './business-payouts.service';
 
@@ -58,7 +58,12 @@ export class PaystackWebhookController {
         else await this.wallet.transferResult(reference, result);
       }
     } catch (err) {
-      // Answer 200 anyway so Paystack doesn't retry forever; the log shows what went wrong.
+      // Paystack itself didn't answer our check: ask Paystack to send this event again later
+      // (saving it twice is safe). Any other error: answer 200 so it doesn't retry forever.
+      if (err instanceof PaystackUnreachableError) {
+        this.logger.warn(`Paystack ${event} ${reference}: verify unreachable, asking for a retry`);
+        throw new ServiceUnavailableException('Try again later.');
+      }
       this.logger.error(`Paystack ${event} ${reference} failed: ${String(err)}`);
       this.wallet.alertTeam(`Paystack ${event} not saved`, `${reference}: ${String(err)}. Check it in Paystack.`);
     }

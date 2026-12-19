@@ -65,6 +65,14 @@ export function normalizeRiderCode(raw: string): string | null {
   return `PR-${digits.padStart(4, '0')}`;
 }
 
+/** A temporary rider password: 8 letters and numbers, easy to read (no 0/o, 1/l). */
+function riderTempPassword() {
+  const letters = 'abcdefghjkmnpqrstuvwxyz23456789';
+  let out = '';
+  for (let i = 0; i < 8; i++) out += letters[randomInt(letters.length)];
+  return `${out.slice(0, 4)}-${out.slice(4)}`;
+}
+
 @Injectable()
 export class RidersService {
   private readonly logger = new Logger(RidersService.name);
@@ -184,7 +192,7 @@ export class RidersService {
   /** New password for a rider (forgot it, or never had one) sent by SMS. */
   async sendLogin(riderId: string, actorEmail: string) {
     const rider = await this.findRaw(riderId);
-    const password = useLocalDevCredentials() ? '123456' : String(randomInt(100000, 1000000));
+    const password = useLocalDevCredentials() ? '123456' : riderTempPassword();
     await this.riders.updateOne(
       { riderId },
       {
@@ -302,6 +310,10 @@ export class RidersService {
     const code = normalizeRiderCode(rawCode);
     const row = code ? await this.riders.findOne({ code }).lean<RiderSource | null>() : null;
     if (!row) throw new NotFoundException('No Parcela rider has this code.');
+    // Applicants, paused or removed riders: say only that they aren't active, no name or photo.
+    if (row.status !== 'active') {
+      return { code: row.code, name: null, area: null, photo: null, bikePlate: null, active: false, since: null };
+    }
     return {
       code: row.code,
       name: row.name,

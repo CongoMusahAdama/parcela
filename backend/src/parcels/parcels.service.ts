@@ -9,8 +9,8 @@ import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
 import { Model } from 'mongoose';
 import {
-  derivePickupCodeFromReference,
-  deriveTrackingToken,
+  generatePickupCode,
+  generateTrackingToken,
   generateBookingItemId,
   generateBookingReference,
 } from '../common/utils/codes.util';
@@ -66,15 +66,15 @@ export class ParcelsService {
       .catch((err) => this.logger.warn(`Payment-paid SMS failed: ${String(err)}`));
   }
 
-  private async uniqueBookingReference(): Promise<string> {
+  private async uniqueBookingReference() {
     for (let i = 0; i < 8; i++) {
       const ref = generateBookingReference();
-      const pickupCode = derivePickupCodeFromReference(ref);
-      const trackingToken = deriveTrackingToken(ref);
+      const pickupCode = generatePickupCode();
+      const trackingToken = generateTrackingToken();
       const exists = await this.parcelModel.exists({
         $or: [{ bookingReference: ref }, { pickupCode }, { trackingToken }],
       });
-      if (!exists) return ref;
+      if (!exists) return { bookingReference: ref, pickupCode, trackingToken };
     }
     throw new BadRequestException('Could not generate booking reference');
   }
@@ -98,9 +98,7 @@ export class ParcelsService {
       throw new BadRequestException('Origin and destination must differ');
     }
 
-    const bookingReference = await this.uniqueBookingReference();
-    const pickupCode = derivePickupCodeFromReference(bookingReference);
-    const trackingToken = deriveTrackingToken(bookingReference);
+    const { bookingReference, pickupCode, trackingToken } = await this.uniqueBookingReference();
 
     const paymentWho = dto.paymentWho;
     const markPaid = dto.markPaid === true && paymentWho === 'sender';

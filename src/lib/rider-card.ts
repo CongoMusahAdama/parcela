@@ -9,12 +9,13 @@ export { WHATSAPP_DISPLAY as PARCELA_SUPPORT_PHONE } from "@/lib/landing-contact
 
 export type PublicRiderCheck = {
   code: string;
-  name: string;
-  area: string;
+  /** Null when the rider is not active: only active riders are shown. */
+  name: string | null;
+  area: string | null;
   photo: string | null;
   bikePlate: string | null;
   active: boolean;
-  since: string;
+  since: string | null;
 };
 
 /** "pr7", "PR-0007", "pr 0007" → PR-0007; anything else → null. */

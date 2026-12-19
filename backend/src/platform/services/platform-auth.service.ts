@@ -160,10 +160,17 @@ export class PlatformAuthService implements OnModuleInit {
           password: hashSecret(newPassword),
           mustChangePassword: false,
           passwordChangedAt: new Date(),
+          // Every other device signed in with the old password is signed out.
+          sessionsValidAfter: new Date(),
         },
       },
     );
     return (await this.getAdminById(adminId))!;
+  }
+
+  /** A fresh session for the device that just changed the password. */
+  newSessionToken(adminId: string) {
+    return this.signToken(adminId);
   }
 
   async updateOwnProfile(
@@ -238,7 +245,7 @@ export class PlatformAuthService implements OnModuleInit {
     const tempPassword = temporaryPassword();
     await this.adminModel.updateOne(
       { adminId },
-      { $set: { password: hashSecret(tempPassword), mustChangePassword: true } },
+      { $set: { password: hashSecret(tempPassword), mustChangePassword: true, sessionsValidAfter: new Date() } },
     );
     return { member: this.toTeam({ ...row, mustChangePassword: true }), tempPassword };
   }
@@ -368,10 +375,15 @@ export class PlatformAuthService implements OnModuleInit {
   async resolveAdminFromToken(
     token: string,
   ): Promise<PlatformTokenPayload & { admin: PlatformPublicAdmin }> {
+    await this.sessionRevocation.refresh();
     const payload = this.parseToken(token);
-    const admin = await this.getAdminById(payload.sub);
-    if (!admin) throw new UnauthorizedException('Invalid platform session');
-    return { ...payload, admin };
+    const row = await this.adminModel.findOne({ adminId: payload.sub, active: true }).lean<AdminSource | null>();
+    if (!row) throw new UnauthorizedException('Invalid platform session');
+    // Signed in before the password was changed or reset: that session has ended.
+    if (row.sessionsValidAfter && payload.iat < new Date(row.sessionsValidAfter).getTime()) {
+      throw new UnauthorizedException('Session ended — sign in again');
+    }
+    return { ...payload, admin: this.toPublic(row) };
   }
 
   /**

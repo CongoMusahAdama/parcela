@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotFoundException, HttpException } from '@nestjs/common';
 import { BusinessPayoutsService } from './business-payouts.service';
 import { ConfigService } from '@nestjs/config';
 import { InjectModel } from '@nestjs/mongoose';
@@ -36,6 +36,23 @@ type DeliveryRow = ReturnType<DeliveriesService['toRow']>;
 const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 const iso = (d?: Date | string) => (d ? new Date(d) : new Date()).toISOString();
 
+/** Bookings anyone can make without a business key or a team login. */
+const PUBLIC_SOURCES = new Set(['book', 'link']);
+/** Public bookings allowed per hour across the whole site. */
+const PUBLIC_BOOKINGS_PER_HOUR = Number(process.env.PUBLIC_BOOKINGS_PER_HOUR ?? 40);
+
+/** A business name typed by the public, made safe to put in our SMS (no links, short). */
+function safeName(name: string) {
+  const cleaned = name
+    .replace(/https?:\/\/\S+/gi, '')
+    .replace(/\bwww\.\S+/gi, '')
+    .replace(/\S+\.(com|net|org|xyz|link|ly|gh|io|co|me|app|site|info)(\/\S*)?\b/gi, '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, 40);
+  return cleaned || 'A sender';
+}
+
 @Injectable()
 export class DeliveriesService {
   private readonly logger = new Logger(DeliveriesService.name);
@@ -70,9 +87,14 @@ export class DeliveriesService {
   ) {
     const clean = (v?: string) => v?.trim() ?? '';
     const now = new Date();
-    // The business, from its website key or its phone number, to know how its customers pay.
-    const business = await this.businessFor(origin.businessId, dto.businessPhone);
+    const source = origin.source ?? 'book';
+    // Anyone on the internet can use /book and shop links: those can't claim to be a
+    // business by typing its phone, can't set the goods price, and share an hourly cap.
+    const isPublic = PUBLIC_SOURCES.has(source);
+    if (isPublic) await this.checkPublicCap();
+    const business = await this.businessFor(origin.businessId, isPublic ? '' : dto.businessPhone);
     const oneTotal = business?.paymentMode === 'one-payment';
+    const goodsAmount = oneTotal && !isPublic && dto.goodsAmount ? dto.goodsAmount : undefined;
     const doc = await this.orders.create({
       orderId: randomUUID(),
       reference: await this.newReference(),
@@ -80,7 +102,7 @@ export class DeliveriesService {
       status: 'new',
       timeline: [{ status: 'new', at: now }],
       city: matchCity(clean(dto.dropoffArea)) ?? HOME_CITY,
-      businessName: clean(dto.businessName),
+      businessName: isPublic && !business ? safeName(clean(dto.businessName)) : clean(dto.businessName),
       businessPhone: clean(dto.businessPhone),
       pickupArea: clean(dto.pickupArea),
       pickupAddress: clean(dto.pickupAddress),
@@ -95,8 +117,8 @@ export class DeliveriesService {
       estimateHigh: dto.estimateHigh,
       payChoice: dto.payChoice,
       collectGoods: oneTotal || undefined,
-      goodsAmount: oneTotal && dto.goodsAmount ? dto.goodsAmount : undefined,
-      source: origin.source ?? 'book',
+      goodsAmount,
+      source,
       businessId: origin.businessId ?? business?.businessId,
       externalRef: origin.externalRef?.trim() || undefined,
       alertsSent: 0,
@@ -108,13 +130,25 @@ export class DeliveriesService {
     keepAlive(this.afterCreate(row)).catch((err) =>
       this.logger.error(`Delivery alerts failed for ${row.reference}: ${String(err)}`),
     );
+    // The pickup code is for whoever booked (the sender gives it to the rider at pickup).
     return {
-      id: row.id,
       reference: row.reference,
       pickupCode: row.pickupCode,
       trackUrl: this.trackUrl(row.reference),
       status: row.status,
     };
+  }
+
+  /** Stops a flood of fake public bookings (each one texts people and alerts the team). */
+  private async checkPublicCap() {
+    const since = Date.now() - 3_600_000;
+    const recent = (await this.orders.find({}, { source: 1, createdAt: 1 }).lean<Array<{ source?: string; createdAt?: Date }>>()).filter(
+      (o) => PUBLIC_SOURCES.has(o.source ?? 'book') && new Date(o.createdAt ?? 0).getTime() >= since,
+    ).length;
+    if (recent >= PUBLIC_BOOKINGS_PER_HOUR) {
+      this.logger.warn(`Public booking cap reached (${recent} in the last hour)`);
+      throw new HttpException('We are getting a lot of bookings right now. Please try again shortly or call Parcela.', 429);
+    }
   }
 
   /** An order a store already sent (stores retry webhooks), so it isn't booked twice. */
@@ -181,6 +215,7 @@ export class DeliveriesService {
     const row = this.toRow(await this.findRaw(orderId));
     // Delivered: 90% of the fee into the rider's wallet (and any cash they hold out).
     if (status === 'delivered') {
+      await this.wallet.cashAtDelivery(orderId).catch((err) => this.logger.error(`Cash at delivery failed for ${row.reference}: ${String(err)}`));
       await this.wallet.creditDelivery(orderId).catch((err) => this.logger.error(`Wallet credit failed for ${row.reference}: ${String(err)}`));
     }
     keepAlive(this.notifyCustomerOfStatus(row)).catch((err) =>
@@ -408,7 +443,8 @@ export class DeliveriesService {
         },
       },
     );
-    if (goodsToCollect(current) > 0) this.businessPayouts.payWhenPaid(current.businessId);
+    if (goodsToCollect(current) > 0) this.businessPayouts.afterCustomerPaid(current);
+    await this.wallet.creditDelivery(orderId).catch((err) => this.logger.error(`Wallet credit failed for ${current.reference}: ${String(err)}`));
     return this.toRow(await this.findRaw(orderId));
   }
 
@@ -475,8 +511,11 @@ export class DeliveriesService {
       return;
     }
     const commissionPercent = order.commissionPercent ?? (await this.getSettings()).commissionPercent;
-    await this.orders.updateOne(
-      { orderId: order.orderId },
+    const viaSplit = goodsToCollect(order) > 0 && Boolean(order.paySplitRefs?.includes(reference));
+    // Only if still unpaid at this moment: a repeated or parallel webhook can't record it twice.
+    // A split payment also records the business as paid in the same write.
+    const saved = await this.orders.updateOne(
+      { orderId: order.orderId, paymentStatus: { $ne: 'paid' } },
       {
         $set: {
           paymentStatus: 'paid',
@@ -485,15 +524,16 @@ export class DeliveriesService {
           paidAt: new Date(),
           ...this.split(order.price!, commissionPercent),
           updatedBy: 'paystack',
+          ...(viaSplit ? { goodsPayout: 'paid', goodsPayoutRef: `split-${reference}`, goodsPaidAt: new Date() } : {}),
         },
       },
     );
+    if (saved.modifiedCount !== 1) return;
     this.logger.log(`${order.reference} paid by Paystack (${tx.channel})`);
-    if (goodsToCollect(order) > 0) {
-      // Split link: Paystack already sent the goods money. Otherwise Parcela sends it now.
-      if (order.paySplitRefs?.includes(reference)) await this.businessPayouts.markPaidBySplit(order.orderId, reference);
-      else this.businessPayouts.payWhenPaid(order.businessId);
-    }
+    // Not a split payment: Parcela sends the business its goods money now.
+    if (goodsToCollect(order) > 0 && !viaSplit) this.businessPayouts.payWhenPaid(order.businessId);
+    // Already delivered: the rider's earning goes in now that it is paid.
+    await this.wallet.creditDelivery(order.orderId).catch((err) => this.logger.error(`Wallet credit failed for ${order.reference}: ${String(err)}`));
     keepAlive(
       this.sms.sendSms(order.customerPhone, `Parcela: GHS ${amountDue(order)} received for order ${order.reference}. Thank you.`),
     ).catch(() => undefined);
@@ -562,7 +602,9 @@ export class DeliveriesService {
       problem: input.problem?.trim() || undefined,
       at: new Date(),
     };
-    await this.orders.updateOne({ orderId: row.orderId }, { $set: { rating } });
+    // Only if not rated yet at this moment, so two quick taps count once.
+    const saved = await this.orders.updateOne({ orderId: row.orderId, rating: { $exists: false } }, { $set: { rating } });
+    if (saved.modifiedCount !== 1) throw new BadRequestException('Thanks, this delivery has already been rated.');
     if (rating.stars <= 2 || rating.problem) {
       this.logger.warn(`Low rating for ${row.reference}: ${rating.stars} stars${rating.problem ? ', problem reported' : ''}`);
       keepAlive(

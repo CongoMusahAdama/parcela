@@ -12,6 +12,8 @@ const GLOBAL_KEY = 'global';
 export class SessionRevocationService implements OnModuleInit {
   private readonly logger = new Logger(SessionRevocationService.name);
   private revokedAfterMs = 0;
+  private loadedAt = 0;
+  private loading: Promise<void> | null = null;
 
   constructor(
     @InjectModel(SystemSessionState.name)
@@ -26,6 +28,26 @@ export class SessionRevocationService implements OnModuleInit {
         `Session revocation active — tokens issued before ${new Date(this.revokedAfterMs).toISOString()} are invalid`,
       );
     }
+  }
+
+  /**
+   * Re-reads "sign everyone out" from the database at most every 30 seconds, so a
+   * revoke on one server instance reaches all the others.
+   */
+  async refresh() {
+    if (Date.now() - this.loadedAt < 30_000) return;
+    this.loading ??= (async () => {
+      try {
+        const doc = await this.model.findOne({ key: GLOBAL_KEY }).lean();
+        this.revokedAfterMs = Math.max(this.revokedAfterMs, doc?.revokedAfterMs ?? 0);
+        this.loadedAt = Date.now();
+      } catch (err) {
+        this.logger.warn(`Could not refresh session revocation: ${String(err)}`);
+      } finally {
+        this.loading = null;
+      }
+    })();
+    await this.loading;
   }
 
   getRevokedAfterMs() {

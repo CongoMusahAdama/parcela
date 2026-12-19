@@ -47,6 +47,8 @@ const DEV_CODE = '123456';
  * Remove that setting to switch it off.
  */
 const TEST_CODE = '000000';
+/** Wrong codes allowed across a phone's live codes before a new one is needed. */
+const MAX_CODE_TRIES = 5;
 const testPhones = () =>
   (process.env.RIDER_TEST_PHONES ?? '')
     .split(',')
@@ -92,7 +94,8 @@ export class RiderAppService {
       bikeOwnership: dto.bikeOwnership,
     };
     if (existing) {
-      await this.riders.updateOne({ riderId: existing.riderId }, { $set: fields });
+      // Kept aside until the SMS code proves this is the phone's owner.
+      await this.riders.updateOne({ riderId: existing.riderId }, { $set: { pendingDetails: fields } });
     } else {
       await this.riders.create({
         ...fields,
@@ -135,8 +138,8 @@ export class RiderAppService {
 
   async verifyCode(rawPhone: string, code: string) {
     const phone = phoneKey(rawPhone);
-    if (code === TEST_CODE && testPhones().includes(phone)) {
-      // Testing while SMS is down: only the numbers in RIDER_TEST_PHONES, set on the server.
+    if (useLocalDevCredentials() && code === TEST_CODE && testPhones().includes(phone)) {
+      // Local testing only (never on the live site): the numbers in RIDER_TEST_PHONES.
       this.logger.warn(`Test code used for ${phone}`);
       await this.otps.updateMany({ phone, used: false }, { $set: { used: true } });
       return this.finishVerify(phone);
@@ -147,13 +150,15 @@ export class RiderAppService {
       .sort((a, b) => new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime());
     const newest = live[0];
     if (!newest) throw new BadRequestException('This code has expired. Ask for a new one.');
-    const tries = live.reduce((n, o) => n + (o.attempts ?? 0), 0);
-    if (tries >= 5) throw new BadRequestException('Too many tries. Ask for a new code.');
+    // Count this try before checking it, in one database step, so many guesses sent
+    // at once can't all slip in under the limit.
+    await this.otps.updateOne({ otpId: newest.otpId }, { $inc: { attempts: 1 } });
+    const tries = (await this.otps.find({ phone, used: false }).lean<RiderOtp[]>())
+      .filter((o) => new Date(o.expiresAt).getTime() >= Date.now())
+      .reduce((n, o) => n + (o.attempts ?? 0), 0);
+    if (tries > MAX_CODE_TRIES) throw new BadRequestException('Too many tries. Ask for a new code.');
     const match = live.find((o) => verifySecret(code, o.codeHash));
-    if (!match) {
-      await this.otps.updateOne({ otpId: newest.otpId }, { $set: { attempts: (newest.attempts ?? 0) + 1 } });
-      throw new BadRequestException('That code is not right. Check the SMS and try again.');
-    }
+    if (!match) throw new BadRequestException('That code is not right. Check the SMS and try again.');
     await this.otps.updateMany({ phone, used: false }, { $set: { used: true } });
     return this.finishVerify(phone);
   }
@@ -161,7 +166,15 @@ export class RiderAppService {
   private async finishVerify(phone: string) {
     const rider = await this.findByPhone(phone);
     if (!rider) throw new NotFoundException('No rider account for this number.');
-    await this.riders.updateOne({ riderId: rider.riderId }, { $set: { phoneVerifiedAt: new Date() } });
+    const pending = (rider as { pendingDetails?: Record<string, unknown> }).pendingDetails;
+    await this.riders.updateOne(
+      { riderId: rider.riderId },
+      {
+        // Details typed again during sign-up take effect only now the code is confirmed.
+        $set: { phoneVerifiedAt: new Date(), ...(pending && rider.status === 'applicant' && !rider.passwordHash ? pending : {}) },
+        ...(pending ? { $unset: { pendingDetails: '' } } : {}),
+      },
+    );
     return this.startSession(rider.riderId);
   }
 
@@ -173,18 +186,26 @@ export class RiderAppService {
         `Too many wrong passwords. Try again in ${Math.ceil(lockedFor / 60_000)} minutes, or tap Forgot password.`,
       );
     }
+    // Count the try first, in one database step, so parallel guesses can't skip the lock.
+    let tries = 0;
+    if (rider) {
+      await this.riders.updateOne({ riderId: rider.riderId }, { $inc: { failedLogins: 1 } });
+      tries = (await this.findByPhone(phoneKey(rider.phone)))?.failedLogins ?? 1;
+    }
+    const lockNow = () =>
+      this.riders.updateOne(
+        { riderId: rider!.riderId },
+        { $set: { failedLogins: 0, loginLockedUntil: new Date(Date.now() + LOCK_MS) } },
+      );
+    if (rider && tries > MAX_FAILED_LOGINS) {
+      await lockNow();
+      throw new UnauthorizedException('Too many wrong passwords. Try again later, or tap Forgot password.');
+    }
     if (!rider?.passwordHash || !verifySecret(password, rider.passwordHash)) {
-      if (rider) {
-        const failed = (rider.failedLogins ?? 0) + 1;
-        const lock = failed >= MAX_FAILED_LOGINS;
-        await this.riders.updateOne(
-          { riderId: rider.riderId },
-          { $set: { failedLogins: lock ? 0 : failed, loginLockedUntil: lock ? new Date(Date.now() + LOCK_MS) : null } },
-        );
-      }
+      if (rider && tries >= MAX_FAILED_LOGINS) await lockNow();
       throw new UnauthorizedException('Phone number or password is not right.');
     }
-    if (rider.failedLogins || rider.loginLockedUntil) {
+    {
       await this.riders.updateOne({ riderId: rider.riderId }, { $set: { failedLogins: 0, loginLockedUntil: null } });
     }
     return this.startSession(rider.riderId);
@@ -460,6 +481,10 @@ export class RiderAppService {
     const open = (await this.orders(rider)).filter((o) => o.status !== 'delivered' && o.status !== 'cancelled');
     if (open.length >= MAX_OPEN_JOBS) {
       throw new BadRequestException(`Finish your ${open.length} open deliveries before taking another.`);
+    }
+    // Only a delivery actually offered to this rider (their city, recent, not declined).
+    if (!(await this.offers(rider)).some((o) => o.id === orderId)) {
+      throw new BadRequestException('This delivery is no longer available.');
     }
     await this.deliveries.claimForRider(orderId, { riderId: rider.riderId, name: rider.name, phone: rider.phone, code: rider.code });
     return this.orders(rider);

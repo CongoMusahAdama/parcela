@@ -150,7 +150,14 @@ function applyProjection(obj: AnyObj, projection: Projection): AnyObj {
 interface Loaded {
   doc: MongooseDoc;
   obj: AnyObj;
+  /** Row version (Postgres xmin) when read, for compare-and-set writes. */
+  ver?: string;
 }
+
+/** How many times a write retries after another write changed the same row first. */
+const WRITE_RETRIES = 30;
+/** Short random wait before a retry, so racing writers spread out. */
+const backoff = (attempt: number) => new Promise((r) => setTimeout(r, Math.random() * Math.min(10 * attempt, 100)));
 
 export interface UpdateResultLike {
   acknowledged: boolean;
@@ -506,11 +513,43 @@ export class PgModel {
       params.push(['_id', ...fields]);
       select = `(SELECT coalesce(jsonb_object_agg(e.key, e.value), '{}'::jsonb) FROM jsonb_each(doc) e WHERE e.key = ANY($${params.length}::text[])) AS doc`;
     }
-    const result = await this.sql(`SELECT ${select} FROM ${this.table} ${where} ORDER BY seq`, params);
-    const loaded = result.rows.map((row) => this.hydrate(row.doc as AnyObj));
+    const result = await this.sql(
+      `SELECT ${select}, xmin::text AS ver FROM ${this.table} ${where} ORDER BY seq`,
+      params,
+    );
+    const loaded = result.rows.map((row) => ({ ...this.hydrate(row.doc as AnyObj), ver: row.ver as string }));
     if (Object.keys(casted).length === 0) return loaded;
     const matcher = new MingoQuery(casted);
     return loaded.filter(({ obj }) => matcher.test({ ...obj, _id: String(obj._id) }));
+  }
+
+  /** One row by id, re-checked against a filter (null if gone or no longer matching). */
+  private async reloadMatching(id: string, filter: AnyObj | undefined): Promise<Loaded | null> {
+    const result = await this.sql(`SELECT doc, xmin::text AS ver FROM ${this.table} WHERE id = $1`, [id]);
+    const row = result.rows[0];
+    if (!row) return null;
+    const loaded = { ...this.hydrate(row.doc as AnyObj), ver: row.ver as string };
+    const casted = objectIdsToStrings(this.castFilter(filter)) as AnyObj;
+    if (Object.keys(casted).length && !new MingoQuery(casted).test({ ...loaded.obj, _id: String(loaded.obj._id) })) {
+      return null;
+    }
+    return loaded;
+  }
+
+  /**
+   * Writes an existing row only if nobody changed it since it was read (same xmin).
+   * Every server instance shares this check, so concurrent updates can't overwrite
+   * each other or both pass the same condition.
+   */
+  private async writeIfUnchanged(doc: MongooseDoc, ver: string): Promise<boolean> {
+    if (this.updatedAtKey) doc.set(this.updatedAtKey, new Date());
+    await doc.validate();
+    const plain = doc.toObject({ depopulate: true, flattenMaps: true });
+    const result = await this.sql(
+      `UPDATE ${this.table} SET doc = $2::jsonb, updated_at = now() WHERE id = $1 AND xmin::text = $3`,
+      [String(plain._id), JSON.stringify(plain), ver],
+    );
+    return (result.rowCount ?? 0) === 1;
   }
 
   /* ----------------------------------------------------------- writes */
@@ -525,14 +564,17 @@ export class PgModel {
       }
       // Like Mongoose ($set of modified paths): apply this doc's changes onto the latest
       // stored row, so fields changed elsewhere since it was loaded are not overwritten.
-      const result = await this.sql(`SELECT doc FROM ${this.table} WHERE id = $1`, [
-        String(doc._id),
-      ]);
-      if (!result.rows[0]) return; // deleted meanwhile — don't resurrect it
-      const latest = this.M.hydrate(result.rows[0].doc as AnyObj) as MongooseDoc;
-      for (const path of doc.directModifiedPaths()) latest.set(path, doc.get(path));
-      await this.writeRow(latest);
-      doc.isNew = false;
+      for (let attempt = 0; attempt < WRITE_RETRIES; attempt++) {
+        if (attempt) await backoff(attempt);
+        const latest = await this.reloadMatching(String(doc._id), undefined);
+        if (!latest) return; // deleted meanwhile — don't resurrect it
+        for (const path of doc.directModifiedPaths()) latest.doc.set(path, doc.get(path));
+        if (await this.writeIfUnchanged(latest.doc, latest.ver!)) {
+          doc.isNew = false;
+          return;
+        }
+      }
+      throw new Error(`${this.collectionName}: too many changes at once, try again`);
     });
   }
 
@@ -660,16 +702,31 @@ export class PgModel {
     }
 
     let modified = 0;
-    for (const { doc } of targets) {
-      this.applyUpdate(doc, update, false);
-      if (doc.isModified()) {
-        await this.writeRow(doc);
-        modified += 1;
+    let matched = 0;
+    for (const target of targets) {
+      let current: Loaded | null = target;
+      let attempt = 0;
+      while (current) {
+        this.applyUpdate(current.doc, update, false);
+        if (!current.doc.isModified()) {
+          matched += 1;
+          break;
+        }
+        if (await this.writeIfUnchanged(current.doc, current.ver!)) {
+          matched += 1;
+          modified += 1;
+          break;
+        }
+        // Someone else changed this row first: read it again and re-check the filter,
+        // so a condition like {goodsPayout: {$exists: false}} can only pass once.
+        if (++attempt >= WRITE_RETRIES) throw new Error(`${this.collectionName}: too many changes at once, try again`);
+        await backoff(attempt);
+        current = await this.reloadMatching(String(current.obj._id), filter);
       }
     }
     return {
       acknowledged: true,
-      matchedCount: targets.length,
+      matchedCount: matched,
       modifiedCount: modified,
       upsertedCount: 0,
       upsertedId: null,
@@ -777,6 +834,7 @@ export class PgModel {
   }
 
   private async createOne(data: AnyObj) {
+    await this.ensureReady();
     const doc = new this.M(data) as MongooseDoc;
     await this.writeRow(doc);
     return doc;

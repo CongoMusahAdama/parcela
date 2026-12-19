@@ -202,6 +202,11 @@ export class WalletService {
       this.logger.warn(`Delivered ${order.reference}: no price set, wallet not credited yet`);
       return;
     }
+    // Earnings only for paid deliveries; credited the moment the payment comes in.
+    if (order.paymentStatus !== 'paid') {
+      this.logger.log(`Delivered ${order.reference}: not paid yet, rider credited when it is`);
+      return;
+    }
     let riderShare = order.riderShare;
     if (riderShare == null) {
       const split = WalletService.split(price, order.commissionPercent ?? (await this.commissionPercent()));
@@ -239,6 +244,9 @@ export class WalletService {
       throw new NotFoundException('This order is not assigned to you.');
     }
     if (order.paymentStatus === 'paid') throw new BadRequestException('This order is already paid.');
+    if (order.status !== 'picked_up' && order.status !== 'delivered') {
+      throw new BadRequestException('Collect the cash when you hand over the parcel.');
+    }
     const price = order.price;
     if (!price) throw new BadRequestException('Parcela has not set the price yet. Call Parcela.');
     // For "one payment" businesses the rider collects the goods money too.
@@ -248,8 +256,9 @@ export class WalletService {
       order.riderShare != null && order.commissionPercent != null
         ? { commissionPercent: order.commissionPercent, parcelaShare: order.parcelaShare, riderShare: order.riderShare }
         : WalletService.split(price, order.commissionPercent ?? (await this.commissionPercent()));
-    await this.orders.updateOne(
-      { orderId },
+    // Only if still unpaid at this moment (a double tap or an online payment can't count twice).
+    const saved = await this.orders.updateOne(
+      { orderId, paymentStatus: { $ne: 'paid' } },
       {
         $set: {
           paymentStatus: 'paid',
@@ -261,13 +270,39 @@ export class WalletService {
         },
       },
     );
+    if (saved.modifiedCount !== 1) throw new BadRequestException('This order is already paid.');
+    // The rider holds this cash from now on (counts toward the cash limit straight away).
+    await this.add({
+      key: `cash:${orderId}`,
+      riderId: rider.riderId,
+      type: 'cash_held',
+      amount: -due,
+      orderId,
+      reference: order.reference,
+      note: goodsToCollect(order) ? 'Cash collected: goods + delivery' : 'Cash collected from the customer',
+      by: 'system',
+    });
     keepAlive(
       this.sms.sendSms(order.customerPhone, `Parcela: cash payment of GHS ${due} recorded for order ${order.reference}. Thank you.`),
     ).catch(() => undefined);
     // The customer paid in full, so the business gets its goods money now.
-    if (goodsToCollect(order) > 0) this.businessPayouts.payWhenPaid(order.businessId);
+    if (goodsToCollect(order) > 0) this.businessPayouts.afterCustomerPaid(order);
     await this.creditDelivery(orderId); // in case it was already marked delivered
     return { ok: true, amount: due };
+  }
+
+  /**
+   * A pay-on-delivery order was marked delivered without "Got cash": the rider handed
+   * the parcel over, so they took the money. Record it as cash they hold.
+   * Skipped when the customer chose to pay online or has a payment link open.
+   */
+  async cashAtDelivery(orderId: string) {
+    const order = await this.orders.findOne({ orderId }).lean<OrderSource | null>();
+    if (!order || order.paymentStatus === 'paid' || order.status !== 'delivered' || !order.riderPhone || !order.price) return;
+    if (order.payChoice === 'online' || order.payReference) return;
+    const rider = await this.riderByPhone(order.riderPhone);
+    if (!rider) return;
+    await this.collectCash(rider, orderId).catch((err) => this.logger.warn(`Cash at delivery ${order.reference}: ${String(err)}`));
   }
 
   /* ------------------------------ rider ------------------------------ */
@@ -356,7 +391,9 @@ export class WalletService {
   /** A Paystack link for the rider to hand in cash they owe. */
   async handInLink(rider: RiderSource, amount?: number) {
     const { cashOwed } = this.totals(await this.linesOf(rider.riderId));
-    const value = round(amount ?? cashOwed);
+    if (cashOwed <= 0) throw new BadRequestException('You have no cash to hand in.');
+    // Never more than they owe: a hand-in can't be used to load money in and withdraw it.
+    const value = round(Math.min(amount ?? cashOwed, cashOwed));
     if (value <= 0) throw new BadRequestException('You have no cash to hand in.');
     if (!this.paystack.enabled) throw new BadRequestException('Hand in at the Parcela office for now, or call Parcela.');
     const reference = `HI-${rider.code}-${randomBytes(4).toString('hex')}`;
@@ -364,6 +401,8 @@ export class WalletService {
       reference,
       amount: value,
       metadata: { kind: 'handin', riderId: rider.riderId },
+      // MoMo only: no cards, so stolen cards can't be cashed out through the wallet.
+      channels: ['mobile_money'],
       callbackUrl: `${resolvePublicWebUrl()}/ride`,
     });
     return { url: link.url, amount: value };

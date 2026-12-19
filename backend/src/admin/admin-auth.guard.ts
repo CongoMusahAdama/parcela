@@ -12,7 +12,7 @@ import { StaffAuthService } from '../staff/staff-auth.service';
 export class AdminAuthGuard implements CanActivate {
   constructor(private readonly staffAuth: StaffAuthService) {}
 
-  canActivate(context: ExecutionContext): boolean {
+  async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<{
       headers: { authorization?: string };
       cookies?: Record<string, string>;
@@ -28,6 +28,7 @@ export class AdminAuthGuard implements CanActivate {
       throw new UnauthorizedException('Admin authorization required');
     }
 
+    await this.staffAuth.refresh();
     const session = this.staffAuth.verifyToken(token);
 
     if (session.staff.role !== 'operator_admin') {

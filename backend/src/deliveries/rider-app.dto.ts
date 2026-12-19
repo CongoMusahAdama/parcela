@@ -122,6 +122,10 @@ export class OfficeHandInDto {
 
   @IsOptional() @IsString() @MaxLength(200)
   note?: string;
+
+  /** Made once per form submit, so a double click or retry is counted once. */
+  @IsOptional() @IsString() @Matches(/^[A-Za-z0-9-]{8,64}$/)
+  requestId?: string;
 }
 
 export class SettleWithdrawalDto {

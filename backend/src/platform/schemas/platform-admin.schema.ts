@@ -40,6 +40,10 @@ export class PlatformAdmin {
   @Prop()
   passwordChangedAt?: Date;
 
+  /** Sessions started before this (password changed or reset) are signed out. */
+  @Prop()
+  sessionsValidAfter?: Date;
+
   @Prop({ default: true })
   active!: boolean;
 

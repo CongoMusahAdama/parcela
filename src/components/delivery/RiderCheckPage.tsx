@@ -123,10 +123,10 @@ export function RiderCheckPage({ code }: { code?: string }) {
             <div className="flex flex-col gap-6 sm:flex-row sm:items-center">
               {data.photo ? (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={data.photo} alt={data.name} className="size-36 shrink-0 rounded-2xl object-cover ring-1 ring-slate-900/10" />
+                <img src={data.photo} alt={data.name ?? "Rider"} className="size-36 shrink-0 rounded-2xl object-cover ring-1 ring-slate-900/10" />
               ) : (
                 <span className="font-display flex size-36 shrink-0 items-center justify-center rounded-2xl bg-mint text-4xl font-medium text-forest">
-                  {data.name
+                  {(data.name ?? "?")
                     .split(/\s+/)
                     .slice(0, 2)
                     .map((p) => p[0])
@@ -143,7 +143,7 @@ export function RiderCheckPage({ code }: { code?: string }) {
                   {ok ? <BadgeCheck className="size-4" /> : <ShieldAlert className="size-4" />}
                   {ok ? "Active Parcela rider" : "Not active. Do not hand over parcels"}
                 </span>
-                <p className="font-display mt-3 text-2xl font-medium text-ink">{data.name}</p>
+                {data.name && <p className="font-display mt-3 text-2xl font-medium text-ink">{data.name}</p>}
                 <dl className="font-body mt-2 grid grid-cols-2 gap-x-6 gap-y-1.5 text-sm sm:grid-cols-3">
                   <div>
                     <dt className="text-xs text-muted">Rider ID</dt>
@@ -151,7 +151,7 @@ export function RiderCheckPage({ code }: { code?: string }) {
                   </div>
                   <div>
                     <dt className="text-xs text-muted">Area</dt>
-                    <dd className="font-semibold text-ink">{data.area}</dd>
+                    <dd className="font-semibold text-ink">{data.area ?? "—"}</dd>
                   </div>
                   {data.bikePlate && (
                     <div>
