@@ -218,7 +218,7 @@ export class BusinessesService implements OnModuleInit {
     // New payout details need a new Paystack recipient.
     const payoutKeys = ['payoutMethod', 'payoutNetwork', 'payoutNumber', 'payoutName'] as const;
     const payoutChanged = payoutKeys.some((k) => set[k] !== undefined && set[k] !== current[k]);
-    const unsetPayout: Record<string, ''> = payoutChanged ? { payoutRecipient: '' } : {};
+    const unsetPayout: Record<string, ''> = payoutChanged ? { payoutRecipient: '', paystackSubaccount: '' } : {};
     if (
       dto.pickupPoints ||
       dto.area !== undefined ||

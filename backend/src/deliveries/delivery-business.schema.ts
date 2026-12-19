@@ -137,6 +137,10 @@ export class DeliveryBusiness {
   /** Paystack's saved recipient for these details (cleared when they change). */
   @Prop()
   payoutRecipient?: string;
+
+  /** Paystack subaccount for split payments (cleared when the payout details change). */
+  @Prop()
+  paystackSubaccount?: string;
 }
 
 export const DeliveryBusinessSchema = SchemaFactory.createForClass(DeliveryBusiness);

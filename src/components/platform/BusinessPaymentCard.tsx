@@ -35,7 +35,7 @@ const MODES: { id: PaymentMode; title: string; text: string }[] = [
   {
     id: "one-payment",
     title: "One payment",
-    text: "The customer pays goods + delivery once to Parcela. The business gets its goods money as soon as the customer pays; we keep the delivery fee.",
+    text: "The customer pays goods + delivery once. Paystack splits online payments: goods to the business, delivery fee to Parcela.",
   },
 ];
 
@@ -325,7 +325,7 @@ export function BusinessPaymentCard({
           </div>
           {summary.pending > 0 && <p className="font-body mt-2 text-[11px] text-sky-700">{money(summary.pending)} on its way by Paystack.</p>}
           <p className="font-body mt-2 text-[11px] text-stone-500">
-            Sent to the business as soon as the customer pays in full. Anything that fails is tried again at 5pm.
+            Online payments are split by Paystack, so the business gets its goods money on Paystack&apos;s schedule (usually the next working day). Cash payments are sent by Parcela once the rider records the cash. Anything that fails is tried again at 5pm.
             {summary.lastPaidAt ? ` Last paid ${formatPlatformWhen(summary.lastPaidAt)}.` : ""}
           </p>
           {summary.owed > 0 && (

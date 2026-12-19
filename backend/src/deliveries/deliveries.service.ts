@@ -418,13 +418,26 @@ export class DeliveriesService {
     if (current.paymentStatus === 'paid') throw new BadRequestException('This delivery is already paid.');
     if (!current.price) throw new BadRequestException('Set the delivery price first.');
     const reference = `${current.reference}-${randomBytes(3).toString('hex')}`;
+    // "One payment" orders: Paystack splits it, goods straight to the business.
+    const split = goodsToCollect(current) > 0 ? await this.businessPayouts.splitFor(current) : null;
     const link = await this.paystack.createPaymentLink({
       reference,
       amount: amountDue(current),
       metadata: { kind: 'order', orderId },
       callbackUrl: this.trackUrl(current.reference),
+      ...(split ? { split } : {}),
     });
-    await this.orders.updateOne({ orderId }, { $set: { payLink: link.url, payReference: reference, updatedBy: actorEmail } });
+    await this.orders.updateOne(
+      { orderId },
+      {
+        $set: {
+          payLink: link.url,
+          payReference: reference,
+          updatedBy: actorEmail,
+          ...(split ? { paySplitRefs: [...(current.paySplitRefs ?? []), reference] } : {}),
+        },
+      },
+    );
     const smsSent = await this.sms.sendSms(
       current.customerPhone,
       goodsToCollect(current)
@@ -476,7 +489,11 @@ export class DeliveriesService {
       },
     );
     this.logger.log(`${order.reference} paid by Paystack (${tx.channel})`);
-    if (goodsToCollect(order) > 0) this.businessPayouts.payWhenPaid(order.businessId);
+    if (goodsToCollect(order) > 0) {
+      // Split link: Paystack already sent the goods money. Otherwise Parcela sends it now.
+      if (order.paySplitRefs?.includes(reference)) await this.businessPayouts.markPaidBySplit(order.orderId, reference);
+      else this.businessPayouts.payWhenPaid(order.businessId);
+    }
     keepAlive(
       this.sms.sendSms(order.customerPhone, `Parcela: GHS ${amountDue(order)} received for order ${order.reference}. Thank you.`),
     ).catch(() => undefined);

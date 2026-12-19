@@ -176,6 +176,42 @@ export class BusinessPayoutsService {
   }
 
   /**
+   * Paystack split for an online payment: the business's subaccount (made once) and
+   * Parcela's part. Null when it can't be used; Parcela then sends the goods money itself.
+   */
+  async splitFor(order: { businessId?: string; price?: number }) {
+    if (!this.paystack.enabled || !order.businessId || !order.price) return null;
+    const b = await this.businesses.findOne({ businessId: order.businessId }).lean<BusinessSource | null>();
+    if (!b || b.paymentMode !== 'one-payment' || !BusinessPayoutsService.hasPayout(b)) return null;
+    let subaccount = b.paystackSubaccount;
+    if (!subaccount) {
+      try {
+        subaccount = await this.paystack.createSubaccount({
+          businessName: b.name,
+          method: b.payoutMethod === 'bank' ? 'bank' : 'momo',
+          network: b.payoutNetwork!,
+          number: b.payoutNumber!.replace(/\s+/g, ''),
+          phone: b.phone,
+        });
+        await this.businesses.updateOne({ businessId: b.businessId }, { $set: { paystackSubaccount: subaccount } });
+      } catch (err) {
+        this.logger.warn(`Subaccount for ${b.name}: ${String(err)}`);
+        this.alert('Paystack split not set up', `${b.name}: Paystack refused their payout details. Parcela will send their goods money instead.`);
+        return null;
+      }
+    }
+    return { subaccount, parcelaAmount: order.price };
+  }
+
+  /** The customer paid through a split link: Paystack already gave the business its goods money. */
+  async markPaidBySplit(orderId: string, reference: string) {
+    await this.orders.updateOne(
+      { orderId },
+      { $set: { goodsPayout: 'paid', goodsPayoutRef: `split-${reference}`, goodsPaidAt: new Date() } },
+    );
+  }
+
+  /**
    * The customer just paid in full: send the business its goods money now.
    * Never throws; if it can't be sent, the team is told and the daily run tries again.
    */

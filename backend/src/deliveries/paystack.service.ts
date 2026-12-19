@@ -71,7 +71,14 @@ export class PaystackService {
    * A payment page for an amount in GHS. Customers pay by MoMo or card.
    * Paystack needs an email; we use one on our own domain per payment.
    */
-  async createPaymentLink(input: { reference: string; amount: number; metadata: Record<string, string>; callbackUrl?: string }) {
+  async createPaymentLink(input: {
+    reference: string;
+    amount: number;
+    metadata: Record<string, string>;
+    callbackUrl?: string;
+    /** Split: the business's subaccount gets everything except Parcela's part. */
+    split?: { subaccount: string; parcelaAmount: number };
+  }) {
     const data = await this.call<{ authorization_url: string; reference: string }>('/transaction/initialize', {
       method: 'POST',
       body: {
@@ -82,6 +89,15 @@ export class PaystackService {
         channels: ['mobile_money', 'card'],
         metadata: input.metadata,
         callback_url: input.callbackUrl,
+        ...(input.split
+          ? {
+              subaccount: input.split.subaccount,
+              // Parcela's flat part (the delivery fee); the rest goes to the business.
+              transaction_charge: Math.round(input.split.parcelaAmount * 100),
+              // Parcela pays Paystack's fee, so the business gets the full goods price.
+              bearer: 'account',
+            }
+          : {}),
       },
     });
     return { url: data.authorization_url, reference: data.reference };
@@ -112,6 +128,25 @@ export class PaystackService {
       body: { type: 'ghipss', name: input.name, account_number: input.number, bank_code: input.bankCode, currency: 'GHS' },
     });
     return data.recipient_code;
+  }
+
+  /** A business's MoMo or bank account as a Paystack subaccount, for split payments. */
+  async createSubaccount(input: { businessName: string; method: 'momo' | 'bank'; network: string; number: string; phone?: string }) {
+    const bank = input.method === 'bank' ? input.network : MOMO_BANK_CODE[input.network];
+    if (!bank) throw new BadRequestException('Unknown MoMo network.');
+    const data = await this.call<{ subaccount_code: string }>('/subaccount', {
+      method: 'POST',
+      body: {
+        business_name: input.businessName.slice(0, 100),
+        settlement_bank: bank,
+        account_number: input.number,
+        // Unused when each payment sets Parcela's flat part, but Paystack requires it.
+        percentage_charge: 0,
+        primary_contact_phone: input.phone,
+        description: 'Parcela one-payment business',
+      },
+    });
+    return data.subaccount_code;
   }
 
   /** Ghana banks Paystack can send to, for the business payout form. */

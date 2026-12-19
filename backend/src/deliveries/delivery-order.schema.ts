@@ -188,6 +188,10 @@ export class DeliveryOrder {
   @Prop()
   payReference?: string;
 
+  /** Payment links that split the money in Paystack (goods straight to the business). */
+  @Prop({ type: [String], default: undefined })
+  paySplitRefs?: string[];
+
   /** Secret part of the customer's rating link (/rate/TOKEN), made when the parcel is delivered. */
   @Prop()
   rateToken?: string;
