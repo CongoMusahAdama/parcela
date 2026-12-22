@@ -21,10 +21,12 @@ import {
   Send,
   Smartphone,
   Search,
+  Tag,
   UserPlus,
   Wallet,
 } from "lucide-react";
 import { PlatformModalShell } from "@/components/platform/PlatformModalShell";
+import { LabelMakerModal } from "@/components/platform/DeliveryLabel";
 import { TeamOrderModal } from "@/components/platform/TeamOrderModal";
 import { ApiError } from "@/lib/api-client";
 import {
@@ -718,6 +720,7 @@ function OrderModal({
   busy,
   onSaved,
   onStatus,
+  onLabel,
   onClose,
 }: {
   row: DeliveryOrderRow;
@@ -727,6 +730,7 @@ function OrderModal({
   busy: boolean;
   onSaved: (row: DeliveryOrderRow) => void;
   onStatus: (row: DeliveryOrderRow, status: DeliveryStatus) => void;
+  onLabel: () => void;
   onClose: () => void;
 }) {
   const meta = STATUS_META[row.status];
@@ -758,7 +762,16 @@ function OrderModal({
             </span>
             <PaymentChip row={row} />
           </div>
-          <div className="flex sm:w-auto">
+          <div className="flex gap-2 sm:w-auto">
+            {row.status !== "cancelled" && (
+              <button
+                type="button"
+                onClick={onLabel}
+                className="font-display inline-flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl border border-stone-200 bg-white px-4 text-sm font-bold text-stone-700 hover:border-stone-300"
+              >
+                <Tag className="size-4" /> Label
+              </button>
+            )}
             <StatusActions row={row} busy={busy} onStatus={onStatus} big />
           </div>
         </div>
@@ -792,6 +805,8 @@ export function PlatformDeliveriesView() {
   const [viewId, setViewId] = useState<string | null>(null);
   /** Team order form: null = closed, "" = open with no business chosen. */
   const [newOrderFor, setNewOrderFor] = useState<string | null>(null);
+  /** Label maker: null = closed, otherwise the orders it opens with. */
+  const [labelIds, setLabelIds] = useState<string[] | null>(null);
   const [liveCommission, setLiveCommission] = useState(20);
   const [liveRiders, setLiveRiders] = useState<DeliveryRiderRow[]>([]);
 
@@ -1099,6 +1114,14 @@ export function PlatformDeliveriesView() {
             <PlusCircle className="size-4" />
             New order
           </button>
+          <button
+            type="button"
+            onClick={() => setLabelIds([])}
+            className="font-display inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-xs font-bold text-stone-700 hover:border-stone-300"
+          >
+            <Tag className="size-4" />
+            Labels
+          </button>
           {pushState === "on" ? (
             <>
               <button
@@ -1375,6 +1398,16 @@ export function PlatformDeliveriesView() {
                               >
                                 <Eye className="size-3.5" /> View
                               </button>
+                              {row.status !== "cancelled" && (
+                                <button
+                                  type="button"
+                                  onClick={() => setLabelIds([row.id])}
+                                  aria-label={`Label for ${row.customerName}`}
+                                  className="font-display inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg border border-stone-200 bg-white px-2.5 py-1.5 text-[11px] font-bold text-stone-700 hover:border-stone-300 hover:bg-stone-50"
+                                >
+                                  <Tag className="size-3.5" /> Label
+                                </button>
+                              )}
                             </div>
                           </td>
                         </tr>
@@ -1439,6 +1472,16 @@ export function PlatformDeliveriesView() {
                     >
                       <Eye className="size-4" /> View
                     </button>
+                    {row.status !== "cancelled" && (
+                      <button
+                        type="button"
+                        onClick={() => setLabelIds([row.id])}
+                        aria-label={`Label for ${row.customerName}`}
+                        className="font-display inline-flex h-10 items-center justify-center gap-1.5 rounded-xl border border-stone-200 bg-white px-3 text-sm font-bold text-stone-700 active:bg-stone-50"
+                      >
+                        <Tag className="size-4" /> Label
+                      </button>
+                    )}
                     <StatusActions row={row} busy={busyId === row.id} onStatus={(r, st) => void setStatus(r, st)} compact big />
                   </div>
                 </li>
@@ -1468,9 +1511,14 @@ export function PlatformDeliveriesView() {
           busy={busyId === viewing.id}
           onSaved={saveRow}
           onStatus={(r, st) => void setStatus(r, st)}
+          onLabel={() => {
+            setLabelIds([viewing.id]);
+            setViewId(null);
+          }}
           onClose={() => setViewId(null)}
         />
       )}
+      {labelIds !== null && <LabelMakerModal orders={rows} initialIds={labelIds} onClose={() => setLabelIds(null)} />}
     </main>
   );
 }
