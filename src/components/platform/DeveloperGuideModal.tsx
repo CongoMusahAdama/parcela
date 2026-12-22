@@ -1,9 +1,11 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { BookOpenText, Check, Copy, Download, FileCode2, Printer } from "lucide-react";
+import { BookOpenText, Check, Copy, FileCode2, FileDown, Loader2 } from "lucide-react";
 import { PlatformModalShell } from "@/components/platform/PlatformModalShell";
-import { buildDeveloperGuide, guideToHtmlBody, guideToHtmlPage, GUIDE_CSS } from "@/lib/developer-guide";
+import { buildDeveloperGuide, guideToHtmlBody, GUIDE_CSS } from "@/lib/developer-guide";
+import { buildGuidePdf } from "@/lib/developer-guide-pdf";
+import { showValidationAlert } from "@/lib/sweetalert";
 import type { DeliveryBusinessRow } from "@/lib/platform-api";
 import { cn } from "@/lib/utils";
 
@@ -28,14 +30,18 @@ export function DeveloperGuideModal({ business, onClose }: { business: DeliveryB
   const guide = useMemo(() => buildDeveloperGuide(business, origin()), [business]);
   const body = useMemo(() => guideToHtmlBody(guide.markdown), [guide]);
   const [copied, setCopied] = useState(false);
+  const [making, setMaking] = useState(false);
 
-  function print() {
-    const w = window.open("", "_blank");
-    if (!w) return;
-    w.document.write(guideToHtmlPage(guide));
-    w.document.close();
-    w.focus();
-    window.setTimeout(() => w.print(), 300);
+  async function downloadPdf() {
+    setMaking(true);
+    try {
+      const pdf = await buildGuidePdf(guide, business);
+      pdf.save(`${guide.fileName}.pdf`);
+    } catch (err) {
+      await showValidationAlert({ title: "Couldn't make the PDF", text: err instanceof Error ? err.message : "Try again." });
+    } finally {
+      setMaking(false);
+    }
   }
 
   return (
@@ -45,7 +51,7 @@ export function DeveloperGuideModal({ business, onClose }: { business: DeliveryB
       title={business.name}
       subtitle={
         guide.forDeveloper
-          ? "Send this to their developer. It has no order key: send the key separately."
+          ? "Download the PDF and send it to their developer. It has no order key: send the key separately."
           : "No developer needed for this setup type. Send this to the business."
       }
       leading={<BookOpenText className="size-5 text-forest" />}
@@ -68,15 +74,13 @@ export function DeveloperGuideModal({ business, onClose }: { business: DeliveryB
           <button type="button" className={btn} onClick={() => download(`${guide.fileName}.md`, "text/markdown;charset=utf-8", guide.markdown)}>
             <FileCode2 className="size-3.5" /> Download .md
           </button>
-          <button type="button" className={btn} onClick={() => download(`${guide.fileName}.html`, "text/html;charset=utf-8", guideToHtmlPage(guide))}>
-            <Download className="size-3.5" /> Download page
-          </button>
           <button
             type="button"
-            onClick={print}
-            className={cn(btn, "bg-forest text-white ring-forest hover:bg-ink hover:ring-ink")}
+            disabled={making}
+            onClick={() => void downloadPdf()}
+            className={cn(btn, "bg-forest text-white ring-forest hover:bg-ink hover:ring-ink disabled:opacity-60")}
           >
-            <Printer className="size-3.5" /> Print / PDF
+            {making ? <Loader2 className="size-3.5 animate-spin" /> : <FileDown className="size-3.5" />} Download PDF
           </button>
         </div>
       }

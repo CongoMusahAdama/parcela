@@ -459,15 +459,3 @@ export const GUIDE_CSS = `
 .dev-guide a{color:#1A6B5E}
 @media print{.dev-guide pre{white-space:pre-wrap;break-inside:avoid}.dev-guide h2{break-after:avoid}.dev-guide table{break-inside:avoid}}
 `;
-
-/** A complete page: opens in any browser, prints to PDF. */
-export function guideToHtmlPage(guide: DeveloperGuide): string {
-  return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${esc(guide.title)}</title>
-<style>body{margin:0;background:#F6FBF5}main{max-width:820px;margin:0 auto;padding:40px 28px 60px;background:#fff}
-.brand{display:flex;align-items:center;gap:10px;font:800 13px/1 Manrope,system-ui,sans-serif;letter-spacing:.26em;color:#0E3B36;margin-bottom:20px}
-@media print{body{background:#fff}main{padding:0}}${GUIDE_CSS}</style></head>
-<body><main><div class="brand"><svg viewBox="0 0 100 112" width="22" height="25" aria-hidden="true"><path d="M50 8 L88 29 V71 L50 92 L12 71 V29 Z M12 29 L50 50 L88 29 M50 50 V92 M12 64 V106" fill="none" stroke="#1A6B5E" stroke-width="10" stroke-linejoin="round" stroke-linecap="round"/></svg>PARCELA</div>
-<article class="dev-guide">${guideToHtmlBody(guide.markdown)}</article></main></body></html>`;
-}
