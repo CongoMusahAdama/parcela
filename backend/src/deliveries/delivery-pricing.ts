@@ -128,6 +128,15 @@ const AREAS: { name: string; lat: number; lng: number }[] = [
   { name: 'Kojokrom', lat: 4.952, lng: -1.728 },
 ];
 
+/** Places a website checkout can offer: city areas plus both ends of every route price. */
+export function pricedPlaces(p: DeliveryPricing): string[] {
+  const seen = new Map<string, string>();
+  for (const name of [...AREAS.map((a) => a.name), ...p.routes.flatMap((r) => [r.from, r.to])]) {
+    if (!seen.has(name.toLowerCase())) seen.set(name.toLowerCase(), name);
+  }
+  return [...seen.values()].sort((a, b) => a.localeCompare(b));
+}
+
 const findArea = (place: string) => {
   const t = place.trim().toLowerCase();
   return AREAS.find((a) => a.name.toLowerCase() === t) ?? AREAS.find((a) => t.startsWith(a.name.toLowerCase()));

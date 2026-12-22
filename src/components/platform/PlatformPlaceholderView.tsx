@@ -18,7 +18,7 @@ export function PlatformPlaceholderView({
   return (
     <main className="operator-portal-main">
       <Link
-        href="/platform/dashboard"
+        href="/platform/delivery-overview"
         className="font-display inline-flex items-center gap-1.5 text-xs font-bold uppercase tracking-wide text-stone-500 transition-colors hover:text-[var(--platform-orange)]"
       >
         <ArrowLeft className="size-3.5" />

@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  BookOpenText,
   Check,
   Code2,
   Copy,
@@ -25,6 +26,7 @@ import {
   type DeliveryBusinessRow,
 } from "@/lib/platform-api";
 import { formatPlatformWhenRelative } from "@/lib/platform-demo";
+import { DeveloperGuideModal } from "@/components/platform/DeveloperGuideModal";
 import { showPasswordPrompt, showSuccessAlert, showValidationAlert } from "@/lib/sweetalert";
 import { cn } from "@/lib/utils";
 
@@ -63,9 +65,12 @@ await fetch("${incomingUrl()}", {
     item: order.summary,                // e.g. "2 dresses"
     size: "small",                      // small | medium | large (optional)
     notes: order.deliveryNote,          // optional
+    payChoice: "on-delivery",           // or "online": Parcela texts a payment link (optional)
   }),
 });
-// Reply: { reference: "PD-7K3QX2", trackUrl: "…/d/PD-7K3QX2" }. Show the tracking link to the customer.`;
+// Reply: { reference: "PD-7K3QX2", trackUrl: "…/d/PD-7K3QX2" }. Show the tracking link to the customer.
+// Prices for the checkout: GET ${incomingUrl()}/quote?dropoffArea=Anaji&size=small (same header).
+// The full developer guide (areas, prices, errors) is under "Developer guide".`;
 }
 
 const smallBtn =
@@ -205,6 +210,8 @@ function Panel({
     amber: "border-amber-200",
   }[tone];
   const connected = Boolean(business.lastOrderAt);
+  const [guideOpen, setGuideOpen] = useState(false);
+  const forDeveloper = business.setupType === "your-website" || business.setupType === "shopify-woocommerce";
   return (
     <div className={cn("rounded-xl border bg-white p-4", ring)}>
       <div className="flex flex-wrap items-start justify-between gap-2">
@@ -214,16 +221,22 @@ function Panel({
           </p>
           <p className="font-body mt-0.5 text-[11px] text-stone-500">{subtitle}</p>
         </div>
-        <span
-          className={cn(
-            "font-display shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide",
-            connected ? "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200" : "bg-amber-50 text-amber-800 ring-1 ring-amber-200",
-          )}
-        >
-          {connected ? `Last order ${formatPlatformWhenRelative(business.lastOrderAt)}` : "No orders yet"}
-        </span>
+        <div className="flex shrink-0 items-center gap-1.5">
+          <button type="button" onClick={() => setGuideOpen(true)} className={cn(smallBtn, "text-forest ring-emerald-200")}>
+            <BookOpenText className="size-3" /> {forDeveloper ? "Developer guide" : "Setup guide"}
+          </button>
+          <span
+            className={cn(
+              "font-display shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide",
+              connected ? "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200" : "bg-amber-50 text-amber-800 ring-1 ring-amber-200",
+            )}
+          >
+            {connected ? `Last order ${formatPlatformWhenRelative(business.lastOrderAt)}` : "No orders yet"}
+          </span>
+        </div>
       </div>
       {children}
+      {guideOpen && <DeveloperGuideModal business={business} onClose={() => setGuideOpen(false)} />}
     </div>
   );
 }

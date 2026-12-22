@@ -157,6 +157,22 @@ export class IncomingOrderDto {
   /** Price of the goods, when Parcela collects one payment for this business. */
   @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(100000)
   goodsAmount?: number;
+
+  /** "online": Parcela texts the customer a payment link. "on-delivery": they pay the rider. */
+  @IsOptional() @IsIn(PAY_CHOICES)
+  payChoice?: (typeof PAY_CHOICES)[number];
+}
+
+/** A website checkout asking the delivery price before the customer pays. */
+export class IncomingQuoteDto {
+  @IsString() @MinLength(2) @MaxLength(80)
+  dropoffArea!: string;
+
+  @IsOptional() @IsString() @MaxLength(80)
+  pickupArea?: string;
+
+  @IsOptional() @IsIn(DELIVERY_SIZES)
+  size?: (typeof DELIVERY_SIZES)[number];
 }
 
 /** A customer booking from a business's own link (useparcela.com/shop/<slug>). */

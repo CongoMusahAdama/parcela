@@ -30,7 +30,7 @@ export function PlatformLoginView() {
   const [fromLink, setFromLink] = useState(false);
 
   useEffect(() => {
-    router.prefetch("/platform/dashboard");
+    router.prefetch("/platform/delivery-overview");
   }, [router]);
 
   useEffect(() => {
@@ -64,7 +64,7 @@ export function PlatformLoginView() {
     setIsSubmitting(true);
     try {
       await signInPlatform(loginValue, passwordValue);
-      router.replace("/platform/dashboard");
+      router.replace("/platform/delivery-overview");
     } catch (error) {
       await showValidationAlert({
         title: "Unable to sign in",

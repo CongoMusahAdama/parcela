@@ -1,5 +1,5 @@
 import { SmsService } from '../sms/sms.service';
-import { Body, Controller, Delete, ForbiddenException, Get, Header, Headers, HttpCode, Param, Patch, Post, Put, Req, UseGuards } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, Header, Headers, HttpCode, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { ConfirmPasswordDto } from '../platform/dto/platform-login.dto';
 import { PlatformAuditService } from '../platform/services/platform-audit.service';
 import { PlatformAuthService as PlatformAuth } from '../platform/services/platform-auth.service';
@@ -12,6 +12,7 @@ import {
   DeliveryPricingDto,
   DeliverySettingsDto,
   IncomingOrderDto,
+  IncomingQuoteDto,
   RateDeliveryDto,
   RecordPaymentDto,
   RiderPayoutDto,
@@ -34,6 +35,7 @@ import { DeliveriesService } from './deliveries.service';
 import { PushSubscribeDto, PushUnsubscribeDto } from './push.dto';
 import { PushService } from './push.service';
 import { parseStoreOrder } from './store-orders';
+import { priceFor, pricedPlaces } from './delivery-pricing';
 
 type PlatformRequest = {
   platform: Awaited<ReturnType<PlatformAuthService['resolveAdminFromToken']>>;
@@ -403,6 +405,9 @@ export class IncomingOrdersController {
   @SkipThrottle({ auth: true })
   async receive(@Headers('x-parcela-key') key: string | undefined, @Body() dto: IncomingOrderDto) {
     const business = await this.businesses.findByKey(key?.trim());
+    // A website retrying after a lost reply gets the first delivery back, not a second one.
+    const existing = dto.orderNumber?.trim() ? await this.deliveries.findExisting(business.businessId, dto.orderNumber.trim()) : null;
+    if (existing) return { ...existing, duplicate: true };
     const order = await this.deliveries.create(
       {
         businessName: business.name,
@@ -416,12 +421,41 @@ export class IncomingOrdersController {
         size: dto.size ?? 'small',
         notes: dto.notes,
         goodsAmount: dto.goodsAmount,
+        payChoice: dto.payChoice,
       },
       { source: 'website', businessId: business.businessId, externalRef: dto.orderNumber },
     );
     await this.businesses.markOrderReceived(business.businessId);
     // The pickup code is not returned: it goes to the business by SMS only.
     return { reference: order.reference, trackUrl: order.trackUrl, status: order.status };
+  }
+
+  /**
+   * The delivery price for the checkout, from Parcela's price list. price is null
+   * when there is no set price for that place (Parcela confirms it by SMS).
+   */
+  @Get('quote')
+  @Throttle({ default: { limit: 120, ttl: 60_000 } })
+  @SkipThrottle({ auth: true })
+  async quote(@Headers('x-parcela-key') key: string | undefined, @Query() q: IncomingQuoteDto) {
+    const business = await this.businesses.findByKey(key?.trim());
+    const pickup = pickupFor(business, { area: q.pickupArea });
+    const size = q.size ?? 'small';
+    const dropoffArea = q.dropoffArea.trim();
+    const listed = priceFor(await this.deliveries.getPricing(), pickup.pickupArea, dropoffArea, size);
+    return { pickupArea: pickup.pickupArea, dropoffArea, size, price: listed?.high ?? null, currency: 'GHS' };
+  }
+
+  /** Their pickup places and the places with a set delivery price, for the checkout's lists. */
+  @Get('areas')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @SkipThrottle({ auth: true })
+  async areas(@Headers('x-parcela-key') key: string | undefined) {
+    const business = await this.businesses.findByKey(key?.trim());
+    return {
+      pickupPlaces: pickupPointsOf(business).map((p) => p.area),
+      areas: pricedPlaces(await this.deliveries.getPricing()),
+    };
   }
 }
 
