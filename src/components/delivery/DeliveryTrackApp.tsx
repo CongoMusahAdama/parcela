@@ -103,6 +103,16 @@ function Payment({ data }: { data: PublicDeliveryTrack }) {
   if (data.status === "cancelled") return null;
   const what = data.goodsAmount ? "Goods + delivery" : "Delivery fee";
   const whatLower = data.goodsAmount ? "goods and delivery" : "delivery fee";
+  if (data.paidToBusiness) {
+    return (
+      <div className="flex items-center gap-3 rounded-2xl bg-mint px-4 py-3.5">
+        <CheckCircle2 className="size-5 shrink-0 text-primary" />
+        <p className="font-body text-sm font-medium text-foreground">
+          Paid to {data.businessName}. Don&apos;t pay the rider anything.
+        </p>
+      </div>
+    );
+  }
   if (data.paid) {
     return (
       <div className="flex items-center gap-3 rounded-2xl bg-mint px-4 py-3.5">

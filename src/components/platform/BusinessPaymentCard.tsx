@@ -37,6 +37,11 @@ const MODES: { id: PaymentMode; title: string; text: string }[] = [
     title: "One payment",
     text: "The customer pays goods + delivery once. Paystack splits online payments: goods to the business, delivery fee to Parcela.",
   },
+  {
+    id: "business-collects",
+    title: "Business collects all",
+    text: "The customer pays the business for goods + delivery. The business sends Parcela the delivery fee by MoMo. Riders collect nothing and are called only when the order is packed.",
+  },
 ];
 
 /** Ghana banks from Paystack, loaded once. Empty until Paystack is set up. */
@@ -65,7 +70,7 @@ export function PaymentSetupFields({
   const method = value.payoutMethod ?? "momo";
   return (
     <div className="space-y-3">
-      <div className="grid gap-2 sm:grid-cols-2">
+      <div className="grid gap-2 sm:grid-cols-3">
         {MODES.map((m) => {
           const on = mode === m.id;
           return (
@@ -201,6 +206,7 @@ export function BusinessPaymentCard({
   const [orders, setOrders] = useState<BusinessPayoutOrder[]>([]);
   const [busy, setBusy] = useState<"" | "pay" | "manual">("");
   const one = (business.paymentMode ?? "fee-only") === "one-payment";
+  const collectsAll = business.paymentMode === "business-collects";
 
   const load = useCallback(async () => {
     if (sample) return;
@@ -293,7 +299,7 @@ export function BusinessPaymentCard({
         </div>
       ) : (
         <div className="mt-2">
-          <p className="font-display text-sm font-bold text-stone-800">{one ? "One payment (goods + delivery)" : "Delivery fee only"}</p>
+          <p className="font-display text-sm font-bold text-stone-800">{one ? "One payment (goods + delivery)" : collectsAll ? "Business collects all" : "Delivery fee only"}</p>
           {one ? (
             business.payoutNumber ? (
               <p className="font-body mt-0.5 text-xs text-stone-500">
@@ -304,7 +310,11 @@ export function BusinessPaymentCard({
               <p className="font-body mt-0.5 text-xs font-semibold text-amber-700">Add their MoMo or bank details so we can pay them.</p>
             )
           ) : (
-            <p className="font-body mt-0.5 text-xs text-stone-500">The business collects the goods money itself.</p>
+            <p className="font-body mt-0.5 text-xs text-stone-500">
+              {collectsAll
+                ? "The customer pays the business for goods + delivery. The business sends Parcela the delivery fee by MoMo; record it on each order. Riders collect nothing and are called when the order is packed."
+                : "The business collects the goods money itself."}
+            </p>
           )}
         </div>
       )}

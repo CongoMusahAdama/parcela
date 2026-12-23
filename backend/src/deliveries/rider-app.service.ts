@@ -437,6 +437,8 @@ export class RiderAppService {
         paymentStatus: o.paymentStatus,
         paymentMethod: o.paymentMethod,
         payLink: o.payLink,
+        // The customer paid the business: the rider collects nothing.
+        businessCollects: o.businessCollects,
         riderShare: o.riderShare,
         riderAssignedAt: o.riderAssignedAt,
         timeline: o.timeline,
@@ -467,6 +469,7 @@ export class RiderAppService {
           size: o.size,
           notes: o.notes ?? null,
           payChoice: o.payChoice ?? null,
+          businessCollects: Boolean(o.businessCollects),
           // What the rider keeps (90%), from the price or the website estimate.
           earning: fee == null ? null : Math.round(fee * (100 - commissionPercent)) / 100,
           priceConfirmed: o.price != null,

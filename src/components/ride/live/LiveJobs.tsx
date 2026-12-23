@@ -133,7 +133,8 @@ function ActiveDelivery({
   const [busy, setBusy] = useState(false);
   const [payNote, setPayNote] = useState("");
   const onRoute = useCallback((r: Route) => setRoute(r), []);
-  const paid = job.paymentStatus === "paid";
+  // The customer paid the business for everything: nothing for the rider to collect.
+  const paid = job.paymentStatus === "paid" || Boolean(job.businessCollects);
   const target = toShop ? pickup : drop;
   const place = toShop ? job.businessName : job.customerName;
   const address = toShop ? `${job.pickupAddress}, ${job.pickupArea}` : `${job.dropoffAddress}, ${job.dropoffArea}`;
@@ -300,9 +301,16 @@ function ActiveDelivery({
         ) : (
           <div className={cn("mt-4 rounded-[22px] p-4 ring-1", paid ? "bg-leaf/10 ring-leaf/30" : "bg-amber-400/10 ring-amber-400/25")}>
             {paid ? (
-              <p className="flex items-center gap-2 text-[16px] font-semibold text-leaf">
-                <CheckCircle2 className="size-5" /> Paid already. Nothing to collect.
-              </p>
+              <>
+                <p className="flex items-center gap-2 text-[16px] font-semibold text-leaf">
+                  <CheckCircle2 className="size-5" /> Paid already. Nothing to collect.
+                </p>
+                {job.businessCollects && (
+                  <p className="mt-1 text-[14px] text-r-fg/70">
+                    The customer paid {job.businessName}. Don&apos;t take any money from the customer.
+                  </p>
+                )}
+              </>
             ) : job.price ? (
               <>
                 <p className="text-[13px] text-r-fg/60">{job.goodsAmount ? "Customer pays goods + delivery" : "Customer pays the delivery fee"}</p>
@@ -446,8 +454,12 @@ function IncomingRequest({
             <span className="rounded-full bg-white/[0.07] px-2.5 py-1">
               {o.item} · {o.size}
             </span>
-            {o.payChoice && (
-              <span className="rounded-full bg-white/[0.07] px-2.5 py-1">{o.payChoice === "online" ? "Customer pays online" : "Customer pays on delivery"}</span>
+            {o.businessCollects ? (
+              <span className="rounded-full bg-leaf/15 px-2.5 py-1 font-semibold text-leaf">Paid already · collect nothing</span>
+            ) : (
+              o.payChoice && (
+                <span className="rounded-full bg-white/[0.07] px-2.5 py-1">{o.payChoice === "online" ? "Customer pays online" : "Customer pays on delivery"}</span>
+              )
             )}
           </p>
           {o.notes && <p className="mt-2 rounded-xl bg-white/[0.04] px-3 py-2 text-[13px] text-r-fg/70">Note: {o.notes}</p>}

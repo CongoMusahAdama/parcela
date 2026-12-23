@@ -9,6 +9,19 @@ import { SETUP_LABEL } from "@/lib/business-setup";
 
 export const PARCELA_SUPPORT_PHONE = "053 635 3665";
 
+/** For "business collects all": what the shop does once the parcel is ready. */
+function packingSection(b: DeliveryBusinessRow): Line[] {
+  if (b.paymentMode !== "business-collects") return [];
+  return [
+    "## When the order is packed",
+    "",
+    "When an order comes in, Parcela texts you the pickup code and a link. **Pack the parcel first, then tap the link and press Packed, call rider.** Riders are only alerted after that, so no one comes before it is ready.",
+    "",
+    `You take the customer's payment for the goods and the delivery. Send Parcela the delivery fee by MoMo. The rider collects no money from the customer.`,
+    "",
+  ];
+}
+
 export type DeveloperGuide = {
   /** Does this setup type need a developer at all? */
   forDeveloper: boolean;
@@ -53,6 +66,7 @@ function footer() {
 function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date): Line[] {
   const api = `${base}/api/deliveries/incoming`;
   const onePayment = b.paymentMode === "one-payment";
+  const collectsAll = b.paymentMode === "business-collects";
   const firstPickup = pickupPlaces(b)[0] ?? "Market Circle";
   const several = pickupPlaces(b).length > 1;
   return [
@@ -134,7 +148,7 @@ function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date): Line[] 
     "| `size` | No | `small`, `medium` or `large`. Default `small` |",
     "| `orderNumber` | Recommended | Your own order number, up to 60 characters. If the same number is sent again, Parcela returns the first delivery instead of booking a second one |",
     "| `notes` | No | For the rider, e.g. `Call before you arrive`, up to 480 characters |",
-    "| `payChoice` | No | `online`: Parcela texts the customer a payment link. `on-delivery`: the customer pays the rider |",
+    collectsAll ? null : "| `payChoice` | No | `online`: Parcela texts the customer a payment link. `on-delivery`: the customer pays the rider |",
     several ? "| `pickupArea` | No | Which of their pickup places. Default: the main one |" : null,
     onePayment
       ? "| `goodsAmount` | Yes, for this business | The price of the goods in GHS, e.g. `180`. Parcela collects goods and delivery together and pays the business |"
@@ -153,8 +167,10 @@ function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date): Line[] 
     '  "dropoffAddress": "Anaji Estates, blue gate near the church",',
     '  "item": "2 dresses",',
     '  "size": "small",',
-    `  "notes": "Call before you arrive",${onePayment ? '\n  "goodsAmount": 180,' : ""}`,
-    '  "payChoice": "on-delivery"',
+    collectsAll
+      ? '  "notes": "Call before you arrive"'
+      : `  "notes": "Call before you arrive",${onePayment ? '\n  "goodsAmount": 180,' : ""}`,
+    collectsAll ? null : '  "payChoice": "on-delivery"',
     "}",
     "```",
     "",
@@ -168,10 +184,35 @@ function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date): Line[] 
     "",
     "## Payment",
     "",
-    onePayment
-      ? `${b.name} uses **one payment**: the customer pays Parcela once for the goods and the delivery. Always send \`goodsAmount\`. Don't also charge the customer for the goods on the website, or they will pay twice.`
-      : `${b.name} uses **delivery fee only**: the website takes payment for the goods as usual. Parcela collects only the delivery fee, either online (\`payChoice: "online"\`, Parcela texts a payment link) or from the customer at the door (\`"on-delivery"\`). Don't send \`goodsAmount\`.`,
+    collectsAll
+      ? `${b.name} uses **business collects all**: the website takes the customer's payment for the goods **and** the delivery fee. ${b.name} then sends Parcela the delivery fee by MoMo. Parcela never asks the customer for money and the rider collects nothing, so don't send \`payChoice\` or \`goodsAmount\`.`
+      : onePayment
+        ? `${b.name} uses **one payment**: the customer pays Parcela once for the goods and the delivery. Always send \`goodsAmount\`. Don't also charge the customer for the goods on the website, or they will pay twice.`
+        : `${b.name} uses **delivery fee only**: the website takes payment for the goods as usual. Parcela collects only the delivery fee, either online (\`payChoice: "online"\`, Parcela texts a payment link) or from the customer at the door (\`"on-delivery"\`). Don't send \`goodsAmount\`.`,
     "",
+    ...(collectsAll
+      ? [
+          "## Step 4: Say when the order is packed",
+          "",
+          `Riders are **not** alerted when the order is sent. ${b.name} packs it first. When it's ready, send:`,
+          "",
+          "```http",
+          `POST ${api}/PD-7K3QX2/packed`,
+          "X-Parcela-Key: <order key>",
+          "```",
+          "",
+          "Reply:",
+          "",
+          "```json",
+          '{ "reference": "PD-7K3QX2", "status": "new", "packedAt": "2026-12-23T10:15:00.000Z", "alreadyPacked": false }',
+          "```",
+          "",
+          "- Put a **Packed, call rider** button on the shop's order screen that sends this.",
+          '- Sending it twice is safe: the second time returns `"alreadyPacked": true`.',
+          "- No website change yet? The shop can also tap the link in the SMS Parcela sends with each order.",
+          "",
+        ]
+      : []),
     "## Code examples",
     "",
     "### Node.js (server)",
@@ -200,7 +241,7 @@ function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date): Line[] 
     "      item: order.summary,",
     "      notes: order.deliveryNote || undefined,",
     onePayment ? "      goodsAmount: order.goodsTotal," : null,
-    "      payChoice: order.paidOnline ? \"online\" : \"on-delivery\",",
+    collectsAll ? null : "      payChoice: order.paidOnline ? \"online\" : \"on-delivery\",",
     "    }),",
     "  });",
     "  const data = await res.json();",
@@ -225,7 +266,7 @@ function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date): Line[] 
     "    'dropoffAddress' => $order['address'],",
     "    'item' => $order['summary'],",
     onePayment ? "    'goodsAmount' => $order['goods_total']," : null,
-    "    'payChoice' => 'on-delivery',",
+    collectsAll ? null : "    'payChoice' => 'on-delivery',",
     "  ]),",
     "]);",
     "$data = json_decode(curl_exec($ch), true);",
@@ -261,6 +302,7 @@ function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date): Line[] 
     "- [ ] The checkout lists the areas and shows the price (or \"confirmed by SMS\")",
     "- [ ] One test order sent, with your own phone number as the customer. Parcela sees it in Deliveries and cancels it",
     "- [ ] The confirmation page and email show the PD- number and tracking link",
+    collectsAll ? "- [ ] The shop has a **Packed, call rider** button (or knows to tap the SMS link)" : null,
     "- [ ] Errors are shown or retried, never silently dropped",
     "- [ ] Tell Parcela you're ready. We go live together",
     "",
@@ -305,6 +347,7 @@ function storeGuide(b: DeliveryBusinessRow, when: Date): Line[] {
     "- The items, joined into one line.",
     "- Orders are matched by order number, so a webhook sent twice doesn't book twice.",
     "",
+    ...packingSection(b),
     "## Before going live",
     "",
     "- [ ] The delivery option's name contains **Parcela**",
@@ -328,7 +371,9 @@ function noDeveloperGuide(b: DeliveryBusinessRow, base: string, when: Date): Lin
       : b.setupType === "whatsapp"
         ? [
             `1. Save Parcela's number: ${PARCELA_SUPPORT_PHONE}.`,
-            "2. For each order, send on WhatsApp: customer name and phone, area and address, what the item is, and whether it's paid or pay on delivery.",
+            b.paymentMode === "business-collects"
+              ? "2. For each order, send on WhatsApp: customer name and phone, area and address, and what the item is."
+              : "2. For each order, send on WhatsApp: customer name and phone, area and address, what the item is, and whether it's paid or pay on delivery.",
             "3. Parcela enters it, texts the customer a tracking link and texts you the pickup code.",
           ]
         : [
@@ -344,6 +389,7 @@ function noDeveloperGuide(b: DeliveryBusinessRow, base: string, when: Date): Lin
     "",
     ...steps,
     "",
+    ...packingSection(b),
     "Give the rider the pickup code when they collect the parcel.",
     "",
     "If you later get a website with a checkout, ask Parcela to switch you to **Website** and we'll send a developer guide.",

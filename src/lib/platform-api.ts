@@ -400,6 +400,11 @@ export type DeliveryOrderRow = {
   estimateHigh: number | null;
   /** How the customer chose to pay on /book: "online" or "on-delivery" (null: not asked). */
   payChoice?: "online" | "on-delivery" | null;
+  /** The customer paid the business for goods + delivery; the business sends Parcela the fee. */
+  businessCollects?: boolean;
+  /** Riders get it only after the business marks it packed. */
+  waitForPacking?: boolean;
+  packedAt?: string | null;
   /** One payment business: Parcela collects the goods money too. */
   collectGoods?: boolean;
   goodsAmount?: number | null;
@@ -553,7 +558,7 @@ export type DeliveryBusinessRow = {
   updatedAt: string;
 };
 
-export type PaymentMode = "fee-only" | "one-payment";
+export type PaymentMode = "fee-only" | "one-payment" | "business-collects";
 
 /** What Parcela owes a "one payment" business for goods it collected. */
 export type BusinessPayoutSummary = {
@@ -929,6 +934,11 @@ export async function settleWithdrawalApi(entryId: string, result: "done" | "fai
     method: "POST",
     body: JSON.stringify({ result }),
   });
+}
+
+/** "Packed, call rider": riders are alerted now. */
+export async function markDeliveryPackedApi(id: string): Promise<DeliveryOrderRow> {
+  return apiFetch(`/platform/deliveries/${encodeURIComponent(id)}/packed`, { method: "POST" });
 }
 
 export async function sendDeliveryPayLinkApi(id: string): Promise<DeliveryOrderRow & { smsSent: boolean }> {

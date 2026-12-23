@@ -20,6 +20,8 @@ export type PublicDeliveryTrack = {
   goodsAmount?: number | null;
   paid?: boolean;
   payChoice?: "online" | "on-delivery" | null;
+  /** The customer paid the shop for goods + delivery: nothing to pay at the door. */
+  paidToBusiness?: boolean;
   payLink?: string | null;
   timeline: { status: DeliveryStatus; at: string }[];
   createdAt: string;
@@ -58,4 +60,27 @@ export function sendDeliveryRating(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   });
+}
+
+/** The business's "Packed" page (/packed/TOKEN), from the link in its order SMS. */
+export type PackingOrder = {
+  orderId: string;
+  reference: string;
+  businessName: string;
+  customerFirstName: string;
+  dropoffArea: string;
+  item: string;
+  size: "small" | "medium" | "large";
+  status: "new" | "confirmed" | "picked_up" | "delivered" | "cancelled";
+  packedAt: string | null;
+  riderFirstName: string | null;
+};
+
+export function fetchPackingOrder(token: string) {
+  return apiFetch<PackingOrder>(`/deliveries/packed/${encodeURIComponent(token)}`);
+}
+
+/** "Packed, call rider": riders are alerted now. */
+export function markOrderPacked(token: string) {
+  return apiFetch<PackingOrder>(`/deliveries/packed/${encodeURIComponent(token)}`, { method: "POST" });
 }

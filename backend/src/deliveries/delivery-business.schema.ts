@@ -23,8 +23,11 @@ export type PickupPoint = { area: string; address?: string };
  * - fee-only:    Parcela collects only the delivery fee; goods money is the business's own.
  * - one-payment: the customer pays goods + delivery once; Parcela keeps the delivery fee
  *                and sends the goods money to the business every day.
+ * - business-collects: the customer pays the business for goods + delivery; the business
+ *                sends Parcela the delivery fee by MoMo. Riders collect nothing, and riders
+ *                are only alerted once the business marks the order packed.
  */
-export const PAYMENT_MODES = ['fee-only', 'one-payment'] as const;
+export const PAYMENT_MODES = ['fee-only', 'one-payment', 'business-collects'] as const;
 export type PaymentMode = (typeof PAYMENT_MODES)[number];
 
 export const PAYOUT_METHODS = ['momo', 'bank'] as const;

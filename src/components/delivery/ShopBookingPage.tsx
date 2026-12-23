@@ -11,7 +11,8 @@ import { apiFetch, ApiError } from "@/lib/api-client";
 import { BOOKING_PATH, WHATSAPP_DISPLAY, whatsappLink } from "@/lib/landing-contact";
 import { cn } from "@/lib/utils";
 
-type Shop = { slug: string; name: string; area: string; areas?: string[]; open: boolean };
+/** paidToBusiness: the customer pays the shop for goods + delivery, not Parcela. */
+type Shop = { slug: string; name: string; area: string; areas?: string[]; open: boolean; paidToBusiness?: boolean };
 type Booked = { reference: string; trackUrl: string };
 
 const PHONE = /^[+0-9 ]{9,16}$/;
@@ -340,7 +341,9 @@ export function ShopBookingPage({ slug }: { slug: string }) {
                   )}
                 </p>
                 <p className="font-body mt-1 text-xs text-white/50">
-                  Estimate. We confirm the exact price before pickup. You pay Parcela by MoMo, never the rider.
+                  {shop?.paidToBusiness
+                    ? `You pay ${shop.name} for the goods and delivery. Never pay the rider.`
+                    : "Estimate. We confirm the exact price before pickup. You pay Parcela by MoMo, never the rider."}
                 </p>
               </div>
 

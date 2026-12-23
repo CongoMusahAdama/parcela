@@ -10,6 +10,7 @@ import {
   CircleDollarSign,
   Download,
   Eye,
+  Hourglass,
   KeyRound,
   Link2,
   Loader2,
@@ -37,6 +38,7 @@ import {
   setOrderGoodsApi,
   setDeliveryPriceApi,
   sendDeliveryPayLinkApi,
+  markDeliveryPackedApi,
   sendTestDeliveryPushApi,
   updateDeliveryStatusApi,
   listRidersApi,
@@ -73,7 +75,7 @@ import {
   type PushState,
   OPEN_ORDER_EVENT,
 } from "@/lib/platform-push";
-import { showSuccessAlert, showValidationAlert } from "@/lib/sweetalert";
+import { showConfirmDialog, showSuccessAlert, showValidationAlert } from "@/lib/sweetalert";
 import { cn } from "@/lib/utils";
 
 const STATUS_META: Record<
@@ -288,6 +290,16 @@ function priceRange(row: DeliveryOrderRow) {
   return row.estimateHigh > row.estimateLow ? `GH₵\u00a0${row.estimateLow}–${row.estimateHigh}` : `GH₵ ${row.estimateLow}`;
 }
 
+/** Orders that wait for the business to pack before riders are told. */
+function PackingChip({ row }: { row: DeliveryOrderRow }) {
+  if (!row.waitForPacking || row.packedAt || row.status === "cancelled" || row.status === "delivered") return null;
+  return (
+    <span className="font-display inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-800">
+      <Hourglass className="size-3" /> Packing
+    </span>
+  );
+}
+
 function PaymentChip({ row }: { row: DeliveryOrderRow }) {
   if (row.paymentStatus === "paid") {
     return (
@@ -467,8 +479,14 @@ function PaymentPanel({
   return (
     <div className={cn("rounded-xl px-3 py-3 ring-1", paid ? "bg-emerald-50/70 ring-emerald-200" : "bg-white ring-stone-200")}>
       <p className="font-display flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-stone-400">
-        <Wallet className="size-3" /> Payment · customer pays Parcela, never the rider
+        <Wallet className="size-3" />{" "}
+        {row.businessCollects ? `Payment · ${row.businessName} sends Parcela the fee by MoMo` : "Payment · customer pays Parcela, never the rider"}
       </p>
+      {row.businessCollects && !paid && row.status !== "cancelled" && (
+        <p className="font-body mt-1 inline-block rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-semibold text-violet-800">
+          The customer paid {row.businessName} for everything. Mark paid when {row.businessName}&apos;s MoMo arrives.
+        </p>
+      )}
       {row.payChoice && !paid && (
         <p className={cn("font-body mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold", row.payChoice === "online" ? "bg-sky-100 text-sky-800" : "bg-amber-100 text-amber-800")}>
           {row.payChoice === "online" ? "Wants to pay online: the link is texted when you set the price" : "Pays when the parcel arrives"}
@@ -544,14 +562,16 @@ function PaymentPanel({
             </button>
           </div>
           {preview != null && <p className="font-body mt-1.5 text-[11px] text-stone-500">{splitText(amount, preview)}</p>}
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => void sendLink()}
-            className="font-display mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-700 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-50 disabled:opacity-60"
-          >
-            {row.payLink ? "Send the payment link again" : "Send customer a MoMo payment link (Paystack)"}
-          </button>
+          {!row.businessCollects && (
+            <button
+              type="button"
+              disabled={saving}
+              onClick={() => void sendLink()}
+              className="font-display mt-2 inline-flex w-full items-center justify-center gap-1.5 rounded-lg border border-emerald-700 px-3 py-2 text-xs font-bold text-emerald-800 hover:bg-emerald-50 disabled:opacity-60"
+            >
+              {row.payLink ? "Send the payment link again" : "Send customer a MoMo payment link (Paystack)"}
+            </button>
+          )}
         </>
       )}
     </div>
@@ -622,6 +642,57 @@ function StatusActions({
 }
 
 /** Everything about one order: addresses, contacts, codes, rider, payment. */
+/** "Packed, call rider": until it's pressed, riders don't see the order. */
+function PackingPanel({ row, sample, onSaved }: { row: DeliveryOrderRow; sample: boolean; onSaved: (row: DeliveryOrderRow) => void }) {
+  const [busy, setBusy] = useState(false);
+  if (!row.waitForPacking || row.status === "cancelled" || row.status === "delivered") return null;
+  if (row.packedAt) {
+    return (
+      <p className="font-body flex items-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-2.5 text-xs text-emerald-900 ring-1 ring-emerald-200">
+        <CheckCircle2 className="size-3.5 shrink-0" /> Packed {formatPlatformWhenRelative(row.packedAt)}.{" "}
+        {row.riderName ? `${row.riderName} has it.` : "Riders have been alerted."}
+      </p>
+    );
+  }
+  async function pack() {
+    const ok = await showConfirmDialog({
+      title: `Is ${row.reference} packed?`,
+      text: `Only do this when ${row.businessName} says the parcel is ready. Riders in ${row.city} are alerted at once.`,
+      confirmText: "Packed, call rider",
+      cancelText: "Not yet",
+    });
+    if (!ok) return;
+    if (sample) {
+      onSaved({ ...row, packedAt: new Date().toISOString() });
+      return;
+    }
+    setBusy(true);
+    try {
+      onSaved(await markDeliveryPackedApi(row.id));
+    } catch (err) {
+      await showValidationAlert({ title: "Could not call a rider", text: err instanceof Error ? err.message : "Try again." });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-amber-50 px-3 py-2.5 ring-1 ring-amber-200">
+      <p className="font-body min-w-0 flex-1 text-xs text-amber-900">
+        <b className="font-semibold">Waiting for {row.businessName} to pack.</b> Riders aren&apos;t alerted yet. The business taps the
+        link in its SMS, or press the button for them.
+      </p>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => void pack()}
+        className="font-display inline-flex items-center gap-1.5 rounded-lg bg-amber-600 px-3 py-2 text-xs font-bold text-white hover:bg-amber-700 disabled:opacity-60"
+      >
+        {busy ? <Loader2 className="size-3.5 animate-spin" /> : <Bike className="size-3.5" />} Packed, call rider
+      </button>
+    </div>
+  );
+}
+
 function OrderDetails({
   row,
   sample,
@@ -674,6 +745,7 @@ function OrderDetails({
 
   return (
     <div className="space-y-3">
+      <PackingPanel row={row} sample={sample} onSaved={onSaved} />
       <div className="rounded-xl bg-white px-3 py-3 ring-1 ring-stone-200">
         <ol className="relative before:absolute before:bottom-6 before:left-[4px] before:top-2 before:w-px before:bg-stone-200">
           {stop("bg-amber-500", "Pick up", row.businessName, row.pickupArea, row.pickupAddress, row.businessPhone)}
@@ -761,6 +833,7 @@ function OrderModal({
               {meta.label}
             </span>
             <PaymentChip row={row} />
+            <PackingChip row={row} />
           </div>
           <div className="flex gap-2 sm:w-auto">
             {row.status !== "cancelled" && (
@@ -1386,7 +1459,10 @@ export function PlatformDeliveriesView() {
                             )}
                           </td>
                           <td className="px-3 py-3">
-                            <PaymentChip row={row} />
+                            <span className="flex flex-wrap gap-1">
+                              <PaymentChip row={row} />
+                              <PackingChip row={row} />
+                            </span>
                           </td>
                           <td className="px-3 py-3" onClick={(e) => e.stopPropagation()}>
                             <div className="flex items-center justify-end gap-1.5">
@@ -1448,6 +1524,7 @@ export function PlatformDeliveriesView() {
                     <span className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1">
                       {price && <span className="font-display text-sm font-bold text-stone-900">{price}</span>}
                       <PaymentChip row={row} />
+                      <PackingChip row={row} />
                       <span className="font-body flex items-center gap-1 text-xs text-stone-500">
                         <Bike className="size-3.5 text-stone-400" />
                         {row.riderName ?? (OPEN.includes(row.status) ? "No rider yet" : "—")}

@@ -256,6 +256,7 @@ export class WalletService {
       throw new NotFoundException('This order is not assigned to you.');
     }
     if (order.paymentStatus === 'paid') throw new BadRequestException('This order is already paid.');
+    if (order.businessCollects) throw new BadRequestException('Nothing to collect: the customer already paid the business.');
     if (order.status !== 'picked_up' && order.status !== 'delivered') {
       throw new BadRequestException('Collect the cash when you hand over the parcel.');
     }

@@ -95,6 +95,9 @@ export class DeliveriesService {
     if (isPublic) await this.checkPublicCap();
     const business = await this.businessFor(origin.businessId, isPublic ? '' : dto.businessPhone);
     const oneTotal = business?.paymentMode === 'one-payment';
+    // The business took the customer's money itself: no payment to Parcela from the
+    // customer, and riders wait until the business has packed the order.
+    const businessCollects = business?.paymentMode === 'business-collects';
     const goodsAmount = oneTotal && !isPublic && dto.goodsAmount ? dto.goodsAmount : undefined;
     // The fee from Parcela's price list (route price or city grid), for every order:
     // website bookings, shop pages and orders from a business's own store.
@@ -119,7 +122,10 @@ export class DeliveriesService {
       notes: clean(dto.notes) || undefined,
       estimateLow: listed?.low ?? dto.estimateLow,
       estimateHigh: listed?.high ?? dto.estimateHigh,
-      payChoice: dto.payChoice,
+      payChoice: businessCollects ? undefined : dto.payChoice,
+      businessCollects: businessCollects || undefined,
+      waitForPacking: businessCollects || undefined,
+      packToken: businessCollects ? randomBytes(12).toString('base64url') : undefined,
       collectGoods: oneTotal || undefined,
       goodsAmount,
       source,
@@ -131,7 +137,7 @@ export class DeliveriesService {
     const row = this.toRow(
       doc.toObject ? (doc.toObject() as DeliveryRowSource) : (doc as DeliveryRowSource),
     );
-    keepAlive(this.afterCreate(row)).catch((err) =>
+    keepAlive(this.afterCreate(row, doc.packToken)).catch((err) =>
       this.logger.error(`Delivery alerts failed for ${row.reference}: ${String(err)}`),
     );
     // The pickup code is for whoever booked (the sender gives it to the rider at pickup).
@@ -187,12 +193,14 @@ export class DeliveriesService {
       item: row.item,
       size: row.size,
       riderFirstName: row.riderName ? firstName(row.riderName) : null,
-      price: row.price ? amountDue(row) : null,
+      price: row.price && !row.businessCollects ? amountDue(row) : null,
       goodsAmount: goodsToCollect(row) || null,
       paid: row.paymentStatus === 'paid',
+      // The customer paid the business for everything: nothing to pay here.
+      paidToBusiness: Boolean(row.businessCollects),
       payChoice: row.payChoice ?? null,
       // The Paystack link, so the customer can pay from the tracking page.
-      payLink: row.paymentStatus !== 'paid' && row.status !== 'cancelled' ? (row.payLink ?? null) : null,
+      payLink: row.paymentStatus !== 'paid' && row.status !== 'cancelled' && !row.businessCollects ? (row.payLink ?? null) : null,
       timeline: this.timelineOf(row),
       createdAt: iso(row.createdAt),
       updatedAt: iso(row.updatedAt),
@@ -264,6 +272,67 @@ export class DeliveriesService {
     return { ...row, riderSmsSent: smsSent };
   }
 
+  /* ------------------------------ packing ------------------------------- */
+
+  /**
+   * The business has packed the order: riders in the city are alerted now. Safe to
+   * press twice. The team can also press it for them from the dashboard.
+   */
+  async markPacked(orderId: string, actor: string) {
+    const current = await this.findRaw(orderId);
+    if (current.status === 'cancelled') throw new BadRequestException('This order was cancelled.');
+    if (current.packedAt) return { row: this.toRow(current), already: true };
+    await this.orders.updateOne({ orderId }, { $set: { packedAt: new Date(), updatedBy: actor } });
+    const row = this.toRow(await this.findRaw(orderId));
+    if (!row.riderPhone) {
+      keepAlive(this.pushToOnlineRiders(row)).catch(() => undefined);
+    }
+    keepAlive(
+      this.push.sendToAll({
+        title: `${row.businessName} packed ${row.reference}`,
+        body: row.riderPhone ? `${row.riderName ?? 'The rider'} can collect it now.` : `Riders in ${row.city} have been alerted.`,
+        url: `/platform/deliveries?order=${encodeURIComponent(orderId)}`,
+        orderId,
+        tag: `delivery-${row.reference}`,
+      }),
+    ).catch(() => undefined);
+    this.logger.log(`${row.reference} packed (${actor})`);
+    return { row, already: false };
+  }
+
+  /** The business's SMS link: what the "Packed" page shows. No phones or addresses. */
+  async packingByToken(token: string) {
+    const row = token && token.length >= 12 ? await this.orders.findOne({ packToken: token }).lean<DeliveryRowSource | null>() : null;
+    if (!row) throw new NotFoundException('This link is not valid. Call Parcela.');
+    return {
+      orderId: row.orderId,
+      reference: row.reference,
+      businessName: row.businessName,
+      customerFirstName: firstName(row.customerName),
+      dropoffArea: row.dropoffArea,
+      item: row.item,
+      size: row.size,
+      status: row.status,
+      packedAt: row.packedAt ? iso(row.packedAt) : null,
+      riderFirstName: row.riderName ? firstName(row.riderName) : null,
+    };
+  }
+
+  async packByToken(token: string) {
+    const order = await this.packingByToken(token);
+    await this.markPacked(order.orderId, `business link ${order.businessName}`);
+    return this.packingByToken(token);
+  }
+
+  /** A business's website says the order is packed (it must be one of theirs). */
+  async packForBusiness(businessId: string, reference: string) {
+    const ref = reference.trim().toUpperCase();
+    const row = await this.orders.findOne({ reference: ref, businessId }).lean<DeliveryRowSource | null>();
+    if (!row) throw new NotFoundException('No order of yours with that reference.');
+    const { row: done, already } = await this.markPacked(row.orderId, `website ${row.businessName}`);
+    return { reference: done.reference, status: done.status, packedAt: done.packedAt, alreadyPacked: already };
+  }
+
   /* --------------------------- rider requests ---------------------------- */
 
   /** Deliveries no rider has yet (last 2 days), for online riders to accept. */
@@ -274,7 +343,7 @@ export class DeliveriesService {
       this.orders.find({ status: 'confirmed' }).lean<DeliveryRowSource[]>(),
     ]);
     return [...fresh, ...confirmed]
-      .filter((o) => !o.riderPhone && new Date(o.createdAt ?? 0).getTime() >= since)
+      .filter((o) => !o.riderPhone && !(o.waitForPacking && !o.packedAt) && new Date(o.createdAt ?? 0).getTime() >= since)
       .sort((a, b) => new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime());
   }
 
@@ -473,6 +542,9 @@ export class DeliveriesService {
   async sendPayLink(orderId: string, actorEmail: string) {
     const current = await this.findRaw(orderId);
     if (current.paymentStatus === 'paid') throw new BadRequestException('This delivery is already paid.');
+    if (current.businessCollects) {
+      throw new BadRequestException(`The customer paid ${current.businessName}. ${current.businessName} sends Parcela the delivery fee, so the customer pays nothing more.`);
+    }
     if (!current.price) throw new BadRequestException('Set the delivery price first.');
     const reference = `${current.reference}-${randomBytes(3).toString('hex')}`;
     // "One payment" orders: Paystack splits it, goods straight to the business.
@@ -684,11 +756,13 @@ export class DeliveriesService {
   }
 
   /** Customer + business SMS, push to installed apps, SMS to team phones. */
-  private async afterCreate(row: DeliveryRow) {
+  private async afterCreate(row: DeliveryRow, packToken?: string) {
     const link = this.trackUrl(row.reference);
+    const holding = row.waitForPacking && !row.packedAt;
 
     const pushing = this.pushNewOrder(row);
-    const offering = this.pushToOnlineRiders(row);
+    // Orders waiting for packing reach riders only when the business presses "Packed".
+    const offering = holding ? Promise.resolve(0) : this.pushToOnlineRiders(row);
     const [customerSms, businessSms] = await Promise.all([
       this.sms.sendSms(
         row.customerPhone,
@@ -697,8 +771,12 @@ export class DeliveriesService {
       ),
       this.sms.sendSms(
         row.businessPhone,
-        `Parcela: order ${row.reference} received. PICKUP CODE: ${row.pickupCode}. ` +
-          `Only hand the parcel to a Parcela rider who tells you this code. Track: ${link}`,
+        holding && packToken
+          ? `Parcela: order ${row.reference} received. PICKUP CODE: ${row.pickupCode}. ` +
+              `When it's packed, tap to call a rider: ${this.publicBase()}/packed/${packToken} ` +
+              `Only hand the parcel to a Parcela rider who tells you the code.`
+          : `Parcela: order ${row.reference} received. PICKUP CODE: ${row.pickupCode}. ` +
+              `Only hand the parcel to a Parcela rider who tells you this code. Track: ${link}`,
       ),
     ]);
 
@@ -713,6 +791,7 @@ export class DeliveriesService {
       const message =
         `Parcela: new delivery ${row.reference}. ${row.businessName} (${row.businessPhone}), ` +
         `${row.pickupArea} to ${row.dropoffArea}, ${row.item} (${row.size}).${this.priceText(row)} ` +
+        (holding ? 'Riders are alerted when the business marks it packed. ' : '') +
         `Check the dashboard.`;
       for (const phone of phones) {
         if (await this.sms.sendSms(phone, message)) teamSms += 1;
@@ -777,6 +856,9 @@ export class DeliveriesService {
       estimateLow: row.estimateLow ?? null,
       estimateHigh: row.estimateHigh ?? null,
       payChoice: row.payChoice ?? null,
+      businessCollects: Boolean(row.businessCollects),
+      waitForPacking: Boolean(row.waitForPacking),
+      packedAt: row.packedAt ? iso(row.packedAt) : null,
       riderName: row.riderName ?? null,
       riderPhone: row.riderPhone ?? null,
       riderAssignedAt: row.riderAssignedAt ? iso(row.riderAssignedAt) : null,

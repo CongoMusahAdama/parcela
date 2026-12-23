@@ -60,6 +60,23 @@ export class PublicDeliveriesController {
     return this.deliveries.getPricing();
   }
 
+  /** The business's "Packed" page (/packed/TOKEN), from the link in its order SMS. */
+  @Get('packed/:token')
+  @Throttle({ default: { limit: 30, ttl: 60_000 } })
+  @SkipThrottle({ auth: true })
+  packing(@Param('token') token: string) {
+    return this.deliveries.packingByToken(token);
+  }
+
+  /** The business pressed "Packed, call rider": riders are alerted now. */
+  @Post('packed/:token')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @SkipThrottle({ auth: true })
+  pack(@Param('token') token: string) {
+    return this.deliveries.packByToken(token);
+  }
+
   /** Customer tracking page (/d/PD-XXXXXX). Shows no phones, addresses or codes. */
   @Get('track/:code')
   @Throttle({ default: { limit: 30, ttl: 60_000 } })
@@ -226,6 +243,14 @@ export class PlatformDeliveriesController {
   async setPrice(@Param('id') id: string, @Body() dto: SetPriceDto, @Req() req: PlatformRequest) {
     const row = await this.deliveries.setPrice(id, dto.price, req.platform.admin.email);
     await this.note(req, 'Delivery price set', `${row.reference}: GHS ${dto.price}`);
+    return row;
+  }
+
+  /** The team presses "Packed, call rider" for the business. */
+  @Post(':id/packed')
+  async markPacked(@Param('id') id: string, @Req() req: PlatformRequest) {
+    const { row } = await this.deliveries.markPacked(id, req.platform.admin.email);
+    await this.note(req, 'Order marked packed', `${row.reference}: riders alerted`);
     return row;
   }
 
@@ -446,6 +471,16 @@ export class IncomingOrdersController {
     return { pickupArea: pickup.pickupArea, dropoffArea, size, price: listed?.high ?? null, currency: 'GHS' };
   }
 
+  /** The order is packed: riders are alerted now. For businesses that pack before a rider comes. */
+  @Post(':reference/packed')
+  @HttpCode(200)
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @SkipThrottle({ auth: true })
+  async packed(@Headers('x-parcela-key') key: string | undefined, @Param('reference') reference: string) {
+    const business = await this.businesses.findByKey(key?.trim());
+    return this.deliveries.packForBusiness(business.businessId, reference);
+  }
+
   /** Their pickup places and the places with a set delivery price, for the checkout's lists. */
   @Get('areas')
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
@@ -539,7 +574,7 @@ export class ShopLinkController {
   @SkipThrottle({ auth: true })
   async shop(@Param('slug') slug: string) {
     const b = await this.businesses.findBySlug(slug);
-    return { slug: b.bookingSlug, name: b.name, area: b.area, areas: pickupPointsOf(b).map((p) => p.area), open: b.status !== 'paused' };
+    return { slug: b.bookingSlug, name: b.name, area: b.area, areas: pickupPointsOf(b).map((p) => p.area), open: b.status !== 'paused', paidToBusiness: b.paymentMode === 'business-collects' };
   }
 
   @Post(':slug')

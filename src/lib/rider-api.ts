@@ -100,6 +100,8 @@ export type RiderJob = {
   paymentStatus: string;
   paymentMethod?: string | null;
   payLink?: string | null;
+  /** The customer already paid the business for everything: collect nothing. */
+  businessCollects?: boolean;
   riderShare: number | null;
   riderAssignedAt: string | null;
   createdAt: string;
@@ -119,6 +121,7 @@ export type RiderOffer = {
   size: string;
   notes: string | null;
   payChoice: "online" | "on-delivery" | null;
+  businessCollects?: boolean;
   earning: number | null;
   priceConfirmed: boolean;
   createdAt: string;

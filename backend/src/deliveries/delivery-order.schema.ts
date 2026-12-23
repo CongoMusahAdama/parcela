@@ -83,6 +83,23 @@ export class DeliveryOrder {
   @Prop({ enum: PAY_CHOICES })
   payChoice?: PayChoice;
 
+  /* ---- Business collects: the customer paid the business for everything ---- */
+
+  /** The business took all the money and sends Parcela the delivery fee. Riders collect nothing. */
+  @Prop()
+  businessCollects?: boolean;
+
+  /** Riders aren't offered this order until the business says it is packed. */
+  @Prop()
+  waitForPacking?: boolean;
+
+  @Prop()
+  packedAt?: Date;
+
+  /** Secret in the business's SMS link that marks the order packed. */
+  @Prop({ index: true })
+  packToken?: string;
+
   /* ---- One payment: the customer pays goods + delivery to Parcela ---- */
 
   /** The business is on "one payment": Parcela collects the goods money too. */
