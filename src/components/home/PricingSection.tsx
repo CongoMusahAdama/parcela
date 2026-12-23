@@ -6,7 +6,7 @@ import Link from "next/link";
 import { BOOKING_PATH } from "@/lib/landing-contact";
 import { Reveal } from "@/components/home/Reveal";
 import { cn } from "@/lib/utils";
-import { currentPricing, routePrice, usePricing, type DeliveryPricing } from "@/lib/delivery-pricing";
+import { currentPricing, routePrice, usePricing, withinAccraOf, type DeliveryPricing } from "@/lib/delivery-pricing";
 
 /* ------------------------------------------------------------------------ */
 /* PLACEHOLDER DATA: check the areas and rates below against Parcela's real  */
@@ -155,6 +155,10 @@ export function estimate(
   // A price the team set for this exact route comes first.
   const fixed = routePrice(p, fromArea, toArea, size);
   if (fixed !== null) return { km, band: null, low: fixed, high: fixed };
+  if (fromCity === "Accra" && toCity === "Accra") {
+    const [low, high] = withinAccraOf(p);
+    return { km: null, band: null, low, high };
+  }
   if (fromCity || toCity) {
     // The intercity prices are for a standard parcel sent from Accra.
     if (fromCity !== "Accra" || size === "large") return null;

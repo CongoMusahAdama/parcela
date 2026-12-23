@@ -3,6 +3,8 @@
  * size), the price cap, fixed prices for chosen routes, and intercity ranges.
  * The booking pages read these to show customers the price.
  */
+import { matchCity } from './delivery-cities';
+
 export type SizePrices = { small: number; medium: number; large: number };
 
 export type DeliveryPricing = {
@@ -14,6 +16,8 @@ export type DeliveryPricing = {
   routes: { from: string; to: string; small: number | null; medium: number | null; large: number | null }[];
   /** Accra to an area of the home city. */
   accraToHome: [number, number];
+  /** Pickup and drop-off both in Accra. */
+  withinAccra: [number, number];
   /** Accra to another city: price range for a standard parcel. */
   fromAccra: Record<string, [number, number]>;
 };
@@ -24,6 +28,7 @@ export const DEFAULT_PRICING: DeliveryPricing = {
   maxPrice: 80,
   routes: [],
   accraToHome: [50, 65],
+  withinAccra: [70, 70],
   fromAccra: {
     Kasoa: [35, 50],
     Winneba: [35, 50],
@@ -104,6 +109,7 @@ export function cleanPricing(input: unknown): DeliveryPricing {
     maxPrice: Math.max(1, price(p.maxPrice, d.maxPrice)),
     routes,
     accraToHome: range(p.accraToHome, d.accraToHome),
+    withinAccra: range(p.withinAccra, d.withinAccra),
     fromAccra,
   };
 }
@@ -168,6 +174,10 @@ export function priceFor(
   });
   const fixed = route?.[size];
   if (fixed != null) return { low: fixed, high: fixed };
+  // Both ends in Accra: the Accra price, whatever the size.
+  if (matchCity(fromPlace) === 'Accra' && matchCity(toPlace) === 'Accra') {
+    return { low: p.withinAccra[0], high: p.withinAccra[1] };
+  }
   const from = findArea(fromPlace);
   const to = findArea(toPlace);
   if (!from || !to) return null;

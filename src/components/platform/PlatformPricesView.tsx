@@ -3,11 +3,13 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, Loader2, MapPin, Plus, Route, Save, Trash2 } from "lucide-react";
 import { AREAS, CITIES, SIZES, estimate, type SizeId } from "@/components/home/PricingSection";
-import { DEFAULT_PRICING, routePrice, setPricing, type DeliveryPricing, type RoutePrice } from "@/lib/delivery-pricing";
+import { DEFAULT_PRICING, routePrice, setPricing, withinAccraOf, type DeliveryPricing, type RoutePrice } from "@/lib/delivery-pricing";
 import { fetchDeliveryPricingApi, saveDeliveryPricingApi } from "@/lib/platform-api";
 import { showSuccessAlert, showValidationAlert } from "@/lib/sweetalert";
 import { cn } from "@/lib/utils";
 
+/** The "Inside Accra" row of the Accra prices. */
+const WITHIN_ACCRA = "__within_accra";
 const PLACES = [...AREAS.map((a) => a.name), ...CITIES.map((c) => c.name)];
 const card = "rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:p-5";
 const input =
@@ -227,12 +229,19 @@ export function PlatformPricesView() {
 
           {/* From Accra */}
           <section className={card}>
-            <h2 className="font-display text-sm font-bold text-stone-900">From Accra (standard parcel)</h2>
-            <p className="font-body mt-1 text-xs text-stone-500">A price range. Leave a city empty to quote it on WhatsApp.</p>
+            <h2 className="font-display text-sm font-bold text-stone-900">Accra (standard parcel)</h2>
+            <p className="font-body mt-1 text-xs text-stone-500">
+              A price range. Inside Accra is for pickup and drop-off both in Accra, any size. Leave a city empty to quote it on WhatsApp.
+            </p>
             <ul className="mt-3 grid gap-2 sm:grid-cols-2">
-              {[{ name: "Sekondi-Takoradi", key: null as string | null }, ...CITIES.filter((c) => c.name !== "Accra").map((c) => ({ name: c.name, key: c.name }))].map(({ name, key }) => {
-                const range = key === null ? p.accraToHome : p.fromAccra[key];
+              {[
+                { name: "Inside Accra", key: WITHIN_ACCRA as string | null },
+                { name: "Accra → Sekondi-Takoradi", key: null as string | null },
+                ...CITIES.filter((c) => c.name !== "Accra").map((c) => ({ name: `Accra → ${c.name}`, key: c.name })),
+              ].map(({ name, key }) => {
+                const range = key === WITHIN_ACCRA ? withinAccraOf(p) : key === null ? p.accraToHome : p.fromAccra[key];
                 const update = (lo: number | null, hi: number | null) => {
+                  if (key === WITHIN_ACCRA) return set({ withinAccra: [lo ?? hi ?? 0, hi ?? lo ?? 0] });
                   if (key === null) return set({ accraToHome: [lo ?? 0, hi ?? lo ?? 0] });
                   const next = { ...p.fromAccra };
                   if (lo == null && hi == null) delete next[key];

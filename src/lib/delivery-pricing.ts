@@ -15,6 +15,8 @@ export type DeliveryPricing = {
   routes: RoutePrice[];
   /** Accra to an area of Sekondi-Takoradi. */
   accraToHome: [number, number];
+  /** Pickup and drop-off both in Accra. Missing from prices saved before it existed. */
+  withinAccra?: [number, number];
   /** Accra to another city, for a standard parcel. */
   fromAccra: Record<string, [number, number]>;
 };
@@ -26,6 +28,7 @@ export const DEFAULT_PRICING: DeliveryPricing = {
   maxPrice: 80,
   routes: [],
   accraToHome: [50, 65],
+  withinAccra: [70, 70],
   fromAccra: {
     Kasoa: [35, 50],
     Winneba: [35, 50],
@@ -45,6 +48,9 @@ const KEY = "parcela.pricing";
 let current: DeliveryPricing = DEFAULT_PRICING;
 let loading: Promise<void> | null = null;
 const listeners = new Set<(p: DeliveryPricing) => void>();
+
+/** Inside Accra: the saved price, or GHS 70 when none was saved yet. */
+export const withinAccraOf = (p: DeliveryPricing): [number, number] => p.withinAccra ?? DEFAULT_PRICING.withinAccra!;
 
 /** The prices in use right now (the live ones once loaded). */
 export const currentPricing = () => current;
