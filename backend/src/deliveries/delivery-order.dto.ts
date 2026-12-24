@@ -122,6 +122,10 @@ export class AccraZonesDto {
 
   @IsOptional() @IsBoolean()
   publish?: boolean;
+
+  /** Busy hours; checked in cleanBusy(). */
+  @IsOptional() @IsObject()
+  busy?: Record<string, unknown>;
 }
 
 export class DeliverySettingsDto {

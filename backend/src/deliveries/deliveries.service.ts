@@ -20,7 +20,7 @@ import { DeliveryRider, DeliveryRiderDocument, isOnline } from './delivery-rider
 import { DeliveryBusiness, DeliveryBusinessDocument } from './delivery-business.schema';
 import { amountDue, goodsToCollect } from './order-money';
 import { cleanPricing, priceFor, type DeliveryPricing } from './delivery-pricing';
-import { ACCRA_COORDS, ACCRA_PICKUP, ACCRA_ZONES, cleanZonePrices, cleanZonesState, zonePriceFor, type AccraZonesState } from './accra-zones';
+import { ACCRA_COORDS, ACCRA_PICKUP, ACCRA_ZONES, cleanBusy, cleanZonePrices, cleanZonesState, zonePriceFor, type AccraZonesState } from './accra-zones';
 import {
   DeliveryOrder,
   DeliveryOrderDocument,
@@ -448,7 +448,7 @@ export class DeliveriesService {
     })?.[size];
     if (fixed != null) return { low: fixed, high: fixed };
     const zones = await this.zonesState();
-    const zone = zonePriceFor(zones.live, fromPlace, toPlace);
+    const zone = zonePriceFor(zones.live, fromPlace, toPlace, zones.busyLive);
     if (zone) return { low: zone[0], high: zone[1] };
     return priceFor(pricing, fromPlace, toPlace, size);
   }
@@ -461,17 +461,20 @@ export class DeliveriesService {
   /** Accra zone prices for admin: the zones, the draft and what is live. */
   async getAccraZones() {
     const state = await this.zonesState();
-    const changed = JSON.stringify(sortKeys(state.draft)) !== JSON.stringify(sortKeys(state.live));
+    const changed =
+      JSON.stringify(sortKeys(state.draft)) !== JSON.stringify(sortKeys(state.live)) ||
+      JSON.stringify(state.busyDraft) !== JSON.stringify(state.busyLive);
     return { pickup: ACCRA_PICKUP, zones: ACCRA_ZONES, coords: ACCRA_COORDS, ...state, changed };
   }
 
-  /** Saves the draft; with publish, the draft also becomes the live prices. */
-  async saveAccraZones(prices: unknown, publish: boolean, actorEmail: string) {
+  /** Saves the draft (prices and busy hours); with publish, the draft also goes live. */
+  async saveAccraZones(prices: unknown, busy: unknown, publish: boolean, actorEmail: string) {
     const state = await this.zonesState();
     const now = new Date().toISOString();
     const draft = cleanZonePrices(prices);
-    const next: AccraZonesState = { ...state, draft, draftAt: now, draftBy: actorEmail };
-    if (publish) Object.assign(next, { live: draft, publishedAt: now, publishedBy: actorEmail });
+    const busyDraft = busy === undefined ? state.busyDraft : cleanBusy(busy, state.busyDraft);
+    const next: AccraZonesState = { ...state, draft, busyDraft, draftAt: now, draftBy: actorEmail };
+    if (publish) Object.assign(next, { live: draft, busyLive: busyDraft, publishedAt: now, publishedBy: actorEmail });
     const existing = await this.settings.findOne({ key: 'default' }).lean();
     if (existing) {
       await this.settings.updateOne({ key: 'default' }, { $set: { accraZones: next } });

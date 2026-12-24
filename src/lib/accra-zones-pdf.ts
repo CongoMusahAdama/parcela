@@ -20,15 +20,29 @@ const X = 18;
 const W = PAGE_W - 2 * X;
 const BOTTOM = PAGE_H - 22;
 
-const rgb = (hex: string): Rgb => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
-const mix = (c: Rgb, amount: number): Rgb => c.map((v) => Math.round(255 - (255 - v) * amount)) as Rgb;
+const rgb = (hex: string): Rgb =>
+  [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)) as Rgb;
+const mix = (c: Rgb, amount: number): Rgb =>
+  c.map((v) => Math.round(255 - (255 - v) * amount)) as Rgb;
 /** The standard PDF fonts only have Latin-1 characters. */
 const latin = (s: string) => s.replace(/–/g, "-").replace(/[^\x00-\xFF]/g, "");
-const fee = (r: Range | undefined) => (!r ? "On request" : r[0] === r[1] ? `GHS ${r[0]}` : `GHS ${r[0]} - ${r[1]}`);
+const fee = (r: Range | undefined) =>
+  !r ? "On request" : r[0] === r[1] ? `GHS ${r[0]}` : `GHS ${r[0]} - ${r[1]}`;
 
-export type FeeSheetZone = { name: string; label: string; color: string; places: { name: string; km: number | null; range?: Range }[] };
+export type FeeSheetZone = {
+  name: string;
+  label: string;
+  color: string;
+  places: { name: string; km: number | null; range?: Range }[];
+};
 
-export async function buildFeeSheetPdf(opts: { pickup: string; zones: FeeSheetZone[]; date: Date }): Promise<JsPDF> {
+export async function buildFeeSheetPdf(opts: {
+  pickup: string;
+  zones: FeeSheetZone[];
+  date: Date;
+  /** e.g. "Mon–Fri 07:00–09:00 and 16:00–19:00: add GHS 2 to 5". */
+  busyNote?: string;
+}): Promise<JsPDF> {
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ unit: "mm", format: "a4" });
   let y = 0;
@@ -55,7 +69,9 @@ export async function buildFeeSheetPdf(opts: { pickup: string; zones: FeeSheetZo
     [12, 71],
     [12, 29],
   ];
-  hex.forEach((pt, i) => doc.line(...p(...pt), ...p(...hex[(i + 1) % hex.length]!)));
+  hex.forEach((pt, i) =>
+    doc.line(...p(...pt), ...p(...hex[(i + 1) % hex.length]!)),
+  );
   for (const [a, b, c, d] of [
     [12, 29, 50, 50],
     [50, 50, 88, 29],
@@ -82,8 +98,16 @@ export async function buildFeeSheetPdf(opts: { pickup: string; zones: FeeSheetZo
   doc.setFont("helvetica", "normal");
   doc.setFontSize(10.5);
   doc.setTextColor(214, 238, 209);
-  doc.text(latin(`Pickup in ${opts.pickup} · price per delivery, any parcel size`), X, 51);
-  const when = opts.date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+  doc.text(
+    latin(`Pickup in ${opts.pickup} · price per delivery, any parcel size`),
+    X,
+    51,
+  );
+  const when = opts.date.toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
   doc.setFontSize(8.5);
   doc.text(latin(`Prices from ${when}`), PAGE_W - X, 51, { align: "right" });
 
@@ -93,7 +117,9 @@ export async function buildFeeSheetPdf(opts: { pickup: string; zones: FeeSheetZo
   opts.zones.slice(0, 5).forEach((z, i) => {
     const c = rgb(z.color);
     const cx = X + i * (chipW + 3);
-    const priced = z.places.map((pl) => pl.range).filter((r): r is Range => Boolean(r));
+    const priced = z.places
+      .map((pl) => pl.range)
+      .filter((r): r is Range => Boolean(r));
     doc.setFillColor(...mix(c, 0.12));
     doc.roundedRect(cx, y, chipW, 17, 2, 2, "F");
     doc.setFillColor(...c);
@@ -105,7 +131,12 @@ export async function buildFeeSheetPdf(opts: { pickup: string; zones: FeeSheetZo
     doc.setFontSize(8.5);
     doc.setTextColor(...BODY);
     doc.text(
-      priced.length ? fee([Math.min(...priced.map((r) => r[0])), Math.max(...priced.map((r) => r[1]))]) : "On request",
+      priced.length
+        ? fee([
+            Math.min(...priced.map((r) => r[0])),
+            Math.max(...priced.map((r) => r[1])),
+          ])
+        : "On request",
       cx + 4,
       y + 12.5,
     );
@@ -156,7 +187,12 @@ export async function buildFeeSheetPdf(opts: { pickup: string; zones: FeeSheetZo
       doc.text(latin(pl.name), X + 8, y + 4.8);
       doc.setFontSize(9);
       doc.setTextColor(...MUTED);
-      doc.text(pl.km == null ? "" : pl.km === 0 ? "pickup point" : `about ${pl.km} km`, colKm, y + 4.8, { align: "right" });
+      doc.text(
+        pl.km == null ? "" : pl.km === 0 ? "pickup point" : `about ${pl.km} km`,
+        colKm,
+        y + 4.8,
+        { align: "right" },
+      );
       doc.setFont("helvetica", "bold");
       doc.setFontSize(10);
       doc.setTextColor(...(pl.range ? INK : MUTED));
@@ -171,6 +207,7 @@ export async function buildFeeSheetPdf(opts: { pickup: string; zones: FeeSheetZo
     `Distances are by road from ${opts.pickup}, rounded.`,
     `Pickup somewhere else in Accra? We price it by distance. Call or WhatsApp ${PARCELA_SUPPORT_PHONE} for the fee.`,
     "Places marked On request: ask us and we confirm the fee before the rider comes.",
+    ...(opts.busyNote ? [`Busy hours, ${opts.busyNote}.`] : []),
   ];
   const boxH = 10 + notes.length * 5.2;
   if (y + boxH > BOTTOM) {
@@ -203,7 +240,12 @@ export async function buildFeeSheetPdf(opts: { pickup: string; zones: FeeSheetZo
     doc.setFontSize(7.5);
     doc.setTextColor(...MUTED);
     doc.text("Parcela · Accra delivery prices", X, PAGE_H - 9.5);
-    doc.text(`${PARCELA_SUPPORT_PHONE} · useparcela.com     Page ${n} of ${pages}`, PAGE_W - X, PAGE_H - 9.5, { align: "right" });
+    doc.text(
+      `${PARCELA_SUPPORT_PHONE} · useparcela.com     Page ${n} of ${pages}`,
+      PAGE_W - X,
+      PAGE_H - 9.5,
+      { align: "right" },
+    );
   }
   return doc;
 }

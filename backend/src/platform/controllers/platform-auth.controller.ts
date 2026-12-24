@@ -75,10 +75,18 @@ export class PlatformAuthController {
     return { ok: true };
   }
 
+  /**
+   * The open dashboard checks in here every minute, which keeps the session
+   * going: a fresh cookie once the current one is a few minutes old. Close the
+   * dashboard and the session ends 30 minutes later.
+   */
   @Get('session')
   @UseGuards(PlatformAuthGuard)
   @AllowPendingPassword()
-  session(@Req() req: PlatformRequest) {
+  session(@Req() req: PlatformRequest, @Res({ passthrough: true }) res: Response) {
+    if (Date.now() - req.platform.iat > 2 * 60 * 1000) {
+      setAuthCookie(res, PLATFORM_AUTH_COOKIE, this.platformAuth.newSessionToken(req.platform.admin.id), this.platformAuth.getTokenTtlMs());
+    }
     return this.platformAuth.getSessionPayload(
       req.platform.admin,
       new Date(req.platform.iat).toISOString(),

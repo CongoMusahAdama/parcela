@@ -893,6 +893,9 @@ export function saveDeliveryPricingApi(
   return apiFetch("/platform/deliveries/pricing", { method: "PUT", body: JSON.stringify({ pricing }) });
 }
 
+/** Busy hours (Ghana time): prices go up by extra [low, high]. */
+export type BusyHours = { on: boolean; weekdaysOnly: boolean; windows: { from: string; to: string }[]; extra: [number, number] };
+
 /** Accra zone prices (admin only): the zones, the draft and the published prices. */
 export type AccraZonesState = {
   pickup: string;
@@ -902,6 +905,8 @@ export type AccraZonesState = {
   /** Price range [low, high] by place. */
   draft: Record<string, [number, number]>;
   live: Record<string, [number, number]>;
+  busyDraft: BusyHours;
+  busyLive: BusyHours;
   publishedAt?: string;
   publishedBy?: string;
   draftAt?: string;
@@ -914,8 +919,12 @@ export function fetchAccraZonesApi(): Promise<AccraZonesState> {
 }
 
 /** Saves the draft; with publish, orders start using it. */
-export function saveAccraZonesApi(prices: Record<string, [number, number]>, publish: boolean): Promise<AccraZonesState> {
-  return apiFetch("/platform/deliveries/accra-zones", { method: "PUT", body: JSON.stringify({ prices, publish }) });
+export function saveAccraZonesApi(
+  prices: Record<string, [number, number]>,
+  busy: BusyHours,
+  publish: boolean,
+): Promise<AccraZonesState> {
+  return apiFetch("/platform/deliveries/accra-zones", { method: "PUT", body: JSON.stringify({ prices, busy, publish }) });
 }
 
 export type RiderWalletOverview = {

@@ -193,7 +193,7 @@ export class PlatformDeliveriesController {
   @Put('accra-zones')
   async saveAccraZones(@Body() dto: AccraZonesDto, @Req() req: PlatformRequest) {
     if (req.platform.admin.role !== 'owner') throw new ForbiddenException('Only the owner can change delivery prices.');
-    const result = await this.deliveries.saveAccraZones(dto.prices, dto.publish === true, req.platform.admin.email);
+    const result = await this.deliveries.saveAccraZones(dto.prices, dto.busy, dto.publish === true, req.platform.admin.email);
     if (dto.publish) await this.note(req, 'Accra zone prices published', `${Object.keys(result.live).length} place(s)`);
     return result;
   }

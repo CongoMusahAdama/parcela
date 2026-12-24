@@ -1,4 +1,4 @@
-import { cleanZonePrices, distanceRule, rangeForKm, roadKmBetween, zonePlaceOf, zonePriceFor } from './accra-zones';
+import { DEFAULT_BUSY, cleanBusy, isBusyNow, cleanZonePrices, distanceRule, rangeForKm, roadKmBetween, zonePlaceOf, zonePriceFor } from './accra-zones';
 
 describe('Accra zone prices', () => {
   it('finds the zone place in what was typed', () => {
@@ -38,5 +38,24 @@ describe('Accra zone prices', () => {
     const rule = distanceRule(cleanZonePrices({ Osu: [30, 35], Kasoa: [60, 70] }))!;
     expect(rangeForKm(rule, 30)[0]).toBeGreaterThan(rangeForKm(rule, 5)[0]);
     expect(rangeForKm(rule, 0)[0]).toBeGreaterThanOrEqual(30);
+  });
+
+  it('adds the busy-hours extra only inside busy hours (Ghana time)', () => {
+    const live = cleanZonePrices({ Spintex: [45, 55] });
+    const busy = DEFAULT_BUSY; // weekdays 07:00-09:00 and 16:00-19:00, +2 / +5
+    const wedRush = new Date('2026-12-23T17:30:00Z');
+    const wedNoon = new Date('2026-12-23T12:00:00Z');
+    const satRush = new Date('2026-12-26T17:30:00Z');
+    expect(zonePriceFor(live, 'Kaneshie', 'Spintex', busy, wedRush)).toEqual([47, 60]);
+    expect(zonePriceFor(live, 'Kaneshie', 'Spintex', busy, wedNoon)).toEqual([45, 55]);
+    expect(zonePriceFor(live, 'Kaneshie', 'Spintex', busy, satRush)).toEqual([45, 55]);
+    expect(zonePriceFor(live, 'Kaneshie', 'Spintex', { ...busy, on: false }, wedRush)).toEqual([45, 55]);
+    expect(isBusyNow({ ...busy, weekdaysOnly: false }, satRush)).toBe(true);
+  });
+
+  it('keeps only sensible busy hours', () => {
+    const b = cleanBusy({ on: true, windows: [{ from: '07:00', to: '09:00' }, { from: '25:00', to: '26:00' }, { from: '10:00', to: '09:00' }], extra: [5, 2] });
+    expect(b.windows).toEqual([{ from: '07:00', to: '09:00' }]);
+    expect(b.extra).toEqual([2, 5]);
   });
 });

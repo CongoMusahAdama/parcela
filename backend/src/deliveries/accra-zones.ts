@@ -112,9 +112,24 @@ export function roadKmBetween(a: string, b: string): number | null {
 export type Range = [number, number];
 export type ZonePrices = Record<string, Range>;
 
+/** Busy hours (Ghana time): every price goes up by extra [low, high]. */
+export type BusyHours = { on: boolean; weekdaysOnly: boolean; windows: { from: string; to: string }[]; extra: Range };
+
+export const DEFAULT_BUSY: BusyHours = {
+  on: true,
+  weekdaysOnly: true,
+  windows: [
+    { from: '07:00', to: '09:00' },
+    { from: '16:00', to: '19:00' },
+  ],
+  extra: [2, 5],
+};
+
 export type AccraZonesState = {
   draft: ZonePrices;
   live: ZonePrices;
+  busyDraft: BusyHours;
+  busyLive: BusyHours;
   publishedAt?: string;
   publishedBy?: string;
   draftBy?: string;
@@ -165,12 +180,49 @@ export function cleanZonePrices(input: unknown): ZonePrices {
   return out;
 }
 
+const HHMM = /^([01]\d|2[0-3]):[0-5]\d$/;
+
+/** Keeps sensible busy hours: up to 6 windows, an extra of 0 to 100. */
+export function cleanBusy(input: unknown, fallback: BusyHours = DEFAULT_BUSY): BusyHours {
+  if (!input || typeof input !== 'object') return fallback;
+  const b = input as Record<string, unknown>;
+  const windows = (Array.isArray(b.windows) ? b.windows : [])
+    .map((w) => (w && typeof w === 'object' ? (w as Record<string, unknown>) : {}))
+    .filter((w) => typeof w.from === 'string' && typeof w.to === 'string' && HHMM.test(w.from) && HHMM.test(w.to) && w.from < w.to)
+    .slice(0, 6)
+    .map((w) => ({ from: w.from as string, to: w.to as string }));
+  const n = (v: unknown, d: number) => {
+    const x = typeof v === 'number' ? v : Number(v);
+    return Number.isFinite(x) && x >= 0 && x <= 100 ? Math.round(x * 100) / 100 : d;
+  };
+  const e = Array.isArray(b.extra) ? b.extra : [];
+  const lo = n(e[0], fallback.extra[0]);
+  const hi = n(e[1], fallback.extra[1]);
+  return {
+    on: b.on === true,
+    weekdaysOnly: b.weekdaysOnly !== false,
+    windows,
+    extra: lo <= hi ? [lo, hi] : [hi, lo],
+  };
+}
+
+/** Is it busy hours now? Ghana is on GMT all year, so UTC time is Ghana time. */
+export function isBusyNow(busy: BusyHours, now = new Date()): boolean {
+  if (!busy.on || !busy.windows.length) return false;
+  const day = now.getUTCDay();
+  if (busy.weekdaysOnly && (day === 0 || day === 6)) return false;
+  const hhmm = `${String(now.getUTCHours()).padStart(2, '0')}:${String(now.getUTCMinutes()).padStart(2, '0')}`;
+  return busy.windows.some((w) => hhmm >= w.from && hhmm < w.to);
+}
+
 export function cleanZonesState(input: unknown): AccraZonesState {
   const s = (input && typeof input === 'object' ? input : {}) as Record<string, unknown>;
   const str = (v: unknown) => (typeof v === 'string' ? v : undefined);
   return {
     draft: cleanZonePrices(s.draft),
     live: cleanZonePrices(s.live),
+    busyDraft: cleanBusy(s.busyDraft),
+    busyLive: cleanBusy(s.busyLive, { ...DEFAULT_BUSY, on: false }),
     publishedAt: str(s.publishedAt),
     publishedBy: str(s.publishedBy),
     draftAt: str(s.draftAt),
@@ -228,7 +280,19 @@ export function rangeForKm(rule: DistanceRule, km: number): Range {
  * Pickup in Kaneshie (or an Accra place we don't know): the drop-off's price.
  * Pickup at another of our places: worked out from the road distance.
  */
-export function zonePriceFor(live: ZonePrices, fromPlace: string, toPlace: string): Range | null {
+export function zonePriceFor(
+  live: ZonePrices,
+  fromPlace: string,
+  toPlace: string,
+  busy?: BusyHours,
+  now = new Date(),
+): Range | null {
+  const base = basePriceFor(live, fromPlace, toPlace);
+  if (!base || !busy || !isBusyNow(busy, now)) return base;
+  return [base[0] + busy.extra[0], base[1] + busy.extra[1]];
+}
+
+function basePriceFor(live: ZonePrices, fromPlace: string, toPlace: string): Range | null {
   const pickup = zonePlaceOf(fromPlace);
   if (!pickup && matchCity(fromPlace) !== 'Accra') return null;
   const drop = zonePlaceOf(toPlace);

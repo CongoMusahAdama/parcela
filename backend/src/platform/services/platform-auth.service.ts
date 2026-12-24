@@ -93,7 +93,7 @@ export class PlatformAuthService implements OnModuleInit {
   }
 
   private get tokenTtlMs() {
-    return this.config.get<number>('staff.tokenTtlMs') ?? 8 * 60 * 60 * 1000;
+    return this.config.get<number>('platform.tokenTtlMs') ?? 30 * 60 * 1000;
   }
 
   getTokenTtlMs() {

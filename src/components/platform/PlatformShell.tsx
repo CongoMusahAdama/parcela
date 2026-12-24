@@ -9,7 +9,7 @@ import { PlatformMainView } from "@/components/platform/PlatformMainView";
 import { PlatformNavProvider } from "@/components/platform/PlatformNavContext";
 import { PlatformOrderBell } from "@/components/platform/PlatformOrderBell";
 import { StaffPreloader } from "@/components/staff/StaffPreloader";
-import { restorePlatformSession, signOutPlatform } from "@/lib/platform-auth";
+import { checkPlatformSession, isSessionEnded, PLATFORM_IDLE_MS, signOutPlatform } from "@/lib/platform-auth";
 import { PlatformSetPasswordView } from "@/components/platform/PlatformSetPasswordView";
 import { fetchPlatformSession } from "@/lib/platform-api";
 import { getPlatformNavItem, PLATFORM_NAV_ITEMS } from "@/lib/platform-nav";
@@ -121,16 +121,25 @@ export function PlatformShell({ children: _children }: { children: React.ReactNo
       setReady(true);
     }
     void (async () => {
-      const current = await restorePlatformSession();
-      if (cancelled) return;
-      if (!current) {
-        setSession(null);
-        setReady(false);
-        router.replace("/platform/login");
+      // A slow or dropped connection isn't a sign-out: keep the last session and
+      // try again; only the server saying the session ended sends you to log in.
+      for (let attempt = 0; attempt < 4; attempt++) {
+        const current = await checkPlatformSession();
+        if (cancelled) return;
+        if (current === "offline") {
+          if (cached) return;
+          await new Promise((r) => setTimeout(r, 3000));
+          continue;
+        }
+        if (current === "ended") break;
+        setSession(current);
+        setReady(true);
         return;
       }
-      setSession(current);
-      setReady(true);
+      if (cancelled) return;
+      setSession(null);
+      setReady(false);
+      router.replace("/platform/login");
     })();
     return () => {
       cancelled = true;
@@ -149,12 +158,13 @@ export function PlatformShell({ children: _children }: { children: React.ReactNo
 
   useInactivityLogout({
     enabled: ready && Boolean(session),
+    timeoutMs: PLATFORM_IDLE_MS,
     onIdle: async () => {
       await signOutPlatform();
       setSession(null);
       await showInfoAlert({
         title: "Session expired",
-        text: "You were signed out after 30 minutes of inactivity.",
+        text: "You were signed out after 20 minutes without activity.",
         confirmButtonColor: "#fd7e14",
       });
       router.replace("/platform/login");
@@ -163,7 +173,14 @@ export function PlatformShell({ children: _children }: { children: React.ReactNo
 
   useSessionValidation({
     enabled: ready && Boolean(session),
-    validate: () => fetchPlatformSession(),
+    // Only a real "session ended" signs you out; a failed check on a bad network is ignored.
+    validate: async () => {
+      try {
+        await fetchPlatformSession();
+      } catch (error) {
+        if (isSessionEnded(error)) throw error;
+      }
+    },
     onInvalid: async () => {
       await signOutPlatform();
       setSession(null);

@@ -41,5 +41,7 @@ export default () => ({
     seedEmail: process.env.PLATFORM_ADMIN_EMAIL ?? 'platform@parcela.app',
     seedPassword: process.env.SEED_PLATFORM_PASSWORD ?? '',
     adminPhone: process.env.PLATFORM_ADMIN_PHONE ?? '',
+    /** A dashboard session ends this long after the last check-in (an open dashboard checks in every minute). */
+    tokenTtlMs: parseInt(process.env.PLATFORM_TOKEN_TTL_MS ?? String(30 * 60 * 1000), 10),
   },
 });

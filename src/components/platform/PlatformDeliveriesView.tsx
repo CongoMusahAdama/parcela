@@ -30,6 +30,7 @@ import {
 import { PlatformModalShell } from "@/components/platform/PlatformModalShell";
 import { LabelMakerModal } from "@/components/platform/DeliveryLabel";
 import { TeamOrderModal } from "@/components/platform/TeamOrderModal";
+import { PlatformTablePagination } from "@/components/platform/PlatformTablePagination";
 import { ApiError } from "@/lib/api-client";
 import {
   assignDeliveryRiderApi,
@@ -78,6 +79,7 @@ import {
   OPEN_ORDER_EVENT,
 } from "@/lib/platform-push";
 import { showConfirmDialog, showSuccessAlert, showValidationAlert } from "@/lib/sweetalert";
+import { usePlatformPagination } from "@/lib/platform-pagination";
 import { cn } from "@/lib/utils";
 
 const STATUS_META: Record<
@@ -1225,6 +1227,14 @@ export function PlatformDeliveriesView() {
     });
   }, [rows, filter, query, testsOnly]);
 
+  /** 15 orders a page; a new filter or search starts at page 1. */
+  const pager = usePlatformPagination(visible, 15, `${filter}|${query}|${testsOnly}|${sample}`);
+  const listTop = useRef<HTMLDivElement>(null);
+  const goToPage = (n: number) => {
+    pager.setPage(n);
+    listTop.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  };
+
   return (
     <main className="operator-portal-main space-y-4 sm:space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
@@ -1450,6 +1460,7 @@ export function PlatformDeliveriesView() {
         </div>
       ) : (
         <>
+          <div ref={listTop} className="scroll-mt-4" />
           {/* Wide screens: colour-coded table; View (or a click on the row) opens the order. */}
           <div className="hidden overflow-hidden rounded-2xl border border-stone-200 bg-white shadow-sm md:block">
             <div className="overflow-x-auto">
@@ -1467,7 +1478,7 @@ export function PlatformDeliveriesView() {
                   </tr>
                 </thead>
                 <tbody>
-                  {visible.map((row) => {
+                  {pager.pageItems.map((row) => {
                     const meta = STATUS_META[row.status];
                     const relative = formatPlatformWhenRelative(row.createdAt);
                     return (
@@ -1584,7 +1595,7 @@ export function PlatformDeliveriesView() {
 
           {/* Phones: a short card per order. Tap it (or View) for everything else. */}
           <ul className="space-y-2.5 md:hidden">
-            {visible.map((row) => {
+            {pager.pageItems.map((row) => {
               const meta = STATUS_META[row.status];
               const relative = formatPlatformWhenRelative(row.createdAt);
               const price = row.price != null ? money(row.price) : priceRange(row);
@@ -1653,6 +1664,16 @@ export function PlatformDeliveriesView() {
               );
             })}
           </ul>
+
+          <PlatformTablePagination
+            currentPage={pager.currentPage}
+            totalPages={pager.totalPages}
+            pageStart={pager.pageStart}
+            pageEnd={pager.pageEnd}
+            totalItems={pager.totalItems}
+            onPageChange={goToPage}
+            className="rounded-2xl border border-stone-200 bg-white shadow-sm"
+          />
         </>
       )}
 

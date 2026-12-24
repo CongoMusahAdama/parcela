@@ -4,6 +4,28 @@ import {
   platformLoginApi,
   platformLogoutApi,
 } from "@/lib/platform-api";
+import { ApiError } from "@/lib/api-client";
+
+/** Sign out of the dashboard after this long without a click, key or scroll. */
+export const PLATFORM_IDLE_MS = 20 * 60 * 1000;
+
+/** True only when the server says the session has ended (not for a dropped connection). */
+export function isSessionEnded(error: unknown) {
+  return error instanceof ApiError && error.status === 401;
+}
+
+/**
+ * The signed-in session, or "ended" when the server says it is over, or
+ * "offline" when the server couldn't be reached (slow or dropped network).
+ */
+export async function checkPlatformSession(): Promise<PlatformSession | "ended" | "offline"> {
+  try {
+    return await fetchPlatformSession();
+  } catch (error) {
+    return isSessionEnded(error) ? "ended" : "offline";
+  }
+}
+
 
 /** Parcela platform admin email (seeded in backend via PLATFORM_ADMIN_EMAIL). */
 export const PLATFORM_DEMO_EMAIL =
@@ -42,14 +64,6 @@ export function getPlatformLoginFailureMessage(error?: unknown): string {
 export async function signInPlatform(login: string, password: string): Promise<PlatformSession> {
   const value = login.trim();
   return platformLoginApi(value.includes("@") ? value.toLowerCase() : value, password);
-}
-
-export async function restorePlatformSession(): Promise<PlatformSession | null> {
-  try {
-    return await fetchPlatformSession();
-  } catch {
-    return null;
-  }
 }
 
 export async function signOutPlatform(): Promise<void> {
