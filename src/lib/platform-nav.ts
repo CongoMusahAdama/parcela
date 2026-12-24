@@ -8,7 +8,6 @@ import {
   MapPinned,
   ScrollText,
   Store,
-  Tag,
   UserRoundCog,
   Users,
   UserCog,
@@ -54,12 +53,6 @@ export const PLATFORM_NAV_SECTIONS: PlatformNavSection[] = [
         href: "/platform/riders",
         icon: IdCard,
         description: "Rider profiles and printable Parcela ID cards.",
-      },
-      {
-        label: "Prices",
-        href: "/platform/prices",
-        icon: Tag,
-        description: "Delivery fees customers see when they book.",
       },
       {
         label: "Zone prices",

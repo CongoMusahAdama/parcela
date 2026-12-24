@@ -8,6 +8,7 @@ import {
   Loader2,
   MapPin,
   Save,
+  Search,
   Send,
 } from "lucide-react";
 import {
@@ -76,8 +77,6 @@ const same = (a: Record<string, Range>, b: Record<string, Range>) => {
     ka.every((k) => a[k]?.[0] === b[k]?.[0] && a[k]?.[1] === b[k]?.[1])
   );
 };
-const box =
-  "font-display h-full w-full min-w-0 bg-transparent px-1 text-center text-sm font-bold text-stone-900 outline-none";
 const select =
   "font-body h-11 w-full rounded-xl border border-stone-200 bg-white px-3 text-sm text-stone-900 outline-none focus:border-stone-400";
 
@@ -92,6 +91,8 @@ export function PlatformAccraZonesView() {
   const [busy, setBusy] = useState<"save" | "publish" | "pdf" | null>(null);
   const [city, setCity] = useState<CityId>("accra");
   const [zoneFilter, setZoneFilter] = useState<string>("all");
+  const [query, setQuery] = useState("");
+  const [missingOnly, setMissingOnly] = useState(false);
   const [calcFrom, setCalcFrom] = useState("Madina");
   const [calcTo, setCalcTo] = useState("Spintex");
 
@@ -139,6 +140,13 @@ export function PlatformAccraZonesView() {
   const unsaved = !same(prices, data.draft);
   const unpublished = !same(prices, data.live);
   const live = Boolean(data.publishedAt) && !unpublished;
+  /** The places a card shows, after the search and the "No price yet" filter. */
+  const shown = (list: string[]) =>
+    list.filter(
+      (p) =>
+        (!missingOnly || !prices[p]) &&
+        (!query.trim() || p.toLowerCase().includes(query.trim().toLowerCase())),
+    );
   const km = (place: string) => roadKmBetween(data.coords, data.pickup, place);
 
   const calcKm = roadKmBetween(data.coords, calcFrom, calcTo);
@@ -166,7 +174,7 @@ export function PlatformAccraZonesView() {
       const off = total - priced;
       const ok = await showConfirmDialog({
         title: `Publish ${priced} Accra prices?`,
-        text: `New Accra orders use them at once. Other Accra pickups are priced by distance from these.${off ? ` ${off} places have no price yet: they keep the Inside Accra price.` : ""} The website price list doesn't show them.`,
+        text: `New Accra orders use them at once. Other Accra pickups are priced by distance from these.${off ? ` ${off} places have no price yet: they keep today’s Accra price (GH₵ 70).` : ""} The website price list doesn't show them.`,
         confirmText: "Yes, publish",
         cancelText: "Not yet",
       });
@@ -340,6 +348,34 @@ export function PlatformAccraZonesView() {
         )}
       </div>
 
+      {city === "accra" && (
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <label className="relative block flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-stone-400" />
+            <input
+              id="zone-search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={`Find a place, e.g. Spintex`}
+              className="font-body h-11 w-full rounded-xl border border-stone-200 bg-white pl-9 pr-3 text-sm text-stone-900 outline-none focus:border-stone-400"
+            />
+          </label>
+          <button
+            type="button"
+            aria-pressed={missingOnly}
+            onClick={() => setMissingOnly((v) => !v)}
+            className={cn(
+              "font-display h-11 shrink-0 rounded-xl border px-4 text-sm font-bold transition-colors",
+              missingOnly
+                ? "border-amber-500 bg-amber-50 text-amber-900"
+                : "border-stone-200 bg-white text-stone-700 hover:border-stone-300",
+            )}
+          >
+            No price yet ({total - priced})
+          </button>
+        </div>
+      )}
+
       {city !== "accra" ? (
         <section className="rounded-2xl border border-dashed border-stone-300 bg-white px-5 py-10 text-center">
           <MapPin className="mx-auto size-8 text-stone-300" />
@@ -349,13 +385,17 @@ export function PlatformAccraZonesView() {
           <p className="font-body mx-auto mt-1 max-w-md text-sm text-stone-600">
             Send the areas and the pickup point, grouped like Accra, and they
             will be added here with distances and price boxes. Until then
-            Sekondi-Takoradi orders use the city grid on the Prices page.
+            Sekondi-Takoradi orders keep today’s prices.
           </p>
         </section>
       ) : (
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {data.zones
-            .filter((zone) => zoneFilter === "all" || zone.id === zoneFilter)
+            .filter(
+              (zone) =>
+                (zoneFilter === "all" || zone.id === zoneFilter) &&
+                shown(zone.places).length > 0,
+            )
             .map((zone) => {
               const color = ZONE_COLOR[zone.id] ?? "#44403c";
               const done = zone.places.filter((p) => prices[p]).length;
@@ -389,14 +429,13 @@ export function PlatformAccraZonesView() {
                       <span>
                         {done} of {zone.places.length} priced
                       </span>
-                      <span>GH₵ low – high</span>
                     </p>
                   </div>
                   <ul
-                    className="divide-y divide-stone-100 px-3 py-1.5"
+                    className="divide-y divide-stone-200/70 px-3 py-1"
                     style={{ background: `${color}0d` }}
                   >
-                    {zone.places.map((place) => {
+                    {shown(zone.places).map((place) => {
                       const value = draft[place] ?? { low: "", high: "" };
                       const has = Boolean(prices[place]);
                       const l = data.live[place];
@@ -405,65 +444,51 @@ export function PlatformAccraZonesView() {
                         (l?.[1] ?? null) !== (prices[place]?.[1] ?? null);
                       const dist = km(place);
                       return (
-                        <li
-                          key={place}
-                          className="flex items-center justify-between gap-2 py-1.5"
-                        >
-                          <span className="min-w-0">
-                            <span className="font-body flex items-center gap-1.5 text-sm text-stone-800">
-                              <MapPin
-                                className="size-3.5 shrink-0"
-                                style={{ color }}
-                              />
-                              <span className="truncate">{place}</span>
+                        <li key={place} className="py-2.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="font-body min-w-0 text-sm leading-snug text-stone-800">
+                              <span className="text-stone-500">
+                                {data.pickup} →
+                              </span>{" "}
+                              <b className="font-semibold text-stone-900">
+                                {place}
+                              </b>
                               {changed && data.publishedAt && (
                                 <span
-                                  className="size-1.5 shrink-0 rounded-full bg-amber-500"
-                                  title="Not published yet"
+                                  className="ml-1.5 inline-block size-1.5 rounded-full bg-amber-500 align-middle"
+                                  title="Changed, not published yet"
                                 />
                               )}
-                            </span>
-                            <span className="font-body block pl-5 text-[11px] text-stone-500">
-                              {dist == null
-                                ? ""
-                                : dist === 0
-                                  ? "Pickup point"
-                                  : `≈ ${dist} km`}
-                            </span>
-                          </span>
-                          <span
-                            className="flex h-9 shrink-0 items-center rounded-lg border bg-white"
-                            style={
-                              has
-                                ? {
-                                    borderColor: color,
-                                    background: `${color}14`,
+                            </p>
+                            {dist != null && (
+                              <span className="font-body shrink-0 rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-stone-600 ring-1 ring-stone-200">
+                                {dist === 0 ? "Pickup point" : `≈ ${dist} km`}
+                              </span>
+                            )}
+                          </div>
+                          <div className="mt-1.5 grid grid-cols-2 gap-2">
+                            {(["low", "high"] as const).map((side) => (
+                              <label
+                                key={side}
+                                className="flex h-10 min-w-0 items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 focus-within:border-stone-500"
+                                style={has ? { borderColor: color } : undefined}
+                              >
+                                <span className="font-body shrink-0 text-[11px] text-stone-500">
+                                  {side === "low" ? "Low" : "High"} GH₵
+                                </span>
+                                <input
+                                  value={value[side]}
+                                  inputMode="decimal"
+                                  placeholder="0"
+                                  aria-label={`${side === "low" ? "Lowest" : "Highest"} price, ${data.pickup} to ${place}`}
+                                  onChange={(e) =>
+                                    setBox(place, side, e.target.value)
                                   }
-                                : undefined
-                            }
-                          >
-                            <input
-                              value={value.low}
-                              inputMode="decimal"
-                              placeholder="0"
-                              aria-label={`Lowest price to ${place}`}
-                              onChange={(e) =>
-                                setBox(place, "low", e.target.value)
-                              }
-                              className={cn(box, "w-12")}
-                            />
-                            <span className="text-xs text-stone-400">–</span>
-                            <input
-                              value={value.high}
-                              inputMode="decimal"
-                              placeholder="0"
-                              aria-label={`Highest price to ${place}`}
-                              onChange={(e) =>
-                                setBox(place, "high", e.target.value)
-                              }
-                              className={cn(box, "w-12")}
-                            />
-                          </span>
+                                  className="font-display h-full w-full min-w-0 bg-transparent text-right text-sm font-bold text-stone-900 outline-none"
+                                />
+                              </label>
+                            ))}
+                          </div>
                         </li>
                       );
                     })}
