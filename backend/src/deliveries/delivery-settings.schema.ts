@@ -21,6 +21,14 @@ export class DeliverySettings {
   @Prop({ type: Object })
   accraZones?: Record<string, unknown>;
 
+  /** Parcela's pickup point in Accra, where businesses bring packed parcels. */
+  @Prop({ type: Object })
+  pickupHub?: { area?: string; address?: string; phone?: string };
+
+  /** Each city's pickup point, by city name. */
+  @Prop({ type: Object })
+  pickupHubs?: Record<string, { area?: string; address?: string; phone?: string }>;
+
   @Prop()
   updatedBy?: string;
 }

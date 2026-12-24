@@ -1,20 +1,34 @@
 /**
- * Accra zone prices: a price range per place, picked up in Kaneshie. Set in
- * admin as a draft and used for orders only once published. They are kept out
- * of the public price list, so the website never shows them.
+ * Zone prices per city: a price range per place, from the city's pickup point
+ * (Kaneshie in Accra, Anaji in Sekondi-Takoradi). Set in admin as a draft and
+ * used for orders only once published. They are kept out of the public price
+ * list, so the website never shows them.
  *
- * Another pickup in Accra is priced by road distance, with a rule worked out
- * from the Kaneshie prices. Keep in step with src/lib/accra-zones.ts.
+ * Another pickup in the same city is priced by road distance, with a rule
+ * worked out from that city's prices. Keep in step with src/lib/accra-zones.ts.
  */
-import { matchCity } from './delivery-cities';
+import { HOME_CITY, matchCity } from './delivery-cities';
 
 export const ACCRA_PICKUP = 'Kaneshie';
 
-export type AccraZone = { id: string; name: string; group: 'Central' | 'Outer'; places: string[] };
+/** Each city's pickup point: prices are from here, and businesses bring parcels here. */
+export const CITY_PICKUP: Record<string, string> = { Accra: ACCRA_PICKUP, 'Sekondi-Takoradi': 'Anaji' };
+export const ZONE_CITIES = Object.keys(CITY_PICKUP);
+
+export type AccraZone = {
+  id: string;
+  city: string;
+  name: string;
+  group: string;
+  places: string[];
+  /** Shown beside the zone, e.g. "Quote separately". */
+  note?: string;
+};
 
 export const ACCRA_ZONES: AccraZone[] = [
   {
     id: 'central',
+    city: 'Accra',
     name: 'Central',
     group: 'Central',
     places: [
@@ -37,21 +51,68 @@ export const ACCRA_ZONES: AccraZone[] = [
   },
   {
     id: 'north',
+    city: 'Accra',
     name: 'North',
     group: 'Outer',
     places: ['Madina', 'Legon', 'Haatso', 'Achimota', 'Adenta', 'Dome', 'Kwabenya', 'Oyarifa', 'Ashaley Botwe'],
   },
-  { id: 'east', name: 'East', group: 'Outer', places: ['Spintex', 'Baatsona', 'Teshie', 'Nungua', 'Sakumono'] },
-  { id: 'tema', name: 'Tema', group: 'Outer', places: ['Tema', 'Tema Communities 1–25', 'Ashaiman'] },
+  { id: 'east', city: 'Accra', name: 'East', group: 'Outer', places: ['Spintex', 'Baatsona', 'Teshie', 'Nungua', 'Sakumono'] },
+  { id: 'tema', city: 'Accra', name: 'Tema', group: 'Outer', places: ['Tema', 'Tema Communities 1–25', 'Ashaiman'] },
   {
     id: 'west',
+    city: 'Accra',
     name: 'West',
     group: 'Outer',
     places: ['Dansoman', 'Darkuman', 'Gbawe', 'Kasoa', 'Weija', 'Bortianor', 'Amasaman', 'Pokuase'],
   },
+
+  {
+    id: 'tk-central',
+    city: 'Sekondi-Takoradi',
+    name: 'Central Takoradi',
+    group: 'Central',
+    places: ['Market Circle', 'European Town', 'New Takoradi', 'Beach Road'],
+  },
+  {
+    id: 'tk-sekondi',
+    city: 'Sekondi-Takoradi',
+    name: 'Sekondi',
+    group: 'Sekondi',
+    places: ['Sekondi', 'Kojokrom'],
+    note: 'Quote separately',
+  },
+  {
+    id: 'tk-outer',
+    city: 'Sekondi-Takoradi',
+    name: 'Outer Takoradi',
+    group: 'Outer',
+    places: [
+      'Anaji',
+      'Fijai',
+      'Effia',
+      'Effiakuma',
+      'Kwesimintsim',
+      'Apremdo',
+      'Airport Ridge',
+      'East Tanokrom',
+      'West Tanokrom',
+      'Ntankoful',
+      'Apollo',
+    ],
+  },
+  {
+    id: 'tk-towns',
+    city: 'Sekondi-Takoradi',
+    name: 'Nearby towns',
+    group: 'Inter-town',
+    places: ['Tarkwa', 'Axim', 'Prestea', 'Elubo', 'Half Assini'],
+  },
 ];
 
 export const ACCRA_PLACES = ACCRA_ZONES.flatMap((z) => z.places);
+const CITY_OF_PLACE = new Map(ACCRA_ZONES.flatMap((z) => z.places.map((p) => [p, z.city] as const)));
+/** The city a zone place belongs to. */
+export const zoneCityOf = (place: string) => CITY_OF_PLACE.get(place);
 
 /** Rough centre of each place [lat, lng], for distances. */
 export const ACCRA_COORDS: Record<string, [number, number]> = {
@@ -95,6 +156,29 @@ export const ACCRA_COORDS: Record<string, [number, number]> = {
   Bortianor: [5.523, -0.36],
   Amasaman: [5.702, -0.301],
   Pokuase: [5.695, -0.278],
+  // Sekondi-Takoradi
+  'Market Circle': [4.897, -1.76],
+  'European Town': [4.892, -1.752],
+  'New Takoradi': [4.886, -1.738],
+  'Beach Road': [4.888, -1.748],
+  Sekondi: [4.934, -1.709],
+  Kojokrom: [4.952, -1.728],
+  Anaji: [4.918, -1.79],
+  Fijai: [4.935, -1.73],
+  Effia: [4.92, -1.755],
+  Effiakuma: [4.925, -1.77],
+  Kwesimintsim: [4.911, -1.778],
+  Apremdo: [4.933, -1.805],
+  'Airport Ridge': [4.895, -1.775],
+  'East Tanokrom': [4.905, -1.76],
+  'West Tanokrom': [4.907, -1.77],
+  Ntankoful: [4.906, -1.806],
+  Apollo: [4.899, -1.768],
+  Tarkwa: [5.3, -1.996],
+  Axim: [4.866, -2.24],
+  Prestea: [5.433, -2.143],
+  Elubo: [5.283, -2.766],
+  'Half Assini': [5.05, -2.88],
 };
 
 /** Road km between two places (straight line × 1.3), to the nearest half km. */
@@ -253,10 +337,13 @@ function fit(points: [number, number][]) {
   return { base: Math.round(base * 100) / 100, perKm: Math.round(perKm * 100) / 100 };
 }
 
-/** The distance rule from the prices set for Kaneshie pickups; null with no prices. */
-export function distanceRule(prices: ZonePrices): DistanceRule | null {
+/** A city's distance rule, from the prices set for its pickup point; null with no prices. */
+export function distanceRule(prices: ZonePrices, city = 'Accra'): DistanceRule | null {
+  const pickup = CITY_PICKUP[city];
+  if (!pickup) return null;
   const rows = Object.entries(prices)
-    .map(([place, r]) => [roadKmBetween(ACCRA_PICKUP, place), r] as const)
+    .filter(([place]) => zoneCityOf(place) === city)
+    .map(([place, r]) => [roadKmBetween(pickup, place), r] as const)
     .filter((x): x is readonly [number, Range] => x[0] != null);
   if (!rows.length) return null;
   return {
@@ -292,13 +379,27 @@ export function zonePriceFor(
   return [base[0] + busy.extra[0], base[1] + busy.extra[1]];
 }
 
+/**
+ * The zone city a typed place is in: a zone place's city, else Accra for
+ * "…, Accra", else our home city for a place with no city. Null for other cities.
+ */
+export function zoneCityOfText(text: string): string | null {
+  const place = zonePlaceOf(text);
+  if (place) return zoneCityOf(place) ?? null;
+  const city = matchCity(text);
+  if (city === 'Accra') return 'Accra';
+  return city ? null : HOME_CITY;
+}
+
 function basePriceFor(live: ZonePrices, fromPlace: string, toPlace: string): Range | null {
-  const pickup = zonePlaceOf(fromPlace);
-  if (!pickup && matchCity(fromPlace) !== 'Accra') return null;
   const drop = zonePlaceOf(toPlace);
   if (!drop) return null;
-  if (!pickup || pickup === ACCRA_PICKUP) return live[drop] ?? null;
-  const rule = distanceRule(live);
+  const city = zoneCityOf(drop);
+  if (!city || zoneCityOfText(fromPlace) !== city) return null;
+  const pickup = zonePlaceOf(fromPlace);
+  // Pickup at the city's pickup point, or a place in the city we don't know: the drop-off's price.
+  if (!pickup || pickup === CITY_PICKUP[city]) return live[drop] ?? null;
+  const rule = distanceRule(live, city);
   const km = roadKmBetween(pickup, drop);
   return rule && km != null ? rangeForKm(rule, km) : null;
 }

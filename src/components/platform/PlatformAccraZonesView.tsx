@@ -14,7 +14,6 @@ import {
   Save,
   Search,
   Send,
-  Undo2,
   X,
 } from "lucide-react";
 import {
@@ -38,6 +37,7 @@ import {
   showValidationAlert,
 } from "@/lib/sweetalert";
 import { cn } from "@/lib/utils";
+import { PickupHubCard } from "@/components/platform/PickupHubCard";
 
 /** Each zone's colour on its card and in the PDF. */
 const ZONE_COLOR: Record<string, string> = {
@@ -46,12 +46,16 @@ const ZONE_COLOR: Record<string, string> = {
   east: "#ea580c",
   tema: "#7c3aed",
   west: "#db2777",
+  "tk-central": "#0f766e",
+  "tk-sekondi": "#ca8a04",
+  "tk-outer": "#2563eb",
+  "tk-towns": "#7c3aed",
 };
 
 /** Cities with zone prices. Sekondi-Takoradi's places are added when the team sends them. */
 const CITIES = [
   { id: "accra", name: "Accra", ready: true },
-  { id: "sekondi-takoradi", name: "Sekondi-Takoradi", ready: false },
+  { id: "sekondi-takoradi", name: "Sekondi-Takoradi", ready: true },
 ] as const;
 type CityId = (typeof CITIES)[number]["id"];
 
@@ -102,7 +106,7 @@ export function PlatformAccraZonesView() {
   const [zoneFilter, setZoneFilter] = useState<string>("all");
   const [query, setQuery] = useState("");
   const [missingOnly, setMissingOnly] = useState(false);
-  /** Priced places opened with Edit. */
+  /** Priced places opened with Edit (a saved price is locked until then). */
   const [editing, setEditing] = useState<Set<string>>(new Set());
   const [calcFrom, setCalcFrom] = useState("Madina");
   const [calcTo, setCalcTo] = useState("Spintex");
@@ -118,16 +122,29 @@ export function PlatformAccraZonesView() {
         setError(
           err instanceof Error
             ? err.message
-            : "Could not load the Accra prices.",
+            : "Could not load the zone prices.",
         ),
       );
   }, []);
 
   const prices = useMemo(() => toPrices(draft), [draft]);
-  const rule = useMemo(
-    () => (data ? distanceRule(data.coords, data.pickup, prices) : null),
-    [data, prices],
-  );
+  const cityName = CITIES.find((c) => c.id === city)?.name ?? "Accra";
+  const rule = useMemo(() => {
+    if (!data) return null;
+    const own = new Set(
+      data.zones
+        .filter((z) => (z.city ?? "Accra") === cityName)
+        .flatMap((z) => z.places),
+    );
+    const cityPrices = Object.fromEntries(
+      Object.entries(prices).filter(([p]) => own.has(p)),
+    );
+    return distanceRule(
+      data.coords,
+      data.pickups?.[cityName] ?? data.pickup,
+      cityPrices,
+    );
+  }, [data, prices, cityName]);
 
   if (error)
     return (
@@ -141,14 +158,25 @@ export function PlatformAccraZonesView() {
     return (
       <main className="operator-portal-main">
         <p className="font-body flex items-center gap-2 py-10 text-sm text-stone-500">
-          <Loader2 className="size-4 animate-spin" /> Loading Accra prices…
+          <Loader2 className="size-4 animate-spin" /> Loading zone prices…
         </p>
       </main>
     );
 
-  const places = data.zones.flatMap((z) => z.places);
+  const pickup = data.pickups?.[cityName] ?? data.pickup;
+  const cityZones = data.zones.filter((z) => (z.city ?? "Accra") === cityName);
+  const hasZones = cityZones.length > 0;
+  const places = cityZones.flatMap((z) => z.places);
   const total = places.length;
-  const priced = Object.keys(prices).length;
+  const priced = places.filter((p) => prices[p]).length;
+  const allPlaces = data.zones.flatMap((z) => z.places);
+  const pricedAll = Object.keys(prices).length;
+  const from = places.includes(calcFrom)
+    ? calcFrom
+    : (places[1] ?? places[0] ?? "");
+  const to = places.includes(calcTo)
+    ? calcTo
+    : (places[places.length - 1] ?? "");
   const busyNow = busyHours ?? data.busyDraft;
   const busyKey = JSON.stringify(busyNow);
   const unsaved =
@@ -165,12 +193,12 @@ export function PlatformAccraZonesView() {
         (!missingOnly || !prices[p]) &&
         (!query.trim() || p.toLowerCase().includes(query.trim().toLowerCase())),
     );
-  const km = (place: string) => roadKmBetween(data.coords, data.pickup, place);
+  const km = (place: string) => roadKmBetween(data.coords, pickup, place);
 
-  const calcKm = roadKmBetween(data.coords, calcFrom, calcTo);
+  const calcKm = roadKmBetween(data.coords, from, to);
   const calcRange: Range | null =
-    calcFrom === data.pickup
-      ? (prices[calcTo] ?? null)
+    from === pickup
+      ? (prices[to] ?? null)
       : rule && calcKm != null
         ? rangeForKm(rule, calcKm)
         : null;
@@ -189,10 +217,10 @@ export function PlatformAccraZonesView() {
 
   async function save(publish: boolean) {
     if (publish) {
-      const off = total - priced;
+      const off = allPlaces.length - pricedAll;
       const ok = await showConfirmDialog({
-        title: `Publish ${priced} Accra prices?`,
-        text: `New Accra orders use them at once. Other Accra pickups are priced by distance from these.${off ? ` ${off} places have no price yet: they keep today’s Accra price (GH₵ 70).` : ""} The website price list doesn't show them.`,
+        title: `Publish ${pricedAll} zone prices?`,
+        text: `New orders in Accra and Sekondi-Takoradi use them at once. Other pickups in each city are priced by distance from these.${off ? ` ${off} places have no price yet: they keep today’s prices.` : ""} The website price list doesn't show them.`,
         confirmText: "Yes, publish",
         cancelText: "Not yet",
       });
@@ -209,7 +237,7 @@ export function PlatformAccraZonesView() {
         publish
           ? {
               title: "Published",
-              text: "New Accra orders use these prices now. Orders already booked keep their price.",
+              text: "New orders use these prices now. Orders already booked keep their price.",
             }
           : {
               title: "Draft saved",
@@ -232,15 +260,16 @@ export function PlatformAccraZonesView() {
     try {
       const { buildFeeSheetPdf } = await import("@/lib/accra-zones-pdf");
       const pdf = await buildFeeSheetPdf({
-        pickup: data.pickup,
+        city: cityName,
+        pickup,
         busyNote:
           busyNow.on && busyNow.windows.length
-            ? `${busyText(busyNow)}: add GHS ${busyNow.extra[0]} to ${busyNow.extra[1]} to the fee`
+            ? `${busyText(busyNow)}: add GHS ${busyNow.extra[0]} to ${busyNow.extra[1]}`
             : undefined,
         date: new Date(),
-        zones: data.zones.map((z) => ({
+        zones: cityZones.map((z) => ({
           name: z.name,
-          label: z.id === "central" ? "Zone 1" : "Outer",
+          label: z.note ?? (z.id === "central" ? "Zone 1" : z.group),
           color: ZONE_COLOR[z.id] ?? "#44403c",
           places: z.places.map((p) => ({
             name: p,
@@ -249,7 +278,7 @@ export function PlatformAccraZonesView() {
           })),
         })),
       });
-      pdf.save("Parcela Accra delivery prices.pdf");
+      pdf.save(`Parcela ${cityName} delivery prices.pdf`);
     } catch (err) {
       await showValidationAlert({
         title: "Could not make the PDF",
@@ -260,75 +289,62 @@ export function PlatformAccraZonesView() {
     }
   }
 
-  const zonesShown = data.zones.filter(
-    (zone) =>
-      (zoneFilter === "all" || zone.id === zoneFilter) &&
-      shown(zone.places).length > 0,
-  );
-  const status = live
-    ? {
-        tone: "bg-emerald-50 text-emerald-800 ring-emerald-200",
-        text: `Live · ${formatPlatformWhen(data.publishedAt!)}`,
-      }
-    : data.publishedAt
-      ? {
-          tone: "bg-amber-50 text-amber-900 ring-amber-200",
-          text: "Changes not published",
-        }
-      : {
-          tone: "bg-amber-50 text-amber-900 ring-amber-200",
-          text: "Draft · not live",
-        };
-
   return (
-    <main className="operator-portal-main space-y-4 pb-40 sm:space-y-5 md:pb-28">
-      {/* Title */}
-      <header className="flex items-start justify-between gap-3">
-        <div className="min-w-0">
+    <main className="operator-portal-main space-y-4 pb-28 sm:space-y-5">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
           <p className="font-display hidden text-[11px] font-bold uppercase tracking-[0.18em] text-stone-500 md:block">
             Delivery
           </p>
-          <h1 className="font-display text-xl font-bold tracking-tight text-stone-900 md:mt-1 md:text-2xl">
+          <h1 className="font-display mt-1 text-2xl font-bold tracking-tight text-stone-900">
             Zone prices
           </h1>
+          <p className="font-body mt-1.5 max-w-2xl text-sm text-stone-600">
+            A price range per place, for any parcel size. {cityName} is picked
+            up in <b className="font-semibold text-stone-800">{pickup}</b>.
+            Change them any time and publish again. Only the team sees these:
+            the website keeps showing its own prices.
+          </p>
+        </div>
+        <div className="flex shrink-0 flex-wrap items-center gap-2">
           <span
             className={cn(
-              "font-display mt-1.5 inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ring-1",
-              status.tone,
+              "font-display inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-bold ring-1",
+              live
+                ? "bg-emerald-50 text-emerald-800 ring-emerald-200"
+                : "bg-amber-50 text-amber-900 ring-amber-200",
             )}
           >
             {live ? (
               <CheckCircle2 className="size-3.5" />
             ) : (
-              <span className="size-1.5 rounded-full bg-current" />
+              <span className="size-2 rounded-full bg-current" />
             )}
-            {status.text}
+            {live
+              ? `Live since ${formatPlatformWhen(data.publishedAt!)}`
+              : data.publishedAt
+                ? "Changes not published"
+                : "Draft · not live"}
           </span>
-          <p className="font-body mt-2 hidden max-w-2xl text-sm text-stone-600 md:block">
-            A price range per place, for any parcel size. Accra is picked up in{" "}
-            <b className="font-semibold text-stone-800">{data.pickup}</b>. Only
-            the team sees these: the website keeps showing its own prices.
-          </p>
+          <button
+            type="button"
+            disabled={busy !== null}
+            onClick={() => void downloadPdf()}
+            className="font-display inline-flex h-10 items-center gap-1.5 rounded-xl bg-[#133f3e] px-4 text-sm font-bold text-white disabled:opacity-60"
+          >
+            {busy === "pdf" ? (
+              <Loader2 className="size-4 animate-spin" />
+            ) : (
+              <FileDown className="size-4" />
+            )}{" "}
+            Price list PDF
+          </button>
         </div>
-        <button
-          type="button"
-          disabled={busy !== null}
-          onClick={() => void downloadPdf()}
-          className="font-display inline-flex h-10 shrink-0 items-center gap-1.5 rounded-xl bg-[#133f3e] px-3.5 text-sm font-bold text-white shadow-sm disabled:opacity-60"
-        >
-          {busy === "pdf" ? (
-            <Loader2 className="size-4 animate-spin" />
-          ) : (
-            <FileDown className="size-4" />
-          )}
-          <span className="hidden sm:inline">Price list</span> PDF
-        </button>
-      </header>
+      </div>
 
-      {/* City, zone, search */}
-      <div className="space-y-2.5">
+      <div className="flex flex-col gap-2 rounded-2xl border border-stone-200 bg-white p-2 shadow-sm sm:flex-row sm:items-center sm:justify-between">
         <div
-          className="grid grid-cols-2 gap-1 rounded-2xl bg-stone-200/60 p-1 sm:inline-grid sm:w-auto"
+          className="flex gap-1 overflow-x-auto"
           role="tablist"
           aria-label="City"
         >
@@ -338,223 +354,423 @@ export function PlatformAccraZonesView() {
               type="button"
               role="tab"
               aria-selected={city === c.id}
-              onClick={() => setCity(c.id)}
+              onClick={() => {
+                setCity(c.id);
+                setZoneFilter("all");
+              }}
               className={cn(
-                "font-display flex h-10 items-center justify-center gap-1.5 rounded-xl px-4 text-sm font-bold transition-colors",
+                "font-display shrink-0 rounded-xl px-4 py-2 text-sm font-bold transition-colors",
                 city === c.id
-                  ? "bg-white text-stone-900 shadow-sm"
-                  : "text-stone-500",
+                  ? "bg-[#133f3e] text-white"
+                  : "text-stone-600 hover:bg-stone-100",
               )}
             >
               {c.name}
               {!c.ready && (
-                <span className="rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-800">
+                <span className="ml-1.5 rounded-full bg-amber-100 px-1.5 py-0.5 text-[10px] text-amber-800">
                   Soon
                 </span>
               )}
             </button>
           ))}
         </div>
-
-        {city === "accra" && (
-          <>
-            <div
-              className="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-0.5 [scrollbar-width:none] sm:mx-0 sm:px-0"
-              aria-label="Zone"
-            >
-              {[{ id: "all", name: "All Accra" }, ...data.zones].map((z) => {
-                const color =
-                  z.id === "all" ? "#1c1917" : (ZONE_COLOR[z.id] ?? "#44403c");
-                const on = zoneFilter === z.id;
-                return (
-                  <button
-                    key={z.id}
-                    type="button"
-                    aria-pressed={on}
-                    onClick={() => setZoneFilter(z.id)}
-                    className="font-display h-9 shrink-0 rounded-full border bg-white px-3.5 text-xs font-bold transition-colors"
-                    style={
-                      on
-                        ? {
-                            background: color,
-                            borderColor: color,
-                            color: "#fff",
-                          }
-                        : { borderColor: `${color}40`, color }
-                    }
-                  >
-                    {z.name}
-                  </button>
-                );
-              })}
-            </div>
-            <div className="flex gap-2">
-              <label className="relative block min-w-0 flex-1">
-                <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-stone-400" />
-                <input
-                  id="zone-search"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder="Find a place"
-                  className="font-body h-11 w-full rounded-xl border border-stone-200 bg-white pl-9 pr-3 text-sm text-stone-900 outline-none focus:border-stone-400"
-                />
-              </label>
-              <button
-                type="button"
-                aria-pressed={missingOnly}
-                onClick={() => setMissingOnly((v) => !v)}
-                className={cn(
-                  "font-display h-11 shrink-0 rounded-xl border px-3 text-xs font-bold transition-colors sm:px-4 sm:text-sm",
-                  missingOnly
-                    ? "border-amber-500 bg-amber-50 text-amber-900"
-                    : "border-stone-200 bg-white text-stone-700",
-                )}
-              >
-                No price · {total - priced}
-              </button>
-            </div>
-          </>
+        {hasZones && (
+          <div
+            className="flex gap-1 overflow-x-auto px-1 pb-1 sm:pb-0"
+            aria-label="Zone"
+          >
+            {[{ id: "all", name: `All ${cityName}` }, ...cityZones].map((z) => {
+              const color =
+                z.id === "all" ? "#1c1917" : (ZONE_COLOR[z.id] ?? "#44403c");
+              const on = zoneFilter === z.id;
+              return (
+                <button
+                  key={z.id}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => setZoneFilter(z.id)}
+                  className="font-display shrink-0 rounded-full border px-3 py-1.5 text-xs font-bold transition-colors"
+                  style={
+                    on
+                      ? { background: color, borderColor: color, color: "#fff" }
+                      : { borderColor: `${color}55`, color }
+                  }
+                >
+                  {z.name}
+                </button>
+              );
+            })}
+          </div>
         )}
       </div>
 
-      {city !== "accra" ? (
+      {hasZones && (
+        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+          <label className="relative block flex-1">
+            <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-stone-400" />
+            <input
+              id="zone-search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={`Find a place, e.g. Spintex`}
+              className="font-body h-11 w-full rounded-xl border border-stone-200 bg-white pl-9 pr-3 text-sm text-stone-900 outline-none focus:border-stone-400"
+            />
+          </label>
+          <button
+            type="button"
+            aria-pressed={missingOnly}
+            onClick={() => setMissingOnly((v) => !v)}
+            className={cn(
+              "font-display h-11 shrink-0 rounded-xl border px-4 text-sm font-bold transition-colors",
+              missingOnly
+                ? "border-amber-500 bg-amber-50 text-amber-900"
+                : "border-stone-200 bg-white text-stone-700 hover:border-stone-300",
+            )}
+          >
+            No price yet ({total - priced})
+          </button>
+        </div>
+      )}
+
+      {!hasZones ? (
         <section className="rounded-2xl border border-dashed border-stone-300 bg-white px-5 py-10 text-center">
           <MapPin className="mx-auto size-8 text-stone-300" />
           <h2 className="font-display mt-2 text-lg font-bold text-stone-900">
-            Sekondi-Takoradi zones are coming
+            No zones for {cityName} yet
           </h2>
           <p className="font-body mx-auto mt-1 max-w-md text-sm text-stone-600">
             Send the areas and the pickup point, grouped like Accra, and they
             will be added here with distances and price boxes. Until then
-            Sekondi-Takoradi orders keep today&apos;s prices.
+            Sekondi-Takoradi orders keep today’s prices.
           </p>
         </section>
       ) : (
-        <div className="grid items-start gap-3 sm:grid-cols-2 xl:grid-cols-3">
-          {zonesShown.length === 0 && (
-            <p className="font-body rounded-2xl border border-dashed border-stone-300 bg-white px-4 py-8 text-center text-sm text-stone-500 sm:col-span-2 xl:col-span-3">
-              No place matches. Try another search or filter.
-            </p>
-          )}
-          {zonesShown.map((zone) => {
-            const color = ZONE_COLOR[zone.id] ?? "#44403c";
-            const done = zone.places.filter((p) => prices[p]).length;
-            return (
-              <section
-                key={zone.id}
-                className="overflow-hidden rounded-2xl border bg-white shadow-sm"
-                style={{ borderColor: `${color}40` }}
-              >
-                <div
-                  className="px-4 pb-3 pt-3.5 text-white"
-                  style={{ background: color }}
+        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
+          {cityZones
+            .filter(
+              (zone) =>
+                (zoneFilter === "all" || zone.id === zoneFilter) &&
+                shown(zone.places).length > 0,
+            )
+            .map((zone) => {
+              const color = ZONE_COLOR[zone.id] ?? "#44403c";
+              const done = zone.places.filter((p) => prices[p]).length;
+              return (
+                <section
+                  key={zone.id}
+                  className="overflow-hidden rounded-2xl border bg-white shadow-sm"
+                  style={{ borderColor: `${color}4d` }}
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <h2 className="font-display text-base font-bold">
-                      {zone.name}
-                    </h2>
-                    <span className="font-display rounded-md bg-white/20 px-2 py-0.5 text-[11px] font-bold">
-                      {zone.id === "central" ? "Zone 1" : zone.group}
-                    </span>
+                  <div
+                    className="px-4 pb-3 pt-4 text-white"
+                    style={{ background: color }}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <h2 className="font-display text-lg font-bold">
+                        {zone.name}
+                      </h2>
+                      <span className="font-display rounded-md bg-white/20 px-2 py-0.5 text-[11px] font-bold">
+                        {zone.note ??
+                          (zone.id === "central" ? "Zone 1" : zone.group)}
+                      </span>
+                    </div>
+                    <div className="mt-2.5 h-1.5 overflow-hidden rounded-full bg-white/30">
+                      <div
+                        className="h-full rounded-full bg-white transition-all"
+                        style={{
+                          width: `${(done / zone.places.length) * 100}%`,
+                        }}
+                      />
+                    </div>
+                    <p className="font-body mt-1 flex justify-between text-xs text-white/90">
+                      <span>
+                        {done} of {zone.places.length} priced
+                      </span>
+                    </p>
                   </div>
-                  <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-white/30">
-                    <div
-                      className="h-full rounded-full bg-white transition-all"
-                      style={{ width: `${(done / zone.places.length) * 100}%` }}
-                    />
-                  </div>
-                  <p className="font-body mt-1 text-[11px] text-white/90">
-                    {done} of {zone.places.length} priced
-                  </p>
-                </div>
-                <ul className="divide-y divide-stone-100">
-                  {shown(zone.places).map((place) => (
-                    <PlaceRow
-                      key={place}
-                      place={place}
-                      pickup={data.pickup}
-                      color={color}
-                      km={km(place)}
-                      value={draft[place] ?? { low: "", high: "" }}
-                      price={prices[place]}
-                      changed={
-                        Boolean(data.publishedAt) &&
-                        !sameRange(data.live[place], prices[place])
-                      }
-                      locked={Boolean(prices[place]) && !editing.has(place)}
-                      onEdit={() => setEditing((s) => new Set(s).add(place))}
-                      onDone={() =>
+                  <ul
+                    className="divide-y divide-stone-200/70 px-3 py-1"
+                    style={{ background: `${color}0d` }}
+                  >
+                    {shown(zone.places).map((place) => {
+                      const value = draft[place] ?? { low: "", high: "" };
+                      const has = Boolean(prices[place]);
+                      const l = data.live[place];
+                      const changed =
+                        (l?.[0] ?? null) !== (prices[place]?.[0] ?? null) ||
+                        (l?.[1] ?? null) !== (prices[place]?.[1] ?? null);
+                      const dist = km(place);
+                      const locked = has && !editing.has(place);
+                      const toggle = () =>
                         setEditing((s) => {
                           const next = new Set(s);
-                          next.delete(place);
+                          if (next.has(place)) next.delete(place);
+                          else next.add(place);
                           return next;
+                        });
+                      return (
+                        <li key={place} className="py-2.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="font-body min-w-0 text-sm leading-snug text-stone-800">
+                              <span className="text-stone-500">{pickup} →</span>{" "}
+                              <b className="font-semibold text-stone-900">
+                                {place}
+                              </b>
+                              {changed && data.publishedAt && (
+                                <span
+                                  className="ml-1.5 inline-block size-1.5 rounded-full bg-amber-500 align-middle"
+                                  title="Changed, not published yet"
+                                />
+                              )}
+                            </p>
+                            <span className="flex shrink-0 items-center gap-1.5">
+                              {dist != null && (
+                                <span className="font-body rounded-full bg-white px-2 py-0.5 text-[11px] font-semibold text-stone-600 ring-1 ring-stone-200">
+                                  {dist === 0 ? "Pickup point" : `≈ ${dist} km`}
+                                </span>
+                              )}
+                              {has && (
+                                <button
+                                  type="button"
+                                  onClick={toggle}
+                                  aria-label={
+                                    locked
+                                      ? `Edit the price to ${place}`
+                                      : `Done editing ${place}`
+                                  }
+                                  className={cn(
+                                    "font-display inline-flex h-7 items-center gap-1 rounded-full px-2.5 text-[11px] font-bold",
+                                    locked
+                                      ? "bg-white text-stone-700 ring-1 ring-stone-300"
+                                      : "text-white",
+                                  )}
+                                  style={
+                                    locked ? undefined : { background: color }
+                                  }
+                                >
+                                  {locked ? (
+                                    <Pencil className="size-3" />
+                                  ) : (
+                                    <Check className="size-3" />
+                                  )}
+                                  {locked ? "Edit" : "Done"}
+                                </button>
+                              )}
+                            </span>
+                          </div>
+                          <div className="mt-1.5 grid grid-cols-2 gap-2">
+                            {(["low", "high"] as const).map((side) => (
+                              <label
+                                key={side}
+                                className={cn(
+                                  "flex h-10 min-w-0 items-center gap-1 rounded-lg border border-stone-200 px-2.5 focus-within:border-stone-500",
+                                  locked ? "bg-stone-100" : "bg-white",
+                                )}
+                                style={
+                                  has && !locked
+                                    ? { borderColor: color }
+                                    : undefined
+                                }
+                              >
+                                <span className="font-body shrink-0 text-[11px] text-stone-500">
+                                  {side === "low" ? "Low" : "High"} GH₵
+                                </span>
+                                <input
+                                  value={value[side]}
+                                  inputMode="decimal"
+                                  placeholder="0"
+                                  disabled={locked}
+                                  aria-label={`${side === "low" ? "Lowest" : "Highest"} price, ${pickup} to ${place}`}
+                                  onChange={(e) => {
+                                    // A new price stays open while typing; Done locks it.
+                                    if (!editing.has(place))
+                                      setEditing((s) => new Set(s).add(place));
+                                    setBox(place, side, e.target.value);
+                                  }}
+                                  className="font-display h-full w-full min-w-0 bg-transparent text-right text-base font-bold text-stone-900 outline-none disabled:text-stone-500 sm:text-sm"
+                                />
+                              </label>
+                            ))}
+                          </div>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              );
+            })}
+
+          <PickupHubCard city={cityName} />
+
+          <section className="rounded-2xl border border-amber-200 bg-white p-4 shadow-sm">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="font-display flex items-center gap-2 text-base font-bold text-stone-900">
+                <Clock className="size-4 text-amber-500" /> Busy hours
+              </h2>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={busyNow.on}
+                aria-label="Busy hours on"
+                onClick={() => setBusyField({ on: !busyNow.on })}
+                className={cn(
+                  "relative h-7 w-12 shrink-0 rounded-full transition-colors",
+                  busyNow.on ? "bg-amber-500" : "bg-stone-300",
+                )}
+              >
+                <span
+                  className={cn(
+                    "absolute top-1 size-5 rounded-full bg-white shadow transition-all",
+                    busyNow.on ? "left-6" : "left-1",
+                  )}
+                />
+              </button>
+            </div>
+            <p className="font-body mt-1 text-xs text-stone-500">
+              Orders booked in these hours (Ghana time) cost a little more.
+              Published with the prices.
+            </p>
+            <div className={cn("mt-3 space-y-2", !busyNow.on && "opacity-50")}>
+              {busyNow.windows.map((w, i) => (
+                <div key={i} className="flex items-center gap-2">
+                  {(["from", "to"] as const).map((side) => (
+                    <input
+                      key={side}
+                      type="time"
+                      aria-label={side === "from" ? "Busy from" : "Busy until"}
+                      value={w[side]}
+                      disabled={!busyNow.on}
+                      onChange={(e) =>
+                        setBusyField({
+                          windows: busyNow.windows.map((x, j) =>
+                            j === i ? { ...x, [side]: e.target.value } : x,
+                          ),
                         })
                       }
-                      onCancel={() => {
-                        const saved = data.draft[place];
-                        setDraft((d) => {
-                          const next = { ...d };
-                          if (saved)
-                            next[place] = {
-                              low: String(saved[0]),
-                              high: String(saved[1]),
-                            };
-                          else delete next[place];
-                          return next;
-                        });
-                        setEditing((s) => {
-                          const next = new Set(s);
-                          next.delete(place);
-                          return next;
-                        });
-                      }}
-                      onChange={(side, v) => {
-                        setEditing((s) =>
-                          s.has(place) ? s : new Set(s).add(place),
-                        );
-                        setBox(place, side, v);
-                      }}
+                      className="font-display h-10 min-w-0 flex-1 rounded-lg border border-stone-200 bg-white px-2 text-sm font-bold text-stone-900 outline-none focus:border-stone-500"
                     />
                   ))}
-                </ul>
-              </section>
-            );
-          })}
-
-          <BusyCard busy={busyNow} onChange={setBusyField} />
+                  <button
+                    type="button"
+                    disabled={!busyNow.on}
+                    aria-label="Remove these hours"
+                    onClick={() =>
+                      setBusyField({
+                        windows: busyNow.windows.filter((_, j) => j !== i),
+                      })
+                    }
+                    className="flex size-10 shrink-0 items-center justify-center rounded-lg border border-stone-200 text-stone-500 hover:text-rose-600"
+                  >
+                    <X className="size-4" />
+                  </button>
+                </div>
+              ))}
+              {busyNow.windows.length < 6 && (
+                <button
+                  type="button"
+                  disabled={!busyNow.on}
+                  onClick={() =>
+                    setBusyField({
+                      windows: [
+                        ...busyNow.windows,
+                        { from: "12:00", to: "13:00" },
+                      ],
+                    })
+                  }
+                  className="font-display inline-flex items-center gap-1 rounded-lg border border-dashed border-stone-300 px-3 py-2 text-xs font-bold text-stone-700"
+                >
+                  <Plus className="size-3.5" /> Add busy time
+                </button>
+              )}
+              <label className="font-body flex items-center gap-2 text-sm text-stone-700">
+                <input
+                  type="checkbox"
+                  checked={busyNow.weekdaysOnly}
+                  disabled={!busyNow.on}
+                  onChange={(e) =>
+                    setBusyField({ weekdaysOnly: e.target.checked })
+                  }
+                  className="size-4 accent-amber-600"
+                />
+                Weekdays only (Mon–Fri)
+              </label>
+              <div className="grid grid-cols-2 gap-2">
+                {([0, 1] as const).map((k) => (
+                  <label
+                    key={k}
+                    className="flex h-10 min-w-0 items-center gap-1 rounded-lg border border-stone-200 bg-white px-2.5 focus-within:border-stone-500"
+                  >
+                    <span className="font-body shrink-0 text-[11px] text-stone-500">
+                      {k === 0 ? "Low +GH₵" : "High +GH₵"}
+                    </span>
+                    <input
+                      inputMode="decimal"
+                      value={String(busyNow.extra[k])}
+                      disabled={!busyNow.on}
+                      aria-label={
+                        k === 0
+                          ? "Extra on the low price"
+                          : "Extra on the high price"
+                      }
+                      onChange={(e) => {
+                        const n =
+                          Number(e.target.value.replace(/[^0-9.]/g, "")) || 0;
+                        const extra: [number, number] = [...busyNow.extra];
+                        extra[k] = n;
+                        setBusyField({ extra });
+                      }}
+                      className="font-display h-full w-full min-w-0 bg-transparent text-right text-sm font-bold text-stone-900 outline-none"
+                    />
+                  </label>
+                ))}
+              </div>
+              {busyNow.on && busyNow.windows.length > 0 && (
+                <p className="font-body rounded-lg bg-amber-50 px-2.5 py-2 text-xs text-amber-900">
+                  {busyText(busyNow)}: GH₵ 45 – 55 becomes{" "}
+                  <b>
+                    {rangeText([45 + busyNow.extra[0], 55 + busyNow.extra[1]])}
+                  </b>
+                  .
+                </p>
+              )}
+            </div>
+          </section>
 
           <section className="rounded-2xl border border-stone-200 bg-white p-4 shadow-sm">
             <h2 className="font-display flex items-center gap-2 text-base font-bold text-stone-900">
               <Calculator className="size-4 text-stone-400" /> Another pickup
             </h2>
             <p className="font-body mt-1 text-xs text-stone-500">
-              When the pickup isn&apos;t {data.pickup}, the price is worked out
-              by road distance from your prices.
+              When the pickup isn&apos;t {pickup}, the price is worked out by
+              road distance from the prices above.
             </p>
-            <div className="mt-3 grid grid-cols-2 gap-2">
-              {(
-                [
-                  ["calc-from", "Pickup", calcFrom, setCalcFrom],
-                  ["calc-to", "Drop-off", calcTo, setCalcTo],
-                ] as const
-              ).map(([id, label, value, set]) => (
-                <label
-                  key={id}
-                  className="font-body min-w-0 text-xs text-stone-500"
+            <div className="mt-3 grid gap-2">
+              <label className="font-body text-xs text-stone-500">
+                Pickup
+                <select
+                  id="calc-from"
+                  value={from}
+                  onChange={(e) => setCalcFrom(e.target.value)}
+                  className={cn(select, "mt-1")}
                 >
-                  {label}
-                  <select
-                    id={id}
-                    value={value}
-                    onChange={(e) => set(e.target.value)}
-                    className={cn(select, "mt-1")}
-                  >
-                    {places.map((p) => (
-                      <option key={p}>{p}</option>
-                    ))}
-                  </select>
-                </label>
-              ))}
+                  {places.map((p) => (
+                    <option key={p}>{p}</option>
+                  ))}
+                </select>
+              </label>
+              <label className="font-body text-xs text-stone-500">
+                Drop-off
+                <select
+                  id="calc-to"
+                  value={to}
+                  onChange={(e) => setCalcTo(e.target.value)}
+                  className={cn(select, "mt-1")}
+                >
+                  {places.map((p) => (
+                    <option key={p}>{p}</option>
+                  ))}
+                </select>
+              </label>
             </div>
             <div className="mt-3 rounded-xl bg-stone-50 px-3 py-3 ring-1 ring-stone-200">
               <p className="font-display text-2xl font-bold text-stone-900">
@@ -562,11 +778,11 @@ export function PlatformAccraZonesView() {
               </p>
               <p className="font-body mt-0.5 text-xs text-stone-500">
                 {calcKm != null && `≈ ${calcKm} km by road. `}
-                {calcFrom === data.pickup
+                {from === pickup
                   ? "The price set above."
                   : rule
-                    ? "Worked out by distance, rounded to 5."
-                    : "Add some prices first."}
+                    ? `Rule: GH₵ ${rule.low.base} + ${rule.low.perKm} per km (low), GH₵ ${rule.high.base} + ${rule.high.perKm} per km (high), rounded to 5.`
+                    : "Add some prices above first."}
               </p>
               {calcRange && busyNow.on && busyNow.windows.length > 0 && (
                 <p className="font-body mt-1.5 text-xs font-semibold text-amber-800">
@@ -578,6 +794,9 @@ export function PlatformAccraZonesView() {
                 </p>
               )}
             </div>
+            <p className="font-body mt-2 text-[11px] text-stone-500">
+              Orders use this rule after you publish. Distances are approximate.
+            </p>
           </section>
         </div>
       )}
@@ -589,41 +808,38 @@ export function PlatformAccraZonesView() {
         </p>
       )}
 
-      {/* Save bar */}
-      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-stone-200 bg-white/95 px-4 pb-[max(0.75rem,env(safe-area-inset-bottom))] pt-2.5 shadow-[0_-8px_24px_rgba(15,23,42,0.06)] backdrop-blur md:left-[var(--platform-sidebar-width,0px)] md:pt-3">
-        <div className="mx-auto flex max-w-5xl flex-col gap-2 md:flex-row md:items-center md:justify-between">
-          <p className="font-body text-xs text-stone-600 md:text-sm">
+      <div className="fixed inset-x-0 bottom-0 z-30 border-t border-stone-200 bg-white/95 px-4 py-3 backdrop-blur md:left-[var(--platform-sidebar-width,0px)]">
+        <div className="mx-auto flex max-w-5xl flex-wrap items-center justify-between gap-3">
+          <p className="font-body text-sm text-stone-600">
             <b className="font-semibold text-stone-900">
               {priced} of {total}
             </b>{" "}
-            priced
+            {cityName} places have a price.
             {unsaved
-              ? " · draft not saved"
+              ? " Draft not saved."
               : unpublished
-                ? " · not published"
+                ? " Not published yet."
                 : ""}
           </p>
           <div className="flex gap-2">
             {unsaved && (
               <button
                 type="button"
-                aria-label="Undo changes"
-                title="Undo changes"
                 onClick={() => {
                   setDraft(toDraft(data.draft));
                   setBusyHours(data.busyDraft);
                   setEditing(new Set());
                 }}
-                className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-stone-200 text-stone-600"
+                className="font-display rounded-xl border border-stone-200 px-4 py-2.5 text-sm font-bold text-stone-700"
               >
-                <Undo2 className="size-4" />
+                Undo
               </button>
             )}
             <button
               type="button"
               disabled={busy !== null || !unsaved}
               onClick={() => void save(false)}
-              className="font-display inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-xl border border-stone-300 bg-white px-4 text-sm font-bold text-stone-800 disabled:opacity-50 md:flex-none"
+              className="font-display inline-flex items-center gap-1.5 rounded-xl border border-stone-300 bg-white px-4 py-2.5 text-sm font-bold text-stone-800 disabled:opacity-50"
             >
               {busy === "save" ? (
                 <Loader2 className="size-4 animate-spin" />
@@ -634,9 +850,9 @@ export function PlatformAccraZonesView() {
             </button>
             <button
               type="button"
-              disabled={busy !== null || !unpublished || priced === 0}
+              disabled={busy !== null || !unpublished || pricedAll === 0}
               onClick={() => void save(true)}
-              className="font-display inline-flex h-11 flex-1 items-center justify-center gap-1.5 rounded-xl bg-orange-600 px-5 text-sm font-bold text-white hover:bg-orange-700 disabled:opacity-50 md:flex-none"
+              className="font-display inline-flex items-center gap-1.5 rounded-xl bg-orange-600 px-5 py-2.5 text-sm font-bold text-white hover:bg-orange-700 disabled:opacity-50"
             >
               {busy === "publish" ? (
                 <Loader2 className="size-4 animate-spin" />
@@ -649,267 +865,5 @@ export function PlatformAccraZonesView() {
         </div>
       </div>
     </main>
-  );
-}
-
-const sameRange = (a?: Range, b?: Range) =>
-  (a?.[0] ?? null) === (b?.[0] ?? null) &&
-  (a?.[1] ?? null) === (b?.[1] ?? null);
-
-/**
- * One place. With a saved price it is locked (price + Edit); Edit opens the
- * Low / High boxes, Done locks it again. A place without a price is open.
- */
-function PlaceRow({
-  place,
-  pickup,
-  color,
-  km,
-  value,
-  price,
-  changed,
-  locked,
-  onEdit,
-  onDone,
-  onCancel,
-  onChange,
-}: {
-  place: string;
-  pickup: string;
-  color: string;
-  km: number | null;
-  value: { low: string; high: string };
-  price?: Range;
-  changed: boolean;
-  locked: boolean;
-  onEdit: () => void;
-  onDone: () => void;
-  onCancel: () => void;
-  onChange: (side: "low" | "high", value: string) => void;
-}) {
-  const editing = !locked;
-  const hadPrice = Boolean(price) || value.low !== "" || value.high !== "";
-  return (
-    <li
-      className={cn("px-4 py-3 transition-colors", editing && "bg-stone-50/80")}
-    >
-      <div className="flex items-center gap-3">
-        <div className="min-w-0 flex-1">
-          <p className="font-body truncate text-[11px] text-stone-500">
-            {pickup} →{" "}
-            {km == null ? "" : km === 0 ? "pickup point" : `≈ ${km} km`}
-          </p>
-          <p className="font-display flex items-center gap-1.5 truncate text-sm font-bold text-stone-900">
-            {place}
-            {changed && (
-              <span
-                className="size-1.5 shrink-0 rounded-full bg-amber-500"
-                title="Changed, not published yet"
-              />
-            )}
-          </p>
-        </div>
-        {locked ? (
-          <>
-            <span
-              className="font-display shrink-0 rounded-lg px-2.5 py-1.5 text-sm font-bold"
-              style={{ background: `${color}14`, color }}
-            >
-              {rangeText(price)}
-            </span>
-            <button
-              type="button"
-              onClick={onEdit}
-              aria-label={`Edit the price to ${place}`}
-              className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-stone-200 bg-white text-stone-600 hover:text-stone-900"
-            >
-              <Pencil className="size-4" />
-            </button>
-          </>
-        ) : (
-          !hadPrice && (
-            <span className="font-body shrink-0 text-[11px] font-semibold text-stone-400">
-              No price
-            </span>
-          )
-        )}
-      </div>
-      {editing && (
-        <div className="mt-2 flex items-center gap-2">
-          {(["low", "high"] as const).map((side) => (
-            <label
-              key={side}
-              className="flex h-11 min-w-0 flex-1 items-center gap-1 rounded-xl border border-stone-200 bg-white px-3 focus-within:border-stone-500"
-              style={price ? { borderColor: color } : undefined}
-            >
-              <span className="font-body shrink-0 text-[11px] text-stone-500">
-                {side === "low" ? "Low" : "High"}
-              </span>
-              <input
-                value={value[side]}
-                inputMode="decimal"
-                placeholder="0"
-                aria-label={`${side === "low" ? "Lowest" : "Highest"} price, ${pickup} to ${place}`}
-                onChange={(e) => onChange(side, e.target.value)}
-                className="font-display h-full w-full min-w-0 bg-transparent text-right text-base font-bold text-stone-900 outline-none"
-              />
-            </label>
-          ))}
-          {locked === false && hadPrice && (
-            <>
-              <button
-                type="button"
-                onClick={onCancel}
-                aria-label="Cancel"
-                className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-stone-200 bg-white text-stone-500"
-              >
-                <X className="size-4" />
-              </button>
-              <button
-                type="button"
-                onClick={onDone}
-                disabled={!price}
-                aria-label="Done"
-                className="flex size-11 shrink-0 items-center justify-center rounded-xl text-white disabled:opacity-40"
-                style={{ background: color }}
-              >
-                <Check className="size-4" />
-              </button>
-            </>
-          )}
-        </div>
-      )}
-    </li>
-  );
-}
-
-/** Busy hours: an on/off switch, the times, weekdays only, and the extra. */
-function BusyCard({
-  busy,
-  onChange,
-}: {
-  busy: BusyHours;
-  onChange: (patch: Partial<BusyHours>) => void;
-}) {
-  return (
-    <section className="rounded-2xl border border-amber-200 bg-white p-4 shadow-sm">
-      <div className="flex items-center justify-between gap-2">
-        <h2 className="font-display flex items-center gap-2 text-base font-bold text-stone-900">
-          <Clock className="size-4 text-amber-500" /> Busy hours
-        </h2>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={busy.on}
-          aria-label="Busy hours on"
-          onClick={() => onChange({ on: !busy.on })}
-          className={cn(
-            "relative h-7 w-12 shrink-0 rounded-full transition-colors",
-            busy.on ? "bg-amber-500" : "bg-stone-300",
-          )}
-        >
-          <span
-            className={cn(
-              "absolute top-1 size-5 rounded-full bg-white shadow transition-all",
-              busy.on ? "left-6" : "left-1",
-            )}
-          />
-        </button>
-      </div>
-      <p className="font-body mt-1 text-xs text-stone-500">
-        Orders booked in these hours (Ghana time) cost a little more.
-      </p>
-      <div
-        className={cn(
-          "mt-3 space-y-2",
-          !busy.on && "pointer-events-none opacity-50",
-        )}
-      >
-        {busy.windows.map((w, i) => (
-          <div key={i} className="flex items-center gap-2">
-            {(["from", "to"] as const).map((side) => (
-              <input
-                key={side}
-                type="time"
-                aria-label={side === "from" ? "Busy from" : "Busy until"}
-                value={w[side]}
-                onChange={(e) =>
-                  onChange({
-                    windows: busy.windows.map((x, j) =>
-                      j === i ? { ...x, [side]: e.target.value } : x,
-                    ),
-                  })
-                }
-                className="font-display h-11 min-w-0 flex-1 rounded-xl border border-stone-200 bg-white px-2 text-sm font-bold text-stone-900 outline-none focus:border-stone-500"
-              />
-            ))}
-            <button
-              type="button"
-              aria-label="Remove these hours"
-              onClick={() =>
-                onChange({ windows: busy.windows.filter((_, j) => j !== i) })
-              }
-              className="flex size-11 shrink-0 items-center justify-center rounded-xl border border-stone-200 text-stone-500 hover:text-rose-600"
-            >
-              <X className="size-4" />
-            </button>
-          </div>
-        ))}
-        {busy.windows.length < 6 && (
-          <button
-            type="button"
-            onClick={() =>
-              onChange({
-                windows: [...busy.windows, { from: "12:00", to: "13:00" }],
-              })
-            }
-            className="font-display inline-flex h-10 items-center gap-1 rounded-xl border border-dashed border-stone-300 px-3 text-xs font-bold text-stone-700"
-          >
-            <Plus className="size-3.5" /> Add busy time
-          </button>
-        )}
-        <label className="font-body flex min-h-11 items-center gap-2.5 text-sm text-stone-700">
-          <input
-            type="checkbox"
-            checked={busy.weekdaysOnly}
-            onChange={(e) => onChange({ weekdaysOnly: e.target.checked })}
-            className="size-5 accent-amber-600"
-          />
-          Weekdays only (Mon–Fri)
-        </label>
-        <div className="grid grid-cols-2 gap-2">
-          {([0, 1] as const).map((k) => (
-            <label
-              key={k}
-              className="flex h-11 min-w-0 items-center gap-1 rounded-xl border border-stone-200 bg-white px-3 focus-within:border-stone-500"
-            >
-              <span className="font-body shrink-0 text-[11px] text-stone-500">
-                {k === 0 ? "Low +" : "High +"}
-              </span>
-              <input
-                inputMode="decimal"
-                value={String(busy.extra[k])}
-                aria-label={
-                  k === 0 ? "Extra on the low price" : "Extra on the high price"
-                }
-                onChange={(e) => {
-                  const extra: [number, number] = [...busy.extra];
-                  extra[k] =
-                    Number(e.target.value.replace(/[^0-9.]/g, "")) || 0;
-                  onChange({ extra });
-                }}
-                className="font-display h-full w-full min-w-0 bg-transparent text-right text-base font-bold text-stone-900 outline-none"
-              />
-            </label>
-          ))}
-        </div>
-        {busy.windows.length > 0 && (
-          <p className="font-body rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">
-            {busyText(busy)}: GH₵ 45 – 55 becomes{" "}
-            <b>{rangeText([45 + busy.extra[0], 55 + busy.extra[1]])}</b>.
-          </p>
-        )}
-      </div>
-    </section>
   );
 }

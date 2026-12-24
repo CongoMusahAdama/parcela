@@ -11,6 +11,7 @@ import {
   CreateDeliveryOrderDto,
   DeliveryPricingDto,
   AccraZonesDto,
+  PickupHubDto,
   DeliverySettingsDto,
   IncomingOrderDto,
   IncomingQuoteDto,
@@ -183,6 +184,19 @@ export class PlatformDeliveriesController {
     return result;
   }
 
+  /** Parcela's pickup point in Accra (where businesses bring parcels). */
+  @Get('pickup-hub')
+  pickupHub(@Query('city') city?: string) {
+    return this.deliveries.getPickupHub(city || 'Accra');
+  }
+
+  @Put('pickup-hub')
+  async savePickupHub(@Body() dto: PickupHubDto, @Req() req: PlatformRequest) {
+    const hub = await this.deliveries.savePickupHub(dto, req.platform.admin.email);
+    await this.note(req, 'Pickup point changed', [hub.area, hub.address].filter(Boolean).join(', '));
+    return hub;
+  }
+
   /** Accra zone prices (admin only, never on the website). */
   @Get('accra-zones')
   accraZones() {
@@ -277,6 +291,14 @@ export class PlatformDeliveriesController {
     const wallet = out.walletRemoved ? `: rider wallet lines removed (GHS ${out.walletRemoved})` : '';
     await this.note(req, 'Order deleted', `${out.reference}${wallet}`);
     return out;
+  }
+
+  /** The team ticks "Arrived at the pickup point": riders are alerted now. */
+  @Post(':id/arrived')
+  async markArrived(@Param('id') id: string, @Req() req: PlatformRequest) {
+    const { row } = await this.deliveries.markArrived(id, req.platform.admin.email);
+    await this.note(req, 'Order arrived at pickup point', `${row.reference}: riders alerted`);
+    return row;
   }
 
   /** Text the customer a Paystack link to pay the delivery fee. */

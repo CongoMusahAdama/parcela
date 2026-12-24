@@ -74,6 +74,11 @@ export type PackingOrder = {
   status: "new" | "confirmed" | "picked_up" | "delivered" | "cancelled";
   packedAt: string | null;
   riderFirstName: string | null;
+  /** at-pickup: the business brings it to Parcela's pickup point; packed: a rider collects from the business. */
+  holdFor?: "packed" | "at-pickup";
+  arrivedAt?: string | null;
+  pickupPoint?: { area: string; address: string; phone: string } | null;
+  paidToBusiness?: boolean;
 };
 
 export function fetchPackingOrder(token: string) {

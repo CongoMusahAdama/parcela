@@ -20,7 +20,7 @@ import { DeliveryRider, DeliveryRiderDocument, isOnline } from './delivery-rider
 import { DeliveryBusiness, DeliveryBusinessDocument } from './delivery-business.schema';
 import { amountDue, goodsToCollect } from './order-money';
 import { cleanPricing, priceFor, type DeliveryPricing } from './delivery-pricing';
-import { ACCRA_COORDS, ACCRA_PICKUP, ACCRA_ZONES, cleanBusy, cleanZonePrices, cleanZonesState, zonePriceFor, type AccraZonesState } from './accra-zones';
+import { ACCRA_COORDS, ACCRA_PICKUP, ACCRA_ZONES, CITY_PICKUP, ZONE_CITIES, zoneCityOfText, cleanBusy, cleanZonePrices, cleanZonesState, zonePriceFor, type AccraZonesState } from './accra-zones';
 import {
   DeliveryOrder,
   DeliveryOrderDocument,
@@ -84,6 +84,56 @@ export class DeliveriesService {
    * code, then alerts the team and texts the customer and the business.
    * SMS / push never block the booking.
    */
+  /**
+   * What riders wait for on a business's order. Accra businesses bring packed
+   * parcels to the pickup point (the team ticks "Arrived"); elsewhere there is
+   * no pickup point yet, so riders wait until the business says it is packed.
+   * Public bookings (no business) alert riders straight away.
+   */
+  private holdFor(
+    business: { riderCall?: string; paymentMode?: string } | null | undefined,
+    pickupArea: string,
+    dropoffArea: string,
+  ): 'packed' | 'at-pickup' | undefined {
+    if (!business) return undefined;
+    const call = business.riderCall ?? 'at-pickup';
+    if (call === 'now') return business.paymentMode === 'business-collects' ? 'packed' : undefined;
+    if (call === 'packed') return 'packed';
+    return this.hubCityFor(pickupArea, dropoffArea) ? 'at-pickup' : 'packed';
+  }
+
+  /** The city whose pickup point the business brings the parcel to, if that city has one. */
+  hubCityFor(pickupArea: string, dropoffArea: string): string | null {
+    const city = zoneCityOfText(pickupArea) ?? zoneCityOfText(dropoffArea);
+    return city && ZONE_CITIES.includes(city) ? city : null;
+  }
+
+  /** Is this order out to riders yet? */
+  private released(o: { waitForPacking?: boolean; holdFor?: string; packedAt?: Date | string; arrivedAt?: Date | string }) {
+    if (!o.waitForPacking) return true;
+    return o.holdFor === 'at-pickup' ? Boolean(o.arrivedAt) : Boolean(o.packedAt);
+  }
+
+  /** A city's pickup point (Kaneshie in Accra, Anaji in Sekondi-Takoradi). */
+  async getPickupHub(city = 'Accra') {
+    const row = await this.settings.findOne({ key: 'default' }).lean<DeliverySettings | null>();
+    const saved = (row?.pickupHubs ?? {})[city] ?? (city === 'Accra' ? row?.pickupHub : undefined) ?? {};
+    const fallback = city === 'Accra' ? `${ACCRA_PICKUP}, Accra` : (CITY_PICKUP[city] ?? city);
+    return { city, area: saved.area?.trim() || fallback, address: saved.address?.trim() ?? '', phone: saved.phone?.trim() ?? '' };
+  }
+
+  async savePickupHub(input: { city?: string; area?: string; address?: string; phone?: string }, actorEmail: string) {
+    const city = input.city && ZONE_CITIES.includes(input.city) ? input.city : 'Accra';
+    const clip = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '');
+    const current = await this.getPickupHub(city);
+    const hub = { area: clip(input.area, 80) || current.area, address: clip(input.address, 200), phone: clip(input.phone, 30) };
+    const row = await this.settings.findOne({ key: 'default' }).lean<DeliverySettings | null>();
+    const pickupHubs = { ...(row?.pickupHubs ?? {}), [city]: hub };
+    if (row) await this.settings.updateOne({ key: 'default' }, { $set: { pickupHubs, updatedBy: actorEmail } });
+    else await this.settings.create({ key: 'default', commissionPercent: DEFAULT_COMMISSION, pickupHubs, updatedBy: actorEmail });
+    return this.getPickupHub(city);
+  }
+
   async create(
     dto: CreateDeliveryOrderDto,
     origin: { source?: string; businessId?: string; externalRef?: string } = {},
@@ -101,6 +151,7 @@ export class DeliveriesService {
     // customer, and riders wait until the business has packed the order.
     const businessCollects = business?.paymentMode === 'business-collects';
     const goodsAmount = oneTotal && !isPublic && dto.goodsAmount ? dto.goodsAmount : undefined;
+    const holdFor = this.holdFor(business, clean(dto.pickupArea), clean(dto.dropoffArea));
     // The fee from Parcela's price list (route price or city grid), for every order:
     // website bookings, shop pages and orders from a business's own store.
     const listed = await this.listedPrice(clean(dto.pickupArea), clean(dto.dropoffArea), dto.size);
@@ -126,8 +177,10 @@ export class DeliveriesService {
       estimateHigh: listed?.high ?? dto.estimateHigh,
       payChoice: businessCollects ? undefined : dto.payChoice,
       businessCollects: businessCollects || undefined,
-      waitForPacking: businessCollects || undefined,
-      packToken: businessCollects ? randomBytes(12).toString('base64url') : undefined,
+      waitForPacking: holdFor ? true : undefined,
+      holdFor,
+      hubCity: holdFor === 'at-pickup' ? (this.hubCityFor(clean(dto.pickupArea), clean(dto.dropoffArea)) ?? undefined) : undefined,
+      packToken: holdFor ? randomBytes(12).toString('base64url') : undefined,
       collectGoods: oneTotal || undefined,
       goodsAmount,
       source,
@@ -286,6 +339,20 @@ export class DeliveriesService {
     if (current.packedAt) return { row: this.toRow(current), already: true };
     await this.orders.updateOne({ orderId }, { $set: { packedAt: new Date(), updatedBy: actor } });
     const row = this.toRow(await this.findRaw(orderId));
+    if (current.holdFor === 'at-pickup' && !current.arrivedAt) {
+      // Packed and on its way to the pickup point: riders wait until the team ticks "Arrived".
+      keepAlive(
+        this.push.sendToAll({
+          title: `${row.businessName} packed ${row.reference}`,
+          body: 'Bringing it to the pickup point. Tick "Arrived" when it gets there.',
+          url: `/platform/deliveries?order=${encodeURIComponent(orderId)}`,
+          orderId,
+          tag: `delivery-${row.reference}`,
+        }),
+      ).catch(() => undefined);
+      this.logger.log(`${row.reference} packed, on its way to the pickup point (${actor})`);
+      return { row, already: false };
+    }
     if (!row.riderPhone) {
       keepAlive(this.pushToOnlineRiders(row)).catch(() => undefined);
     }
@@ -299,6 +366,39 @@ export class DeliveriesService {
       }),
     ).catch(() => undefined);
     this.logger.log(`${row.reference} packed (${actor})`);
+    return { row, already: false };
+  }
+
+  /**
+   * The team ticked "Arrived at the pickup point": the pickup becomes Parcela's
+   * pickup point and riders are alerted now. Safe to press twice.
+   */
+  async markArrived(orderId: string, actor: string) {
+    const current = await this.findRaw(orderId);
+    if (current.status === 'cancelled') throw new BadRequestException('This order was cancelled.');
+    if (current.arrivedAt) return { row: this.toRow(current), already: true };
+    const hub = await this.getPickupHub(current.hubCity ?? 'Accra');
+    const now = new Date();
+    await this.orders.updateOne(
+      { orderId },
+      {
+        $set: {
+          arrivedAt: now,
+          packedAt: current.packedAt ?? now,
+          businessPickupArea: current.businessPickupArea ?? current.pickupArea,
+          businessPickupAddress: current.businessPickupAddress ?? current.pickupAddress,
+          pickupArea: hub.area,
+          pickupAddress: [hub.address || 'Parcela pickup point', hub.phone].filter(Boolean).join(' · '),
+          updatedBy: actor,
+        },
+      },
+    );
+    const row = this.toRow(await this.findRaw(orderId));
+    if (!row.riderPhone) keepAlive(this.pushToOnlineRiders(row)).catch(() => undefined);
+    keepAlive(
+      this.sms.sendSms(row.businessPhone, `Parcela: we have order ${row.reference} at our pickup point. A rider takes it to the customer next.`),
+    ).catch(() => undefined);
+    this.logger.log(`${row.reference} arrived at the pickup point (${actor})`);
     return { row, already: false };
   }
 
@@ -317,6 +417,10 @@ export class DeliveriesService {
       status: row.status,
       packedAt: row.packedAt ? iso(row.packedAt) : null,
       riderFirstName: row.riderName ? firstName(row.riderName) : null,
+      holdFor: row.holdFor ?? 'packed',
+      paidToBusiness: Boolean(row.businessCollects),
+      arrivedAt: row.arrivedAt ? iso(row.arrivedAt) : null,
+      pickupPoint: row.holdFor === 'at-pickup' ? await this.getPickupHub(row.hubCity ?? 'Accra') : null,
     };
   }
 
@@ -345,7 +449,7 @@ export class DeliveriesService {
       this.orders.find({ status: 'confirmed' }).lean<DeliveryRowSource[]>(),
     ]);
     return [...fresh, ...confirmed]
-      .filter((o) => !o.riderPhone && !(o.waitForPacking && !o.packedAt) && new Date(o.createdAt ?? 0).getTime() >= since)
+      .filter((o) => !o.riderPhone && this.released(o) && new Date(o.createdAt ?? 0).getTime() >= since)
       .sort((a, b) => new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime());
   }
 
@@ -396,11 +500,16 @@ export class DeliveriesService {
     return matchCity(area ?? '') ?? HOME_CITY;
   }
 
+  /** Riders of this city see the order: the drop-off's city, and Accra for parcels at the Accra pickup point. */
+  offeredTo(order: { city: string; holdFor?: string | null; hubCity?: string | null }, riderCity: string) {
+    return order.city === riderCity || (order.holdFor === 'at-pickup' && riderCity === (order.hubCity ?? 'Accra'));
+  }
+
   /** Tells online riders in the order's city that a new delivery is waiting. */
   private async pushToOnlineRiders(row: DeliveryRow): Promise<number> {
     try {
       const riders = (await this.riders.find({ online: true }).lean<DeliveryRider[]>()).filter(
-        (r) => isOnline(r) && this.riderCity(r.area) === row.city,
+        (r) => isOnline(r) && this.offeredTo(row, this.riderCity(r.area)),
       );
       let sent = 0;
       for (const r of riders) {
@@ -464,7 +573,7 @@ export class DeliveriesService {
     const changed =
       JSON.stringify(sortKeys(state.draft)) !== JSON.stringify(sortKeys(state.live)) ||
       JSON.stringify(state.busyDraft) !== JSON.stringify(state.busyLive);
-    return { pickup: ACCRA_PICKUP, zones: ACCRA_ZONES, coords: ACCRA_COORDS, ...state, changed };
+    return { pickup: ACCRA_PICKUP, pickups: CITY_PICKUP, zones: ACCRA_ZONES, coords: ACCRA_COORDS, ...state, changed };
   }
 
   /** Saves the draft (prices and busy hours); with publish, the draft also goes live. */
@@ -832,6 +941,8 @@ export class DeliveriesService {
   private async afterCreate(row: DeliveryRow, packToken?: string) {
     const link = this.trackUrl(row.reference);
     const holding = row.waitForPacking && !row.packedAt;
+    const toHub = row.holdFor === 'at-pickup';
+    const hub = toHub ? await this.getPickupHub(row.hubCity ?? 'Accra') : null;
 
     const pushing = this.pushNewOrder(row);
     // Orders waiting for packing reach riders only when the business presses "Packed".
@@ -844,7 +955,10 @@ export class DeliveriesService {
       ),
       this.sms.sendSms(
         row.businessPhone,
-        holding && packToken
+        toHub && packToken && hub
+          ? `Parcela: order ${row.reference} received. Pack it and bring it to our pickup point: ${[hub.area, hub.address].filter(Boolean).join(', ')}. ` +
+              `When it's packed, tap: ${this.publicBase()}/packed/${packToken} `
+          : holding && packToken
           ? `Parcela: order ${row.reference} received. PICKUP CODE: ${row.pickupCode}. ` +
               `When it's packed, tap to call a rider: ${this.publicBase()}/packed/${packToken} ` +
               `Only hand the parcel to a Parcela rider who tells you the code.`
@@ -864,7 +978,7 @@ export class DeliveriesService {
       const message =
         `Parcela: new delivery ${row.reference}. ${row.businessName} (${row.businessPhone}), ` +
         `${row.pickupArea} to ${row.dropoffArea}, ${row.item} (${row.size}).${this.priceText(row)} ` +
-        (holding ? 'Riders are alerted when the business marks it packed. ' : '') +
+        (toHub ? 'Riders are alerted when you tick it Arrived at the pickup point. ' : holding ? 'Riders are alerted when the business marks it packed. ' : '') +
         `Check the dashboard.`;
       for (const phone of phones) {
         if (await this.sms.sendSms(phone, message)) teamSms += 1;
@@ -932,6 +1046,10 @@ export class DeliveriesService {
       businessCollects: Boolean(row.businessCollects),
       waitForPacking: Boolean(row.waitForPacking),
       packedAt: row.packedAt ? iso(row.packedAt) : null,
+      holdFor: row.holdFor ?? (row.waitForPacking ? 'packed' : null),
+      hubCity: row.hubCity ?? null,
+      arrivedAt: row.arrivedAt ? iso(row.arrivedAt) : null,
+      businessPickupArea: row.businessPickupArea ?? null,
       riderName: row.riderName ?? null,
       riderPhone: row.riderPhone ?? null,
       riderAssignedAt: row.riderAssignedAt ? iso(row.riderAssignedAt) : null,

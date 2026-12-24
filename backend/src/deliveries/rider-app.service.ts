@@ -454,7 +454,7 @@ export class RiderAppService {
     const city = this.deliveries.riderCity(rider.area);
     const { commissionPercent } = await this.deliveries.getSettings();
     return (await this.deliveries.openOffers())
-      .filter((o) => o.city === city && !(o.declinedBy ?? []).includes(rider.riderId))
+      .filter((o) => this.deliveries.offeredTo(o, city) && !(o.declinedBy ?? []).includes(rider.riderId))
       .map((o) => {
         const fee = o.price ?? o.estimateHigh ?? null;
         return {

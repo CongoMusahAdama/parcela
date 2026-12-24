@@ -61,7 +61,7 @@ function fakeModel(rows: Doc[] = []) {
   };
 }
 
-function setup(paymentMode: string) {
+function setup(paymentMode: string, riderCall?: string) {
   const orders = fakeModel();
   const riders = fakeModel([
     {
@@ -72,9 +72,17 @@ function setup(paymentMode: string) {
       area: 'Anaji',
       status: 'active',
     },
+    {
+      riderId: 'r2',
+      phone: '0240000002',
+      online: true,
+      onlineAt: new Date(),
+      area: 'Kaneshie, Accra',
+      status: 'active',
+    },
   ]);
   const businesses = fakeModel([
-    { businessId: 'b1', name: 'HOLYVERSE', phone: '0241112222', paymentMode },
+    { businessId: 'b1', name: 'HOLYVERSE', phone: '0241112222', paymentMode, riderCall },
   ]);
   const riderPushes: string[] = [];
   const sms: string[] = [];
@@ -120,7 +128,7 @@ const settle = () => new Promise((r) => setTimeout(r, 20));
 
 describe('business collects all', () => {
   it('holds the order from riders until it is packed', async () => {
-    const { service, orders, riderPushes, sms } = setup('business-collects');
+    const { service, orders, riderPushes, sms } = setup('business-collects', 'packed');
     const created = await service.create(order, {
       source: 'team',
       businessId: 'b1',
@@ -184,13 +192,43 @@ describe('business collects all', () => {
     expect(done.packedAt).not.toBeNull();
   });
 
-  it('other businesses still alert riders straight away', async () => {
-    const { service, orders, riderPushes } = setup('fee-only');
+  it('a business set to "straight away" alerts riders at once', async () => {
+    const { service, orders, riderPushes } = setup('fee-only', 'now');
     await service.create(order, { source: 'team', businessId: 'b1' });
     await settle();
     expect(orders.rows[0].waitForPacking).toBeUndefined();
     expect(riderPushes).toHaveLength(1);
     expect(await service.openOffers()).toHaveLength(1);
+  });
+
+  it('Accra orders wait until the team ticks Arrived at the pickup point', async () => {
+    const { service, orders, riderPushes, sms } = setup('fee-only');
+    const created = await service.create(
+      { ...order, pickupArea: 'Spintex, Accra', dropoffArea: 'Osu, Accra' },
+      { source: 'team', businessId: 'b1' },
+    );
+    await settle();
+    const saved = orders.rows[0];
+    expect(saved.holdFor).toBe('at-pickup');
+    expect(riderPushes).toHaveLength(0);
+    expect(sms.some((t) => t.includes('bring it to our pickup point: Kaneshie, Accra'))).toBe(true);
+
+    // Packed and on the way: still nothing for riders.
+    await service.markPacked(saved.orderId, 'business');
+    await settle();
+    expect(riderPushes).toHaveLength(0);
+    expect(await service.openOffers()).toHaveLength(0);
+
+    // The team ticks Arrived: riders are alerted and collect at the pickup point.
+    const { row } = await service.markArrived(saved.orderId, 'team');
+    await settle();
+    expect(riderPushes).toEqual([`offer-${created.reference}`]);
+    expect(await service.openOffers()).toHaveLength(1);
+    expect(row.pickupArea).toBe('Kaneshie, Accra');
+    expect(row.businessPickupArea).toBe('Spintex, Accra');
+
+    // Pressing again doesn't alert riders twice.
+    expect((await service.markArrived(saved.orderId, 'team')).already).toBe(true);
   });
 });
 

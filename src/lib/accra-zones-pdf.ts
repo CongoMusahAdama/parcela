@@ -37,6 +37,8 @@ export type FeeSheetZone = {
 };
 
 export async function buildFeeSheetPdf(opts: {
+  /** "Accra" or "Sekondi-Takoradi". */
+  city?: string;
   pickup: string;
   zones: FeeSheetZone[];
   date: Date;
@@ -45,6 +47,7 @@ export async function buildFeeSheetPdf(opts: {
 }): Promise<JsPDF> {
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ unit: "mm", format: "a4" });
+  const city = opts.city ?? "Accra";
   let y = 0;
 
   /* ---------- band ---------- */
@@ -94,7 +97,7 @@ export async function buildFeeSheetPdf(opts: {
   doc.text("DELIVERY FEES", X, 35, { charSpace: 0.9 });
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(22);
-  doc.text("Accra delivery prices", X, 44);
+  doc.text(latin(`${city} delivery prices`), X, 44);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(10.5);
   doc.setTextColor(214, 238, 209);
@@ -205,7 +208,7 @@ export async function buildFeeSheetPdf(opts: {
   /* ---------- notes ---------- */
   const notes = [
     `Distances are by road from ${opts.pickup}, rounded.`,
-    `Pickup somewhere else in Accra? We price it by distance. Call or WhatsApp ${PARCELA_SUPPORT_PHONE} for the fee.`,
+    `Pickup somewhere else in ${city}? We price it by distance. Call or WhatsApp ${PARCELA_SUPPORT_PHONE} for the fee.`,
     "Places marked On request: ask us and we confirm the fee before the rider comes.",
     ...(opts.busyNote ? [`Busy hours, ${opts.busyNote}.`] : []),
   ];
@@ -239,7 +242,7 @@ export async function buildFeeSheetPdf(opts: {
     doc.setFont("helvetica", "normal");
     doc.setFontSize(7.5);
     doc.setTextColor(...MUTED);
-    doc.text("Parcela · Accra delivery prices", X, PAGE_H - 9.5);
+    doc.text(latin(`Parcela · ${city} delivery prices`), X, PAGE_H - 9.5);
     doc.text(
       `${PARCELA_SUPPORT_PHONE} · useparcela.com     Page ${n} of ${pages}`,
       PAGE_W - X,

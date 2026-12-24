@@ -115,6 +115,20 @@ export class DeliveryPricingDto {
   pricing!: Record<string, unknown>;
 }
 
+export class PickupHubDto {
+  @IsOptional() @IsString() @MaxLength(40)
+  city?: string;
+
+  @IsOptional() @IsString() @MaxLength(80)
+  area?: string;
+
+  @IsOptional() @IsString() @MaxLength(200)
+  address?: string;
+
+  @IsOptional() @IsString() @MaxLength(30)
+  phone?: string;
+}
+
 export class AccraZonesDto {
   /** Price by place name; checked in cleanZonePrices(). */
   @IsObject()

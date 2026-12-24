@@ -405,6 +405,12 @@ export type DeliveryOrderRow = {
   /** Riders get it only after the business marks it packed. */
   waitForPacking?: boolean;
   packedAt?: string | null;
+  /** What riders wait for: the business packing, or the parcel arriving at Parcela's pickup point. */
+  holdFor?: "packed" | "at-pickup" | null;
+  /** When the team ticked "Arrived at the pickup point". */
+  arrivedAt?: string | null;
+  /** The business's own place, when the pickup moved to Parcela's pickup point. */
+  businessPickupArea?: string | null;
   /** One payment business: Parcela collects the goods money too. */
   collectGoods?: boolean;
   goodsAmount?: number | null;
@@ -548,6 +554,8 @@ export type DeliveryBusinessRow = {
   lastOrderAt: string | null;
   /** How customers pay: delivery fee only, or one payment (goods + delivery) through Parcela. */
   paymentMode?: PaymentMode;
+  /** When riders are alerted about its orders. */
+  riderCall?: RiderCall;
   payoutMethod?: "momo" | "bank" | null;
   /** MoMo network (MTN, Telecel, AT) or the bank's Paystack code. */
   payoutNetwork?: string | null;
@@ -559,6 +567,25 @@ export type DeliveryBusinessRow = {
 };
 
 export type PaymentMode = "fee-only" | "one-payment" | "business-collects";
+
+/** When riders are alerted: at Parcela's pickup point (team ticks Arrived), when packed, or straight away. */
+export type RiderCall = "at-pickup" | "packed" | "now";
+
+/** Parcela's pickup point in Accra, where businesses bring packed parcels. */
+export type PickupHub = { city?: string; area: string; address: string; phone: string };
+
+export function fetchPickupHubApi(city = "Accra"): Promise<PickupHub> {
+  return apiFetch(`/platform/deliveries/pickup-hub?city=${encodeURIComponent(city)}`);
+}
+
+export function savePickupHubApi(hub: PickupHub): Promise<PickupHub> {
+  return apiFetch("/platform/deliveries/pickup-hub", { method: "PUT", body: JSON.stringify(hub) });
+}
+
+/** The team ticks "Arrived at the pickup point": riders are alerted now. */
+export async function markDeliveryArrivedApi(id: string): Promise<DeliveryOrderRow> {
+  return apiFetch(`/platform/deliveries/${encodeURIComponent(id)}/arrived`, { method: "POST" });
+}
 
 /** What Parcela owes a "one payment" business for goods it collected. */
 export type BusinessPayoutSummary = {
@@ -622,6 +649,7 @@ export type BusinessInput = {
   storeLink?: string;
   notes?: string;
   paymentMode?: PaymentMode;
+  riderCall?: RiderCall;
   payoutMethod?: "momo" | "bank";
   payoutNetwork?: string;
   payoutBankName?: string;
@@ -899,7 +927,9 @@ export type BusyHours = { on: boolean; weekdaysOnly: boolean; windows: { from: s
 /** Accra zone prices (admin only): the zones, the draft and the published prices. */
 export type AccraZonesState = {
   pickup: string;
-  zones: { id: string; name: string; group: "Central" | "Outer"; places: string[] }[];
+  zones: { id: string; city?: string; name: string; group: string; places: string[]; note?: string }[];
+  /** Each city's pickup point, e.g. { Accra: "Kaneshie", "Sekondi-Takoradi": "Anaji" }. */
+  pickups?: Record<string, string>;
   /** Rough [lat, lng] of each place, for distances. */
   coords: Record<string, [number, number]>;
   /** Price range [low, high] by place. */

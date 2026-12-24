@@ -2,6 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import {
+  Bike,
   Building2,
   CheckCircle2,
   ChevronDown,
@@ -52,6 +53,7 @@ import {
   type DeliveryOrderRow,
   type PickupPoint,
   type SetupType,
+  type RiderCall,
 } from "@/lib/platform-api";
 import { formatPlatformWhen } from "@/lib/platform-demo";
 import { WAYS_IN, wayInHref } from "@/lib/ways-in";
@@ -142,7 +144,62 @@ type BusinessPatch = {
   area?: string;
   address?: string;
   pickupPoints?: PickupPoint[];
+  riderCall?: RiderCall;
 } & PaymentSetup;
+
+const RIDER_CALL_OPTIONS: { id: RiderCall; title: string; text: string }[] = [
+  {
+    id: "at-pickup",
+    title: "At the pickup point",
+    text: "The business packs and brings it to Kaneshie. Riders are alerted when your team ticks Arrived. (Outside Accra: when it's packed.)",
+  },
+  { id: "packed", title: "When it's packed", text: "Riders collect from the business after it says the parcel is packed." },
+  { id: "now", title: "Straight away", text: "Riders are alerted as soon as the order comes in." },
+];
+
+/** When riders are alerted about this business's orders. Saves on tap. */
+function RiderCallCard({ business, saving, onSave }: { business: DeliveryBusinessRow; saving: boolean; onSave: (patch: BusinessPatch) => void }) {
+  const current = business.riderCall ?? "at-pickup";
+  return (
+    <div className="rounded-xl border border-stone-200 bg-white p-4">
+      <h3 className="font-display flex items-center gap-1.5 text-sm font-bold text-stone-900">
+        <Bike className="size-4 text-stone-400" /> When riders are called
+      </h3>
+      <div className="mt-3 space-y-2" role="radiogroup" aria-label="When riders are called">
+        {RIDER_CALL_OPTIONS.map((o) => {
+          const on = current === o.id;
+          return (
+            <button
+              key={o.id}
+              type="button"
+              role="radio"
+              aria-checked={on}
+              disabled={saving}
+              onClick={() => !on && onSave({ riderCall: o.id })}
+              className={cn(
+                "flex w-full items-start gap-2.5 rounded-lg border p-3 text-left transition-colors disabled:opacity-60",
+                on ? "border-emerald-600 bg-emerald-50" : "border-stone-200 hover:border-stone-300",
+              )}
+            >
+              <span
+                className={cn(
+                  "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border-2",
+                  on ? "border-emerald-600" : "border-stone-300",
+                )}
+              >
+                {on && <span className="size-2 rounded-full bg-emerald-600" />}
+              </span>
+              <span className="min-w-0">
+                <span className="font-display block text-sm font-bold text-stone-900">{o.title}</span>
+                <span className="font-body block text-xs text-stone-600">{o.text}</span>
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
 
 /** Name, contact person, phone, email and website of a business, editable. */
 function BusinessInfoCard({ business, saving, onSave }: { business: DeliveryBusinessRow; saving: boolean; onSave: (patch: BusinessPatch) => void }) {
@@ -310,6 +367,7 @@ function BusinessDetails({
       <div className="space-y-3">
         <BusinessInfoCard business={business} saving={saving} onSave={onSave} />
         <BusinessPaymentCard business={business} sample={sample} saving={saving} onSave={onSave} />
+        <RiderCallCard business={business} saving={saving} onSave={onSave} />
         <BusinessContractCard onPreview={() => setReading(true)} />
         {reading && (
           <ContractPreview business={business} whatsapp={waNumber(business.phone)} onClose={() => setReading(false)} />

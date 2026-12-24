@@ -30,6 +30,15 @@ export type PickupPoint = { area: string; address?: string };
 export const PAYMENT_MODES = ['fee-only', 'one-payment', 'business-collects'] as const;
 export type PaymentMode = (typeof PAYMENT_MODES)[number];
 
+/**
+ * When riders are alerted about a business's order:
+ * - at-pickup: the business packs and brings it to Parcela's pickup point; the team ticks "Arrived"
+ * - packed:    the business says it is packed; riders collect from the business
+ * - now:       as soon as the order comes in
+ */
+export const RIDER_CALLS = ['at-pickup', 'packed', 'now'] as const;
+export type RiderCall = (typeof RIDER_CALLS)[number];
+
 export const PAYOUT_METHODS = ['momo', 'bank'] as const;
 export type PayoutMethod = (typeof PAYOUT_METHODS)[number];
 
@@ -118,6 +127,10 @@ export class DeliveryBusiness {
 
   @Prop({ enum: PAYMENT_MODES, default: 'fee-only' })
   paymentMode?: PaymentMode;
+
+  /** When riders are alerted (see RIDER_CALLS). Missing means at-pickup. */
+  @Prop({ enum: RIDER_CALLS })
+  riderCall?: RiderCall;
 
   @Prop({ enum: PAYOUT_METHODS })
   payoutMethod?: PayoutMethod;

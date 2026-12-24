@@ -12,7 +12,7 @@ import {
   MinLength,
   ValidateNested,
 } from 'class-validator';
-import { BUSINESS_STATUSES, PAYMENT_MODES, PAYOUT_METHODS, SETUP_TYPES } from './delivery-business.schema';
+import { BUSINESS_STATUSES, PAYMENT_MODES, PAYOUT_METHODS, RIDER_CALLS, SETUP_TYPES } from './delivery-business.schema';
 
 const PHONE = /^[+0-9 ]{9,16}$/;
 
@@ -63,6 +63,9 @@ export class CreateBusinessDto {
 
   @IsOptional() @IsIn(PAYMENT_MODES)
   paymentMode?: (typeof PAYMENT_MODES)[number];
+
+  @IsOptional() @IsIn(RIDER_CALLS)
+  riderCall?: (typeof RIDER_CALLS)[number];
 
   @IsOptional() @IsIn(PAYOUT_METHODS)
   payoutMethod?: (typeof PAYOUT_METHODS)[number];
@@ -120,6 +123,9 @@ export class UpdateBusinessDto {
 
   @IsOptional() @IsIn(PAYMENT_MODES)
   paymentMode?: (typeof PAYMENT_MODES)[number];
+
+  @IsOptional() @IsIn(RIDER_CALLS)
+  riderCall?: (typeof RIDER_CALLS)[number];
 
   @IsOptional() @IsIn(PAYOUT_METHODS)
   payoutMethod?: (typeof PAYOUT_METHODS)[number];

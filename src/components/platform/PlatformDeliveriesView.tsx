@@ -41,6 +41,7 @@ import {
   setDeliveryPriceApi,
   sendDeliveryPayLinkApi,
   markDeliveryPackedApi,
+  markDeliveryArrivedApi,
   deleteDeliveryOrderApi,
   sendTestDeliveryPushApi,
   updateDeliveryStatusApi,
@@ -100,8 +101,13 @@ const NEXT_TONE: Partial<Record<DeliveryStatus, string>> = {
   picked_up: "bg-emerald-700 hover:bg-emerald-800",
 };
 
-const FILTERS: { id: "open" | DeliveryStatus | "unpaid" | "all"; label: string }[] = [
+/** Waiting for the parcel to reach the pickup point (riders not alerted yet). */
+const awaitingArrival = (row: DeliveryOrderRow) =>
+  row.holdFor === "at-pickup" && !row.arrivedAt && row.status !== "cancelled" && row.status !== "delivered";
+
+const FILTERS: { id: "open" | DeliveryStatus | "unpaid" | "arriving" | "all"; label: string }[] = [
   { id: "open", label: "Open" },
+  { id: "arriving", label: "Not at pickup yet" },
   { id: "new", label: "New" },
   { id: "confirmed", label: "Confirmed" },
   { id: "picked_up", label: "On the way" },
@@ -296,6 +302,18 @@ function priceRange(row: DeliveryOrderRow) {
 
 /** Orders that wait for the business to pack before riders are told. */
 function PackingChip({ row }: { row: DeliveryOrderRow }) {
+  if (awaitingArrival(row)) {
+    return (
+      <span
+        className={cn(
+          "font-display inline-flex items-center gap-1 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide",
+          row.packedAt ? "bg-sky-100 text-sky-800" : "bg-amber-100 text-amber-800",
+        )}
+      >
+        <Hourglass className="size-3" /> {row.packedAt ? "Coming to pickup" : "Packing"}
+      </span>
+    );
+  }
   if (!row.waitForPacking || row.packedAt || row.status === "cancelled" || row.status === "delivered") return null;
   return (
     <span className="font-display inline-flex items-center gap-1 rounded-md bg-amber-100 px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide text-amber-800">
@@ -650,10 +668,64 @@ function looksLikeTest(row: DeliveryOrderRow) {
   return /\btest(ing)?\b/i.test([row.item, row.notes ?? "", row.customerName, row.businessName].join(" "));
 }
 
+/** At-pickup orders: the team ticks "Arrived" when the parcel reaches the pickup point. */
+function ArrivalPanel({ row, sample, onSaved }: { row: DeliveryOrderRow; sample: boolean; onSaved: (row: DeliveryOrderRow) => void }) {
+  const [busy, setBusy] = useState(false);
+  if (row.arrivedAt) {
+    return (
+      <p className="font-body flex items-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-2.5 text-xs text-emerald-900 ring-1 ring-emerald-200">
+        <CheckCircle2 className="size-3.5 shrink-0" /> At the pickup point since {formatPlatformWhenRelative(row.arrivedAt)}.{" "}
+        {row.riderName ? `${row.riderName} has it.` : "Riders have been alerted."}
+        {row.businessPickupArea ? ` Brought from ${row.businessPickupArea}.` : ""}
+      </p>
+    );
+  }
+  async function arrived() {
+    const ok = await showConfirmDialog({
+      title: `Is ${row.reference} at the pickup point?`,
+      text: `Only tick this when the parcel from ${row.businessName} is with you at the pickup point. Riders are alerted at once and come to collect it there.`,
+      confirmText: "Yes, it's here",
+      cancelText: "Not yet",
+    });
+    if (!ok) return;
+    if (sample) {
+      onSaved({ ...row, arrivedAt: new Date().toISOString(), packedAt: row.packedAt ?? new Date().toISOString() });
+      return;
+    }
+    setBusy(true);
+    try {
+      onSaved(await markDeliveryArrivedApi(row.id));
+    } catch (err) {
+      await showValidationAlert({ title: "Could not save", text: err instanceof Error ? err.message : "Try again." });
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl bg-sky-50 px-3 py-2.5 ring-1 ring-sky-200">
+      <p className="font-body min-w-0 flex-1 text-xs text-sky-900">
+        <b className="font-semibold">
+          {row.packedAt ? `Packed. ${row.businessName} is bringing it to the pickup point.` : `Waiting for ${row.businessName} to pack and bring it.`}
+        </b>{" "}
+        Riders aren&apos;t alerted until you tick it here.
+      </p>
+      <button
+        type="button"
+        disabled={busy}
+        onClick={() => void arrived()}
+        className="font-display inline-flex items-center gap-1.5 rounded-lg bg-sky-700 px-3 py-2 text-xs font-bold text-white hover:bg-sky-800 disabled:opacity-60"
+      >
+        {busy ? <Loader2 className="size-3.5 animate-spin" /> : <CheckCircle2 className="size-3.5" />} Arrived, call riders
+      </button>
+    </div>
+  );
+}
+
 /** "Packed, call rider": until it's pressed, riders don't see the order. */
 function PackingPanel({ row, sample, onSaved }: { row: DeliveryOrderRow; sample: boolean; onSaved: (row: DeliveryOrderRow) => void }) {
   const [busy, setBusy] = useState(false);
   if (!row.waitForPacking || row.status === "cancelled" || row.status === "delivered") return null;
+  if (row.holdFor === "at-pickup") return <ArrivalPanel row={row} sample={sample} onSaved={onSaved} />;
   if (row.packedAt) {
     return (
       <p className="font-body flex items-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-2.5 text-xs text-emerald-900 ring-1 ring-emerald-200">
@@ -1218,7 +1290,8 @@ export function PlatformDeliveriesView() {
       if (testsOnly) return looksLikeTest(row);
       if (filter === "open" && !OPEN.includes(row.status)) return false;
       if (filter === "unpaid" && (row.paymentStatus === "paid" || row.status === "cancelled")) return false;
-      if (filter !== "open" && filter !== "unpaid" && filter !== "all" && row.status !== filter) return false;
+      if (filter === "arriving" && !awaitingArrival(row)) return false;
+      if (filter !== "open" && filter !== "unpaid" && filter !== "arriving" && filter !== "all" && row.status !== filter) return false;
       if (!q) return true;
       return [row.reference, row.businessName, row.businessPhone, row.customerName, row.customerPhone, row.pickupArea, row.dropoffArea, row.item]
         .join(" ")

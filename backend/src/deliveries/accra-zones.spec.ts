@@ -6,7 +6,8 @@ describe('Accra zone prices', () => {
     expect(zonePlaceOf('korle bu')).toBe('Korle-Bu');
     expect(zonePlaceOf('Tema Community 5')).toBe('Tema Communities 1–25');
     expect(zonePlaceOf('Comm. 18, Tema')).toBe('Tema Communities 1–25');
-    expect(zonePlaceOf('Anaji')).toBeUndefined();
+    expect(zonePlaceOf('Anaji, Takoradi')).toBe('Anaji');
+    expect(zonePlaceOf('Kumasi')).toBeUndefined();
   });
 
   it('keeps known places with a sensible range', () => {
@@ -22,6 +23,7 @@ describe('Accra zone prices', () => {
     expect(zonePriceFor(live, 'Kaneshie, Accra', 'Spintex, Accra')).toEqual([45, 55]);
     expect(zonePriceFor(live, 'Lapaz, Accra', 'Kasoa')).toEqual([60, 70]);
     expect(zonePriceFor(live, 'Kaneshie', 'Labone, Accra')).toBeNull();
+    // A Takoradi pickup can't use Accra prices.
     expect(zonePriceFor(live, 'Market Circle', 'Spintex, Accra')).toBeNull();
 
     // Pickup in Teshie: Spintex is close, Kasoa is far.
@@ -57,5 +59,20 @@ describe('Accra zone prices', () => {
     const b = cleanBusy({ on: true, windows: [{ from: '07:00', to: '09:00' }, { from: '25:00', to: '26:00' }, { from: '10:00', to: '09:00' }], extra: [5, 2] });
     expect(b.windows).toEqual([{ from: '07:00', to: '09:00' }]);
     expect(b.extra).toEqual([2, 5]);
+  });
+
+  it('prices Sekondi-Takoradi from Anaji', () => {
+    const live = cleanZonePrices({ 'Market Circle': [20, 25], Tarkwa: [80, 100], Spintex: [45, 55] });
+    expect(zonePriceFor(live, 'Anaji', 'Market Circle')).toEqual([20, 25]);
+    expect(zonePriceFor(live, 'Shop 5, Anaji', 'Tarkwa')).toEqual([80, 100]);
+    // A pickup we don't know in the home city counts as the pickup point.
+    expect(zonePriceFor(live, 'Opposite the post office', 'Market Circle')).toEqual([20, 25]);
+    // Another Takoradi pickup: by distance, from the Takoradi prices only.
+    const fromEffia = zonePriceFor(live, 'Effia', 'Tarkwa')!;
+    expect(fromEffia[0]).toBeGreaterThan(25);
+    expect(fromEffia[0] % 5).toBe(0);
+    // Cities don't mix.
+    expect(zonePriceFor(live, 'Anaji', 'Spintex, Accra')).toBeNull();
+    expect(zonePriceFor(live, 'Kaneshie, Accra', 'Market Circle')).toBeNull();
   });
 });

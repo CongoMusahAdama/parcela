@@ -96,6 +96,25 @@ export class DeliveryOrder {
   @Prop()
   packedAt?: Date;
 
+  /** What riders wait for: the business packing, or the parcel arriving at Parcela's pickup point. */
+  @Prop({ enum: ['packed', 'at-pickup'] })
+  holdFor?: 'packed' | 'at-pickup';
+
+  /** The city whose pickup point the parcel goes to (Accra, Sekondi-Takoradi). */
+  @Prop()
+  hubCity?: string;
+
+  /** When the team ticked "Arrived at the pickup point" (riders are alerted then). */
+  @Prop()
+  arrivedAt?: Date;
+
+  /** Where the business is, kept when the pickup moves to Parcela's pickup point. */
+  @Prop()
+  businessPickupArea?: string;
+
+  @Prop()
+  businessPickupAddress?: string;
+
   /** Secret in the business's SMS link that marks the order packed. */
   @Prop({ index: true })
   packToken?: string;
