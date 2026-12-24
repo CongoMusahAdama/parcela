@@ -893,6 +893,31 @@ export function saveDeliveryPricingApi(
   return apiFetch("/platform/deliveries/pricing", { method: "PUT", body: JSON.stringify({ pricing }) });
 }
 
+/** Accra zone prices (admin only): the zones, the draft and the published prices. */
+export type AccraZonesState = {
+  pickup: string;
+  zones: { id: string; name: string; group: "Central" | "Outer"; places: string[] }[];
+  /** Rough [lat, lng] of each place, for distances. */
+  coords: Record<string, [number, number]>;
+  /** Price range [low, high] by place. */
+  draft: Record<string, [number, number]>;
+  live: Record<string, [number, number]>;
+  publishedAt?: string;
+  publishedBy?: string;
+  draftAt?: string;
+  draftBy?: string;
+  changed: boolean;
+};
+
+export function fetchAccraZonesApi(): Promise<AccraZonesState> {
+  return apiFetch("/platform/deliveries/accra-zones");
+}
+
+/** Saves the draft; with publish, orders start using it. */
+export function saveAccraZonesApi(prices: Record<string, [number, number]>, publish: boolean): Promise<AccraZonesState> {
+  return apiFetch("/platform/deliveries/accra-zones", { method: "PUT", body: JSON.stringify({ prices, publish }) });
+}
+
 export type RiderWalletOverview = {
   riderId: string;
   code: string;

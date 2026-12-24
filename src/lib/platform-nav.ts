@@ -5,6 +5,7 @@ import {
   Building2,
   IdCard,
   LayoutDashboard,
+  MapPinned,
   ScrollText,
   Store,
   Tag,
@@ -59,6 +60,12 @@ export const PLATFORM_NAV_SECTIONS: PlatformNavSection[] = [
         href: "/platform/prices",
         icon: Tag,
         description: "Delivery fees customers see when they book.",
+      },
+      {
+        label: "Zone prices",
+        href: "/platform/zones",
+        icon: MapPinned,
+        description: "Prices by zone and place, per city. Team only.",
       },
       {
         label: "Revenue",

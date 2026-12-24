@@ -1,0 +1,42 @@
+import { cleanZonePrices, distanceRule, rangeForKm, roadKmBetween, zonePlaceOf, zonePriceFor } from './accra-zones';
+
+describe('Accra zone prices', () => {
+  it('finds the zone place in what was typed', () => {
+    expect(zonePlaceOf('Spintex, Accra')).toBe('Spintex');
+    expect(zonePlaceOf('korle bu')).toBe('Korle-Bu');
+    expect(zonePlaceOf('Tema Community 5')).toBe('Tema Communities 1–25');
+    expect(zonePlaceOf('Comm. 18, Tema')).toBe('Tema Communities 1–25');
+    expect(zonePlaceOf('Anaji')).toBeUndefined();
+  });
+
+  it('keeps known places with a sensible range', () => {
+    expect(cleanZonePrices({ Spintex: [60, 45], Kasoa: 60, Osu: { low: 30 }, Nowhere: 10, Labone: 0 })).toEqual({
+      Spintex: [45, 60],
+      Kasoa: [60, 60],
+      Osu: [30, 30],
+    });
+  });
+
+  it('uses the Kaneshie price, or works one out by distance for another pickup', () => {
+    const live = cleanZonePrices({ Osu: [30, 35], Spintex: [45, 55], Kasoa: [60, 70], Madina: [45, 50] });
+    expect(zonePriceFor(live, 'Kaneshie, Accra', 'Spintex, Accra')).toEqual([45, 55]);
+    expect(zonePriceFor(live, 'Lapaz, Accra', 'Kasoa')).toEqual([60, 70]);
+    expect(zonePriceFor(live, 'Kaneshie', 'Labone, Accra')).toBeNull();
+    expect(zonePriceFor(live, 'Market Circle', 'Spintex, Accra')).toBeNull();
+
+    // Pickup in Teshie: Spintex is close, Kasoa is far.
+    const near = zonePriceFor(live, 'Teshie, Accra', 'Spintex, Accra')!;
+    const far = zonePriceFor(live, 'Teshie, Accra', 'Kasoa')!;
+    expect(near[0]).toBeLessThan(far[0]);
+    expect(near[0] % 5).toBe(0);
+    expect(near[1]).toBeGreaterThanOrEqual(near[0]);
+  });
+
+  it('gives sensible distances and a rising price', () => {
+    expect(roadKmBetween('Kaneshie', 'Kaneshie')).toBe(0);
+    expect(roadKmBetween('Kaneshie', 'Kasoa')).toBeGreaterThan(20);
+    const rule = distanceRule(cleanZonePrices({ Osu: [30, 35], Kasoa: [60, 70] }))!;
+    expect(rangeForKm(rule, 30)[0]).toBeGreaterThan(rangeForKm(rule, 5)[0]);
+    expect(rangeForKm(rule, 0)[0]).toBeGreaterThanOrEqual(30);
+  });
+});

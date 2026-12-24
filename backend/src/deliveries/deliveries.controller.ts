@@ -10,6 +10,7 @@ import {
   AssignRiderDto,
   CreateDeliveryOrderDto,
   DeliveryPricingDto,
+  AccraZonesDto,
   DeliverySettingsDto,
   IncomingOrderDto,
   IncomingQuoteDto,
@@ -35,7 +36,7 @@ import { DeliveriesService } from './deliveries.service';
 import { PushSubscribeDto, PushUnsubscribeDto } from './push.dto';
 import { PushService } from './push.service';
 import { parseStoreOrder } from './store-orders';
-import { priceFor, pricedPlaces } from './delivery-pricing';
+import { pricedPlaces } from './delivery-pricing';
 
 type PlatformRequest = {
   platform: Awaited<ReturnType<PlatformAuthService['resolveAdminFromToken']>>;
@@ -179,6 +180,21 @@ export class PlatformDeliveriesController {
     if (req.platform.admin.role !== 'owner') throw new ForbiddenException('Only the owner can change delivery prices.');
     const result = await this.deliveries.updatePricing(dto.pricing, req.platform.admin.email);
     await this.note(req, 'Delivery prices changed', `${result.routes.length} route price(s), cap GHS ${result.maxPrice}`);
+    return result;
+  }
+
+  /** Accra zone prices (admin only, never on the website). */
+  @Get('accra-zones')
+  accraZones() {
+    return this.deliveries.getAccraZones();
+  }
+
+  /** Save the Accra zone draft, or publish it: the owner only. */
+  @Put('accra-zones')
+  async saveAccraZones(@Body() dto: AccraZonesDto, @Req() req: PlatformRequest) {
+    if (req.platform.admin.role !== 'owner') throw new ForbiddenException('Only the owner can change delivery prices.');
+    const result = await this.deliveries.saveAccraZones(dto.prices, dto.publish === true, req.platform.admin.email);
+    if (dto.publish) await this.note(req, 'Accra zone prices published', `${Object.keys(result.live).length} place(s)`);
     return result;
   }
 
@@ -476,7 +492,7 @@ export class IncomingOrdersController {
     const pickup = pickupFor(business, { area: q.pickupArea });
     const size = q.size ?? 'small';
     const dropoffArea = q.dropoffArea.trim();
-    const listed = priceFor(await this.deliveries.getPricing(), pickup.pickupArea, dropoffArea, size);
+    const listed = await this.deliveries.listedPrice(pickup.pickupArea, dropoffArea, size);
     return { pickupArea: pickup.pickupArea, dropoffArea, size, price: listed?.high ?? null, currency: 'GHS' };
   }
 

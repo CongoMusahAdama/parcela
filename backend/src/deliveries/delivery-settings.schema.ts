@@ -17,6 +17,10 @@ export class DeliverySettings {
   @Prop({ type: Object })
   pricing?: Record<string, unknown>;
 
+  /** Accra zone prices: draft and published (see accra-zones.ts). Never on the public price list. */
+  @Prop({ type: Object })
+  accraZones?: Record<string, unknown>;
+
   @Prop()
   updatedBy?: string;
 }

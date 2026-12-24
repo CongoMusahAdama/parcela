@@ -115,6 +115,15 @@ export class DeliveryPricingDto {
   pricing!: Record<string, unknown>;
 }
 
+export class AccraZonesDto {
+  /** Price by place name; checked in cleanZonePrices(). */
+  @IsObject()
+  prices!: Record<string, unknown>;
+
+  @IsOptional() @IsBoolean()
+  publish?: boolean;
+}
+
 export class DeliverySettingsDto {
   @IsNumber() @Min(0) @Max(100)
   commissionPercent!: number;

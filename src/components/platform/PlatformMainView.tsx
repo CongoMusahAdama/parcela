@@ -47,6 +47,13 @@ const PlatformRidersView = dynamic(
     })),
   { loading: () => <PlatformViewLoader message="Loading riders" /> },
 );
+const PlatformAccraZonesView = dynamic(
+  () =>
+    import("@/components/platform/PlatformAccraZonesView").then((mod) => ({
+      default: mod.PlatformAccraZonesView,
+    })),
+  { loading: () => <PlatformViewLoader message="Loading zone prices" /> },
+);
 const PlatformPricesView = dynamic(
   () =>
     import("@/components/platform/PlatformPricesView").then((mod) => ({
@@ -119,6 +126,7 @@ const PLATFORM_VIEWS: Record<string, ComponentType> = {
   "/platform/team": PlatformTeamView,
   "/platform/revenue": PlatformRevenueView,
   "/platform/prices": PlatformPricesView,
+  "/platform/zones": PlatformAccraZonesView,
   "/platform/operators": PlatformOperatorsView,
   "/platform/hq-admins": PlatformHqAdminsView,
   "/platform/users": PlatformUsersView,

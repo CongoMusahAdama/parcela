@@ -20,6 +20,7 @@ import { DeliveryRider, DeliveryRiderDocument, isOnline } from './delivery-rider
 import { DeliveryBusiness, DeliveryBusinessDocument } from './delivery-business.schema';
 import { amountDue, goodsToCollect } from './order-money';
 import { cleanPricing, priceFor, type DeliveryPricing } from './delivery-pricing';
+import { ACCRA_COORDS, ACCRA_PICKUP, ACCRA_ZONES, cleanZonePrices, cleanZonesState, zonePriceFor, type AccraZonesState } from './accra-zones';
 import {
   DeliveryOrder,
   DeliveryOrderDocument,
@@ -34,6 +35,7 @@ import { PaystackService } from './paystack.service';
 type DeliveryRowSource = DeliveryOrder & { createdAt?: Date; updatedAt?: Date };
 type DeliveryRow = ReturnType<DeliveriesService['toRow']>;
 
+const sortKeys = (o: Record<string, unknown>) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => a.localeCompare(b)));
 const firstName = (name: string) => name.trim().split(/\s+/)[0] ?? name;
 const iso = (d?: Date | string) => (d ? new Date(d) : new Date()).toISOString();
 
@@ -101,7 +103,7 @@ export class DeliveriesService {
     const goodsAmount = oneTotal && !isPublic && dto.goodsAmount ? dto.goodsAmount : undefined;
     // The fee from Parcela's price list (route price or city grid), for every order:
     // website bookings, shop pages and orders from a business's own store.
-    const listed = priceFor(await this.getPricing(), clean(dto.pickupArea), clean(dto.dropoffArea), dto.size);
+    const listed = await this.listedPrice(clean(dto.pickupArea), clean(dto.dropoffArea), dto.size);
     const doc = await this.orders.create({
       orderId: randomUUID(),
       reference: await this.newReference(),
@@ -429,6 +431,54 @@ export class DeliveriesService {
   async getPricing(): Promise<DeliveryPricing> {
     const row = await this.settings.findOne({ key: 'default' }).lean<DeliverySettings | null>();
     return cleanPricing(row?.pricing);
+  }
+
+  /**
+   * The fee from the price lists: a route price first, then a published Accra
+   * zone price, then the rest of the price list. Null when there is none.
+   */
+  async listedPrice(fromPlace: string, toPlace: string, size: 'small' | 'medium' | 'large') {
+    const pricing = await this.getPricing();
+    const a = fromPlace.trim().toLowerCase();
+    const b = toPlace.trim().toLowerCase();
+    const fixed = pricing.routes.find((r) => {
+      const x = r.from.toLowerCase();
+      const y = r.to.toLowerCase();
+      return (x === a && y === b) || (x === b && y === a);
+    })?.[size];
+    if (fixed != null) return { low: fixed, high: fixed };
+    const zones = await this.zonesState();
+    const zone = zonePriceFor(zones.live, fromPlace, toPlace);
+    if (zone) return { low: zone[0], high: zone[1] };
+    return priceFor(pricing, fromPlace, toPlace, size);
+  }
+
+  private async zonesState(): Promise<AccraZonesState> {
+    const row = await this.settings.findOne({ key: 'default' }).lean<DeliverySettings | null>();
+    return cleanZonesState(row?.accraZones);
+  }
+
+  /** Accra zone prices for admin: the zones, the draft and what is live. */
+  async getAccraZones() {
+    const state = await this.zonesState();
+    const changed = JSON.stringify(sortKeys(state.draft)) !== JSON.stringify(sortKeys(state.live));
+    return { pickup: ACCRA_PICKUP, zones: ACCRA_ZONES, coords: ACCRA_COORDS, ...state, changed };
+  }
+
+  /** Saves the draft; with publish, the draft also becomes the live prices. */
+  async saveAccraZones(prices: unknown, publish: boolean, actorEmail: string) {
+    const state = await this.zonesState();
+    const now = new Date().toISOString();
+    const draft = cleanZonePrices(prices);
+    const next: AccraZonesState = { ...state, draft, draftAt: now, draftBy: actorEmail };
+    if (publish) Object.assign(next, { live: draft, publishedAt: now, publishedBy: actorEmail });
+    const existing = await this.settings.findOne({ key: 'default' }).lean();
+    if (existing) {
+      await this.settings.updateOne({ key: 'default' }, { $set: { accraZones: next } });
+    } else {
+      await this.settings.create({ key: 'default', commissionPercent: DEFAULT_COMMISSION, accraZones: next });
+    }
+    return this.getAccraZones();
   }
 
   async updatePricing(input: unknown, actorEmail: string): Promise<DeliveryPricing> {
