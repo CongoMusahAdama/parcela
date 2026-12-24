@@ -100,6 +100,10 @@ export class DeliveryOrder {
   @Prop({ enum: ['packed', 'at-pickup'] })
   holdFor?: 'packed' | 'at-pickup';
 
+  /** Set for a test: only this rider (riderId) is alerted and sees the offer. */
+  @Prop()
+  offerOnlyTo?: string;
+
   /** The city whose pickup point the parcel goes to (Accra, Sekondi-Takoradi). */
   @Prop()
   hubCity?: string;

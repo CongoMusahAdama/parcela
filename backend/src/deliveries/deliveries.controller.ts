@@ -12,6 +12,7 @@ import {
   DeliveryPricingDto,
   AccraZonesDto,
   PickupHubDto,
+  MarkArrivedDto,
   DeliverySettingsDto,
   IncomingOrderDto,
   IncomingQuoteDto,
@@ -295,9 +296,9 @@ export class PlatformDeliveriesController {
 
   /** The team ticks "Arrived at the pickup point": riders are alerted now. */
   @Post(':id/arrived')
-  async markArrived(@Param('id') id: string, @Req() req: PlatformRequest) {
-    const { row } = await this.deliveries.markArrived(id, req.platform.admin.email);
-    await this.note(req, 'Order arrived at pickup point', `${row.reference}: riders alerted`);
+  async markArrived(@Param('id') id: string, @Body() dto: MarkArrivedDto, @Req() req: PlatformRequest) {
+    const { row } = await this.deliveries.markArrived(id, req.platform.admin.email, dto.riderId);
+    await this.note(req, 'Order arrived at pickup point', `${row.reference}: ${dto.riderId ? 'one rider alerted (test)' : 'riders alerted'}`);
     return row;
   }
 

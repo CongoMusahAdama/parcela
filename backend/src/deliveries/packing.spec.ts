@@ -230,6 +230,18 @@ describe('business collects all', () => {
     // Pressing again doesn't alert riders twice.
     expect((await service.markArrived(saved.orderId, 'team')).already).toBe(true);
   });
+
+  it('a test can alert one chosen rider only', async () => {
+    const { service, orders, riderPushes } = setup('fee-only');
+    await service.create({ ...order, pickupArea: 'Spintex, Accra', dropoffArea: 'Osu, Accra' }, { source: 'team', businessId: 'b1' });
+    await settle();
+    const saved = orders.rows[0];
+    await service.markArrived(saved.orderId, 'team', 'r2');
+    await settle();
+    expect(riderPushes).toHaveLength(1);
+    expect(saved.offerOnlyTo).toBe('r2');
+    await expect(service.markArrived(saved.orderId, 'team', 'nobody')).rejects.toThrow(/Rider not found/);
+  });
 });
 
 describe('deleting test orders', () => {

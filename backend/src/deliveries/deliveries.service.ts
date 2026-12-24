@@ -373,8 +373,10 @@ export class DeliveriesService {
    * The team ticked "Arrived at the pickup point": the pickup becomes Parcela's
    * pickup point and riders are alerted now. Safe to press twice.
    */
-  async markArrived(orderId: string, actor: string) {
+  async markArrived(orderId: string, actor: string, onlyRiderId?: string) {
     const current = await this.findRaw(orderId);
+    const only = onlyRiderId ? await this.riders.findOne({ riderId: onlyRiderId }).lean<DeliveryRider | null>() : null;
+    if (onlyRiderId && !only) throw new NotFoundException('Rider not found.');
     if (current.status === 'cancelled') throw new BadRequestException('This order was cancelled.');
     if (current.arrivedAt) return { row: this.toRow(current), already: true };
     const hub = await this.getPickupHub(current.hubCity ?? 'Accra');
@@ -389,16 +391,19 @@ export class DeliveriesService {
           businessPickupAddress: current.businessPickupAddress ?? current.pickupAddress,
           pickupArea: hub.area,
           pickupAddress: [hub.address || 'Parcela pickup point', hub.phone].filter(Boolean).join(' · '),
+          ...(only ? { offerOnlyTo: only.riderId } : {}),
           updatedBy: actor,
         },
       },
     );
     const row = this.toRow(await this.findRaw(orderId));
-    if (!row.riderPhone) keepAlive(this.pushToOnlineRiders(row)).catch(() => undefined);
+    if (!row.riderPhone) {
+      keepAlive(only ? this.pushOffer(row, only) : this.pushToOnlineRiders(row)).catch(() => undefined);
+    }
     keepAlive(
       this.sms.sendSms(row.businessPhone, `Parcela: we have order ${row.reference} at our pickup point. A rider takes it to the customer next.`),
     ).catch(() => undefined);
-    this.logger.log(`${row.reference} arrived at the pickup point (${actor})`);
+    this.logger.log(`${row.reference} arrived at the pickup point (${actor})${only ? `, offered only to ${only.riderId}` : ''}`);
     return { row, already: false };
   }
 
@@ -505,6 +510,18 @@ export class DeliveriesService {
     return order.city === riderCity || (order.holdFor === 'at-pickup' && riderCity === (order.hubCity ?? 'Accra'));
   }
 
+  /** The "new delivery request" alert, to one rider. */
+  private pushOffer(row: DeliveryRow, rider: { phone: string }) {
+    return this.push
+      .sendToRider(phoneKey(rider.phone), {
+        title: `New delivery request: ${row.pickupArea} → ${row.dropoffArea}`,
+        body: `${row.item} (${row.size}). Open the app to accept it before another rider does.`,
+        url: '/ride',
+        tag: `offer-${row.reference}`,
+      })
+      .catch(() => 0);
+  }
+
   /** Tells online riders in the order's city that a new delivery is waiting. */
   private async pushToOnlineRiders(row: DeliveryRow): Promise<number> {
     try {
@@ -512,16 +529,7 @@ export class DeliveriesService {
         (r) => isOnline(r) && this.offeredTo(row, this.riderCity(r.area)),
       );
       let sent = 0;
-      for (const r of riders) {
-        sent += await this.push
-          .sendToRider(phoneKey(r.phone), {
-            title: `New delivery request: ${row.pickupArea} → ${row.dropoffArea}`,
-            body: `${row.item} (${row.size}). Open the app to accept it before another rider does.`,
-            url: '/ride',
-            tag: `offer-${row.reference}`,
-          })
-          .catch(() => 0);
-      }
+      for (const r of riders) sent += await this.pushOffer(row, r);
       return sent;
     } catch (err) {
       this.logger.error(`Rider request push failed for ${row.reference}: ${String(err)}`);

@@ -115,6 +115,12 @@ export class DeliveryPricingDto {
   pricing!: Record<string, unknown>;
 }
 
+/** "Arrived at the pickup point"; riderId alerts only that rider (for a test). */
+export class MarkArrivedDto {
+  @IsOptional() @IsString() @MaxLength(80)
+  riderId?: string;
+}
+
 export class PickupHubDto {
   @IsOptional() @IsString() @MaxLength(40)
   city?: string;

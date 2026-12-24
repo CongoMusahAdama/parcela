@@ -669,8 +669,22 @@ function looksLikeTest(row: DeliveryOrderRow) {
 }
 
 /** At-pickup orders: the team ticks "Arrived" when the parcel reaches the pickup point. */
-function ArrivalPanel({ row, sample, onSaved }: { row: DeliveryOrderRow; sample: boolean; onSaved: (row: DeliveryOrderRow) => void }) {
+function ArrivalPanel({
+  row,
+  sample,
+  riders,
+  onSaved,
+}: {
+  row: DeliveryOrderRow;
+  sample: boolean;
+  riders: DeliveryRiderRow[];
+  onSaved: (row: DeliveryOrderRow) => void;
+}) {
   const [busy, setBusy] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const active = riders.filter((r) => r.status === "active");
+  const [onlyId, setOnlyId] = useState("");
+  const only = testing ? active.find((r) => r.id === onlyId) : undefined;
   if (row.arrivedAt) {
     return (
       <p className="font-body flex items-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-2.5 text-xs text-emerald-900 ring-1 ring-emerald-200">
@@ -683,8 +697,10 @@ function ArrivalPanel({ row, sample, onSaved }: { row: DeliveryOrderRow; sample:
   async function arrived() {
     const ok = await showConfirmDialog({
       title: `Is ${row.reference} at the pickup point?`,
-      text: `Only tick this when the parcel from ${row.businessName} is with you at the pickup point. Riders are alerted at once and come to collect it there.`,
-      confirmText: "Yes, it's here",
+      text: only
+        ? `Test: only ${only.name} is alerted and sees this order. Other riders don't.`
+        : `Only tick this when the parcel from ${row.businessName} is with you at the pickup point. Riders are alerted at once and come to collect it there.`,
+      confirmText: only ? `Alert ${only.name}` : "Yes, it's here",
       cancelText: "Not yet",
     });
     if (!ok) return;
@@ -694,7 +710,7 @@ function ArrivalPanel({ row, sample, onSaved }: { row: DeliveryOrderRow; sample:
     }
     setBusy(true);
     try {
-      onSaved(await markDeliveryArrivedApi(row.id));
+      onSaved(await markDeliveryArrivedApi(row.id, only?.id));
     } catch (err) {
       await showValidationAlert({ title: "Could not save", text: err instanceof Error ? err.message : "Try again." });
     } finally {
@@ -715,17 +731,62 @@ function ArrivalPanel({ row, sample, onSaved }: { row: DeliveryOrderRow; sample:
         onClick={() => void arrived()}
         className="font-display inline-flex items-center gap-1.5 rounded-lg bg-sky-700 px-3 py-2 text-xs font-bold text-white hover:bg-sky-800 disabled:opacity-60"
       >
-        {busy ? <Loader2 className="size-3.5 animate-spin" /> : <CheckCircle2 className="size-3.5" />} Arrived, call riders
+        {busy ? <Loader2 className="size-3.5 animate-spin" /> : <CheckCircle2 className="size-3.5" />}{" "}
+        {only ? `Arrived, alert ${only.name.split(" ")[0]} only` : "Arrived, call riders"}
       </button>
+      <div className="w-full">
+        {testing ? (
+          <div className="flex flex-wrap items-center gap-2 border-t border-sky-200 pt-2">
+            <span className="font-body text-[11px] font-semibold text-sky-900">Test: alert only</span>
+            <select
+              id={`only-rider-${row.id}`}
+              value={onlyId}
+              onChange={(e) => setOnlyId(e.target.value)}
+              className="font-body h-9 min-w-0 flex-1 rounded-lg border border-sky-200 bg-white px-2 text-sm text-stone-900"
+            >
+              <option value="">Choose a rider</option>
+              {active.map((r) => (
+                <option key={r.id} value={r.id}>
+                  {r.name} · {r.area}
+                </option>
+              ))}
+            </select>
+            <button
+              type="button"
+              onClick={() => {
+                setTesting(false);
+                setOnlyId("");
+              }}
+              className="font-body text-[11px] font-semibold text-sky-800 underline"
+            >
+              Alert everyone instead
+            </button>
+          </div>
+        ) : (
+          <button type="button" onClick={() => setTesting(true)} className="font-body text-[11px] font-semibold text-sky-800 underline">
+            Testing? Alert one rider only
+          </button>
+        )}
+      </div>
     </div>
   );
 }
 
 /** "Packed, call rider": until it's pressed, riders don't see the order. */
-function PackingPanel({ row, sample, onSaved }: { row: DeliveryOrderRow; sample: boolean; onSaved: (row: DeliveryOrderRow) => void }) {
+function PackingPanel({
+  row,
+  sample,
+  riders,
+  onSaved,
+}: {
+  row: DeliveryOrderRow;
+  sample: boolean;
+  riders: DeliveryRiderRow[];
+  onSaved: (row: DeliveryOrderRow) => void;
+}) {
   const [busy, setBusy] = useState(false);
   if (!row.waitForPacking || row.status === "cancelled" || row.status === "delivered") return null;
-  if (row.holdFor === "at-pickup") return <ArrivalPanel row={row} sample={sample} onSaved={onSaved} />;
+  if (row.holdFor === "at-pickup") return <ArrivalPanel row={row} sample={sample} riders={riders} onSaved={onSaved} />;
   if (row.packedAt) {
     return (
       <p className="font-body flex items-center gap-1.5 rounded-xl bg-emerald-50 px-3 py-2.5 text-xs text-emerald-900 ring-1 ring-emerald-200">
@@ -825,7 +886,7 @@ function OrderDetails({
 
   return (
     <div className="space-y-3">
-      <PackingPanel row={row} sample={sample} onSaved={onSaved} />
+      <PackingPanel row={row} sample={sample} riders={riders} onSaved={onSaved} />
       <div className="rounded-xl bg-white px-3 py-3 ring-1 ring-stone-200">
         <ol className="relative before:absolute before:bottom-6 before:left-[4px] before:top-2 before:w-px before:bg-stone-200">
           {stop("bg-amber-500", "Pick up", row.businessName, row.pickupArea, row.pickupAddress, row.businessPhone)}

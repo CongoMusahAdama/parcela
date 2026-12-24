@@ -583,8 +583,11 @@ export function savePickupHubApi(hub: PickupHub): Promise<PickupHub> {
 }
 
 /** The team ticks "Arrived at the pickup point": riders are alerted now. */
-export async function markDeliveryArrivedApi(id: string): Promise<DeliveryOrderRow> {
-  return apiFetch(`/platform/deliveries/${encodeURIComponent(id)}/arrived`, { method: "POST" });
+export async function markDeliveryArrivedApi(id: string, riderId?: string): Promise<DeliveryOrderRow> {
+  return apiFetch(`/platform/deliveries/${encodeURIComponent(id)}/arrived`, {
+    method: "POST",
+    body: JSON.stringify(riderId ? { riderId } : {}),
+  });
 }
 
 /** What Parcela owes a "one payment" business for goods it collected. */
