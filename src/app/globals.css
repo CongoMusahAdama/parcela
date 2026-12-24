@@ -740,3 +740,8 @@
 .ride-root[data-ride-theme="dark"] {
   color-scheme: dark;
 }
+
+/* Alert text keeps its line breaks (lists in confirm boxes). */
+.parcela-swal-text {
+  white-space: pre-line;
+}

@@ -711,6 +711,26 @@ export class DeliveriesService {
     return { ok: true };
   }
 
+  /**
+   * Deletes an order for good (test orders). Its rider claim and wallet lines go
+   * too. Orders paid through Paystack, or whose goods money was sent, are kept.
+   */
+  async removeOrder(orderId: string) {
+    const row = await this.findRaw(orderId);
+    if (row.paymentStatus === 'paid' && (row.payReference || row.paymentMethod === 'card')) {
+      throw new BadRequestException('This order was paid through Paystack, so it is kept for the records.');
+    }
+    if (row.goodsPayout) {
+      throw new BadRequestException('Goods money was sent to the business for this order, so it is kept for the records.');
+    }
+    // A copy in the server log, in case it was deleted by mistake.
+    this.logger.warn(`Order deleted: ${JSON.stringify(row)}`);
+    const walletRemoved = await this.wallet.forgetOrder(orderId);
+    await this.claims.deleteMany({ orderId });
+    await this.orders.deleteOne({ orderId });
+    return { ok: true, reference: row.reference, walletRemoved };
+  }
+
   private async findRaw(orderId: string) {
     const row = await this.orders.findOne({ orderId }).lean<DeliveryRowSource | null>();
     if (!row) throw new NotFoundException('Delivery not found.');

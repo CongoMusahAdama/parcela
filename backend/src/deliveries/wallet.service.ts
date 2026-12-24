@@ -199,6 +199,13 @@ export class WalletService {
    * When a delivery is done: 90% of the fee into the rider's wallet, and any
    * cash they collected out. Safe to call more than once.
    */
+  /** Removes every wallet line tied to an order (used when a test order is deleted). Returns the total removed. */
+  async forgetOrder(orderId: string) {
+    const lines = await this.entries.find({ orderId }).lean<Array<{ amount: number; status: string }>>();
+    await this.entries.deleteMany({ orderId });
+    return lines.filter((l) => l.status !== 'failed').reduce((sum, l) => sum + (Number(l.amount) || 0), 0);
+  }
+
   async creditDelivery(orderId: string) {
     const order = await this.orders.findOne({ orderId }).lean<OrderSource | null>();
     if (!order || order.status !== 'delivered' || !order.riderPhone) return;

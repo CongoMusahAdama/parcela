@@ -941,6 +941,11 @@ export async function markDeliveryPackedApi(id: string): Promise<DeliveryOrderRo
   return apiFetch(`/platform/deliveries/${encodeURIComponent(id)}/packed`, { method: "POST" });
 }
 
+/** Deletes an order for good (test orders). Paystack-paid orders are refused. */
+export async function deleteDeliveryOrderApi(id: string): Promise<{ ok: true; reference: string; walletRemoved: number }> {
+  return apiFetch(`/platform/deliveries/${encodeURIComponent(id)}`, { method: "DELETE" });
+}
+
 export async function sendDeliveryPayLinkApi(id: string): Promise<DeliveryOrderRow & { smsSent: boolean }> {
   return apiFetch(`/platform/deliveries/${encodeURIComponent(id)}/pay-link`, { method: "POST" });
 }

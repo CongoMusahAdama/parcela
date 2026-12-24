@@ -48,6 +48,16 @@ function fakeModel(rows: Doc[] = []) {
     },
     countDocuments: async (q: Doc = {}) => match(q).length,
     exists: async (q: Doc = {}) => (match(q).length ? { _id: 1 } : null),
+    deleteOne: async (q: Doc) => {
+      const r = match(q)[0];
+      if (r) rows.splice(rows.indexOf(r), 1);
+      return { deletedCount: r ? 1 : 0 };
+    },
+    deleteMany: async (q: Doc) => {
+      const gone = match(q);
+      for (const r of gone) rows.splice(rows.indexOf(r), 1);
+      return { deletedCount: gone.length };
+    },
   };
 }
 
@@ -181,5 +191,27 @@ describe('business collects all', () => {
     expect(orders.rows[0].waitForPacking).toBeUndefined();
     expect(riderPushes).toHaveLength(1);
     expect(await service.openOffers()).toHaveLength(1);
+  });
+});
+
+describe('deleting test orders', () => {
+  it('removes the order and its wallet lines, but keeps Paystack-paid ones', async () => {
+    const { service, orders } = setup('fee-only');
+    const forgotten: string[] = [];
+    (service as any).wallet = {
+      forgetOrder: async (id: string) => (forgotten.push(id), 18),
+    };
+    await service.create({ ...order, item: 'Test order' }, { source: 'team' });
+    await service.create(order, { source: 'team' });
+    const [test, paid] = orders.rows;
+    Object.assign(paid, { paymentStatus: 'paid', payReference: 'PSK-1' });
+
+    const out = await service.removeOrder(test.orderId);
+    expect(out).toEqual({ ok: true, reference: test.reference, walletRemoved: 18 });
+    expect(forgotten).toEqual([test.orderId]);
+    expect(orders.rows).toEqual([paid]);
+
+    await expect(service.removeOrder(paid.orderId)).rejects.toThrow(/Paystack/);
+    expect(orders.rows).toHaveLength(1);
   });
 });

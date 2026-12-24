@@ -254,6 +254,15 @@ export class PlatformDeliveriesController {
     return row;
   }
 
+  /** Delete a test order for good. */
+  @Delete(':id')
+  async remove(@Param('id') id: string, @Req() req: PlatformRequest) {
+    const out = await this.deliveries.removeOrder(id);
+    const wallet = out.walletRemoved ? `: rider wallet lines removed (GHS ${out.walletRemoved})` : '';
+    await this.note(req, 'Order deleted', `${out.reference}${wallet}`);
+    return out;
+  }
+
   /** Text the customer a Paystack link to pay the delivery fee. */
   @Post(':id/pay-link')
   sendPayLink(@Param('id') id: string, @Req() req: PlatformRequest) {

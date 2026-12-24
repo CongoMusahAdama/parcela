@@ -23,6 +23,7 @@ import {
   Smartphone,
   Search,
   Tag,
+  Trash2,
   UserPlus,
   Wallet,
 } from "lucide-react";
@@ -39,6 +40,7 @@ import {
   setDeliveryPriceApi,
   sendDeliveryPayLinkApi,
   markDeliveryPackedApi,
+  deleteDeliveryOrderApi,
   sendTestDeliveryPushApi,
   updateDeliveryStatusApi,
   listRidersApi,
@@ -641,7 +643,11 @@ function StatusActions({
   );
 }
 
-/** Everything about one order: addresses, contacts, codes, rider, payment. */
+/** An order that looks like a test: "test" in the item, notes or names. */
+function looksLikeTest(row: DeliveryOrderRow) {
+  return /\btest(ing)?\b/i.test([row.item, row.notes ?? "", row.customerName, row.businessName].join(" "));
+}
+
 /** "Packed, call rider": until it's pressed, riders don't see the order. */
 function PackingPanel({ row, sample, onSaved }: { row: DeliveryOrderRow; sample: boolean; onSaved: (row: DeliveryOrderRow) => void }) {
   const [busy, setBusy] = useState(false);
@@ -793,6 +799,7 @@ function OrderModal({
   onSaved,
   onStatus,
   onLabel,
+  onDelete,
   onClose,
 }: {
   row: DeliveryOrderRow;
@@ -803,6 +810,7 @@ function OrderModal({
   onSaved: (row: DeliveryOrderRow) => void;
   onStatus: (row: DeliveryOrderRow, status: DeliveryStatus) => void;
   onLabel: () => void;
+  onDelete: () => void;
   onClose: () => void;
 }) {
   const meta = STATUS_META[row.status];
@@ -836,6 +844,16 @@ function OrderModal({
             <PackingChip row={row} />
           </div>
           <div className="flex gap-2 sm:w-auto">
+            <button
+              type="button"
+              onClick={onDelete}
+              disabled={busy}
+              aria-label={`Delete ${row.reference}`}
+              title="Delete this order (test orders)"
+              className="inline-flex h-11 shrink-0 items-center justify-center rounded-xl border border-rose-200 bg-white px-3 text-rose-700 hover:bg-rose-50 disabled:opacity-60"
+            >
+              <Trash2 className="size-4" />
+            </button>
             {row.status !== "cancelled" && (
               <button
                 type="button"
@@ -868,6 +886,7 @@ export function PlatformDeliveriesView() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [filter, setFilter] = useState<(typeof FILTERS)[number]["id"]>("open");
+  const [testsOnly, setTestsOnly] = useState(false);
   const [query, setQuery] = useState("");
   const [busyId, setBusyId] = useState<string | null>(null);
   const [pushState, setPushState] = useState<PushState | null>(null);
@@ -1139,6 +1158,46 @@ export function PlatformDeliveriesView() {
     }
   }
 
+  const testRows = useMemo(() => rows.filter(looksLikeTest), [rows]);
+
+  /** Deletes orders for good, after a confirm that lists them. */
+  async function removeOrders(list: DeliveryOrderRow[]) {
+    if (!list.length) return;
+    const one = list.length === 1;
+    const shown = list.slice(0, 12).map((r) => `${r.reference} · ${r.customerName} · ${r.item}`);
+    const ok = await showConfirmDialog({
+      title: one ? `Delete ${list[0].reference}?` : `Delete ${list.length} test orders?`,
+      text: `${shown.join("\n")}${list.length > 12 ? `\n…and ${list.length - 12} more` : ""}\n\nThey are removed for good, with any rider wallet lines for them. Real orders: don't delete, cancel them instead.`,
+      confirmText: one ? "Delete order" : `Delete ${list.length}`,
+      cancelText: "Keep",
+    });
+    if (!ok) return;
+    if (sample) {
+      const gone = new Set(list.map((r) => r.id));
+      setSampleRows((prev) => (prev ? prev.filter((r) => !gone.has(r.id)) : prev));
+      setViewId(null);
+      return;
+    }
+    const kept: string[] = [];
+    for (const r of list) {
+      setBusyId(r.id);
+      try {
+        await deleteDeliveryOrderApi(r.id);
+        setLiveRows((prev) => prev.filter((x) => x.id !== r.id));
+      } catch (err) {
+        kept.push(`${r.reference}: ${err instanceof Error ? err.message : "could not delete"}`);
+      }
+    }
+    setBusyId(null);
+    setViewId(null);
+    if (kept.length) {
+      await showValidationAlert({ title: "Some orders were kept", text: kept.join("\n") });
+    } else {
+      setTestsOnly(false);
+      await showSuccessAlert({ title: one ? "Order deleted" : `${list.length} orders deleted` });
+    }
+  }
+
   const counts = useMemo(() => {
     const today = new Date().toDateString();
     return {
@@ -1154,6 +1213,7 @@ export function PlatformDeliveriesView() {
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase();
     return rows.filter((row) => {
+      if (testsOnly) return looksLikeTest(row);
       if (filter === "open" && !OPEN.includes(row.status)) return false;
       if (filter === "unpaid" && (row.paymentStatus === "paid" || row.status === "cancelled")) return false;
       if (filter !== "open" && filter !== "unpaid" && filter !== "all" && row.status !== filter) return false;
@@ -1163,7 +1223,7 @@ export function PlatformDeliveriesView() {
         .toLowerCase()
         .includes(q);
     });
-  }, [rows, filter, query]);
+  }, [rows, filter, query, testsOnly]);
 
   return (
     <main className="operator-portal-main space-y-4 sm:space-y-6">
@@ -1283,6 +1343,34 @@ export function PlatformDeliveriesView() {
           >
             Hide samples
           </button>
+        </div>
+      )}
+
+      {testRows.length > 0 && (
+        <div className="flex flex-col gap-2 rounded-2xl border border-rose-200 bg-rose-50 px-4 py-3 sm:flex-row sm:items-center">
+          <p className="font-body flex-1 text-xs text-rose-900">
+            <b className="font-semibold">
+              {testRows.length} {testRows.length === 1 ? "order looks" : "orders look"} like a test
+            </b>{" "}
+            (&quot;test&quot; in the item, notes or names). Check them, then delete. Other test orders: open them and press the bin.
+          </p>
+          <div className="flex shrink-0 gap-2">
+            <button
+              type="button"
+              onClick={() => setTestsOnly((v) => !v)}
+              className="font-display rounded-lg border border-rose-300 bg-white px-3 py-1.5 text-xs font-bold text-rose-900"
+            >
+              {testsOnly ? "Show all orders" : "Show them"}
+            </button>
+            <button
+              type="button"
+              disabled={busyId !== null}
+              onClick={() => void removeOrders(testRows)}
+              className="font-display inline-flex items-center gap-1.5 rounded-lg bg-rose-600 px-3 py-1.5 text-xs font-bold text-white hover:bg-rose-700 disabled:opacity-60"
+            >
+              <Trash2 className="size-3.5" /> Delete {testRows.length}
+            </button>
+          </div>
         </div>
       )}
 
@@ -1592,6 +1680,7 @@ export function PlatformDeliveriesView() {
             setLabelIds([viewing.id]);
             setViewId(null);
           }}
+          onDelete={() => void removeOrders([viewing])}
           onClose={() => setViewId(null)}
         />
       )}
