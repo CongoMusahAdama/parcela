@@ -68,6 +68,22 @@ const toDraft = (prices: Record<string, Range>): Draft =>
       { low: String(lo), high: String(hi) },
     ]),
   );
+/** Sekondi-Takoradi has one price range for the whole city (GHS). */
+const TAKORADI_RANGE: Range = [30, 65];
+/**
+ * The saved draft, with the city range filled in for any Sekondi-Takoradi place
+ * that has no price yet. Prices already saved are kept, and nearby towns are
+ * left alone. Nothing is saved until the team presses Save draft or Publish.
+ */
+const withTakoradi = (x: AccraZonesState): Draft => {
+  const places = x.zones
+    .filter((z) => z.city === "Sekondi-Takoradi" && z.group !== "Inter-town")
+    .flatMap((z) => z.places);
+  return toDraft({
+    ...Object.fromEntries(places.map((p) => [p, TAKORADI_RANGE])),
+    ...x.draft,
+  });
+};
 const pos = (v: string) => {
   const n = Number(v);
   return v.trim() !== "" && Number.isFinite(n) && n > 0 ? n : null;
@@ -107,7 +123,10 @@ export function PlatformAccraZonesView() {
   const [query, setQuery] = useState("");
   const [missingOnly, setMissingOnly] = useState(false);
   /** One price for every Sekondi-Takoradi place (not the nearby towns). */
-  const [flat, setFlat] = useState({ low: "30", high: "65" });
+  const [flat, setFlat] = useState({
+    low: String(TAKORADI_RANGE[0]),
+    high: String(TAKORADI_RANGE[1]),
+  });
   /** Priced places opened with Edit (a saved price is locked until then). */
   const [editing, setEditing] = useState<Set<string>>(new Set());
   const [calcFrom, setCalcFrom] = useState("Madina");
@@ -117,7 +136,7 @@ export function PlatformAccraZonesView() {
     fetchAccraZonesApi()
       .then((x) => {
         setData(x);
-        setDraft(toDraft(x.draft));
+        setDraft(withTakoradi(x));
         setBusyHours(x.busyDraft);
       })
       .catch((err) =>

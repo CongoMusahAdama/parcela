@@ -79,7 +79,6 @@ export const ACCRA_ZONES: AccraZone[] = [
     name: 'Sekondi',
     group: 'Sekondi',
     places: ['Sekondi', 'Kojokrom'],
-    note: 'Quote separately',
   },
   {
     id: 'tk-outer',
