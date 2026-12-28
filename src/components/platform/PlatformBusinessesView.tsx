@@ -3,6 +3,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import {
   Bike,
+  BookOpenText,
   Building2,
   CheckCircle2,
   ChevronDown,
@@ -29,6 +30,7 @@ import {
 } from "@/components/platform/PickupPlaces";
 import { useWebsiteCheck, WebsiteCheckField } from "@/components/platform/WebsiteCheck";
 import { PlatformModalShell } from "@/components/platform/PlatformModalShell";
+import { DeveloperGuideModal } from "@/components/platform/DeveloperGuideModal";
 import { BusinessContractCard, ContractPreview } from "@/components/platform/BusinessContract";
 import { BusinessPaymentCard, PaymentSetupFields, payoutProblem, type PaymentSetup } from "@/components/platform/BusinessPaymentCard";
 import { BusinessOrderConnection } from "@/components/platform/BusinessOrderConnection";
@@ -695,6 +697,8 @@ export function PlatformBusinessesView() {
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
   const [adding, setAdding] = useState(false);
+  /** The general guide for any developer. */
+  const [guideOpen, setGuideOpen] = useState(false);
   const [contractFor, setContractFor] = useState<DeliveryBusinessRow | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
 
@@ -846,7 +850,7 @@ export function PlatformBusinessesView() {
             shown on the website.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={() => void load()}
@@ -854,6 +858,13 @@ export function PlatformBusinessesView() {
             aria-label="Refresh"
           >
             <RefreshCw className={cn("size-4", loading && "animate-spin")} />
+          </button>
+          <button
+            type="button"
+            onClick={() => setGuideOpen(true)}
+            className="font-display inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-xs font-bold text-stone-700"
+          >
+            <BookOpenText className="size-4" /> Developer guide
           </button>
           <button
             type="button"
@@ -1171,6 +1182,7 @@ export function PlatformBusinessesView() {
       {contractFor && (
         <ContractPreview business={contractFor} whatsapp={waNumber(contractFor.phone)} onClose={() => setContractFor(null)} />
       )}
+      {guideOpen && <DeveloperGuideModal onClose={() => setGuideOpen(false)} />}
       {adding && <AddBusinessModal onClose={() => setAdding(false)} onCreate={create} />}
     </main>
   );

@@ -62,7 +62,8 @@ export function PickupHubCard({ city = "Accra" }: { city?: string }) {
       </h2>
       <p className="font-body mt-1 text-xs text-stone-500">
         Where businesses bring packed parcels. Riders are alerted when your team
-        ticks a parcel Arrived here.
+        ticks a parcel Arrived here. Also shown on the website under Our
+        locations.
       </p>
       <div className="mt-3 space-y-2">
         <label className="font-body block text-xs text-stone-500">

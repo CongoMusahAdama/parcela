@@ -113,6 +113,8 @@ export const ACCRA_PLACES = ACCRA_ZONES.flatMap((z) => z.places);
 const CITY_OF_PLACE = new Map(ACCRA_ZONES.flatMap((z) => z.places.map((p) => [p, z.city] as const)));
 /** The city a zone place belongs to. */
 export const zoneCityOf = (place: string) => CITY_OF_PLACE.get(place);
+/** Far towns (Tarkwa, Axim…): never priced from the city's own prices. */
+const TOWNS = new Set(ACCRA_ZONES.filter((z) => z.group === 'Inter-town').flatMap((z) => z.places));
 
 /** Rough centre of each place [lat, lng], for distances. */
 export const ACCRA_COORDS: Record<string, [number, number]> = {
@@ -399,6 +401,8 @@ function basePriceFor(live: ZonePrices, fromPlace: string, toPlace: string): Ran
   const pickup = zonePlaceOf(fromPlace);
   // Pickup at the city's pickup point, or a place in the city we don't know: the drop-off's price.
   if (!pickup || pickup === CITY_PICKUP[city]) return live[drop] ?? null;
+  // A far town with no price of its own has no zone price: a flat city price must not cover 100 km.
+  if ([pickup, drop].some((p) => TOWNS.has(p) && !live[p])) return null;
   const rule = distanceRule(live, city);
   const km = roadKmBetween(pickup, drop);
   return rule && km != null ? rangeForKm(rule, km) : null;

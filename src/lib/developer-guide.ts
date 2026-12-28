@@ -6,6 +6,7 @@
  */
 import type { DeliveryBusinessRow } from "@/lib/platform-api";
 import { SETUP_LABEL } from "@/lib/business-setup";
+import { areaName, DEFAULT_LOCATIONS, type ParcelaLocation } from "@/lib/locations";
 
 export const PARCELA_SUPPORT_PHONE = "053 635 3665";
 
@@ -29,6 +30,8 @@ export type DeveloperGuide = {
   /** The guide as Markdown, for copying or saving as a .md file. */
   markdown: string;
   fileName: string;
+  /** The PDF cover, when the guide isn't for one business. */
+  cover?: { name: string; subtitle: string };
 };
 
 type Line = string | null;
@@ -63,14 +66,72 @@ function footer() {
   ];
 }
 
-function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date): Line[] {
+/** "Say when it's packed": riders wait for this unless the business has them alerted straight away. */
+function packedStep(b: DeliveryBusinessRow, api: string, general: boolean): Line[] {
+  const collectsAll = b.paymentMode === "business-collects";
+  const call = b.riderCall ?? "at-pickup";
+  if (!general && call === "now" && !collectsAll) return [];
+  const atPickup = general || call === "at-pickup";
+  return [
+    "## Step 4: Say when the order is packed",
+    "",
+    `Riders are **not** alerted when the order is sent. ${b.name[0]!.toUpperCase()}${b.name.slice(1)} packs it first. When it's ready, send:`,
+    "",
+    "```http",
+    `POST ${api}/PD-7K3QX2/packed`,
+    "X-Parcela-Key: <order key>",
+    "```",
+    "",
+    "Reply:",
+    "",
+    "```json",
+    '{ "reference": "PD-7K3QX2", "status": "new", "packedAt": "2026-12-23T10:15:00.000Z", "alreadyPacked": false }',
+    "```",
+    "",
+    atPickup
+      ? "- Where Parcela has a pickup point (Accra and Sekondi-Takoradi), the business then brings the parcel there. Riders are alerted when it arrives. In other cities, riders are alerted as soon as you send this."
+      : "- Riders are alerted as soon as you send this, and collect from the business.",
+    general ? "- Some businesses have riders alerted straight away. They can skip this step: Parcela tells you if that applies." : null,
+    "- Put a **Packed** button on the shop's order screen that sends this.",
+    '- Sending it twice is safe: the second time returns `"alreadyPacked": true`.',
+    "- No website change yet? The shop can also tap the link in the SMS Parcela sends with each order.",
+    "",
+  ];
+}
+
+/** Following an order after it is sent. */
+function statusStep(base: string): Line[] {
+  return [
+    "## Follow an order",
+    "",
+    "The easiest way is to give the customer the `trackUrl` link. To show the status on your own site, read it here. No key is needed, and it has no phone numbers or addresses:",
+    "",
+    "```http",
+    `GET ${base}/api/deliveries/track/PD-7K3QX2`,
+    "```",
+    "",
+    "| `status` | Meaning |",
+    "| --- | --- |",
+    "| `new` | Parcela has the order |",
+    "| `confirmed` | Parcela has confirmed it |",
+    "| `picked_up` | The rider has the parcel |",
+    "| `delivered` | The customer has it |",
+    "| `cancelled` | The delivery was cancelled |",
+    "",
+    "Check when someone opens the order, or every few minutes, not every second: the limit is 30 checks a minute. To change or cancel an order, call Parcela.",
+    "",
+  ];
+}
+
+/** With `general`, the guide fits any business: every option is explained instead of only this one's. */
+function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date, general = false): Line[] {
   const api = `${base}/api/deliveries/incoming`;
   const onePayment = b.paymentMode === "one-payment";
   const collectsAll = b.paymentMode === "business-collects";
   const firstPickup = pickupPlaces(b)[0] ?? "Market Circle";
-  const several = pickupPlaces(b).length > 1;
+  const several = general || pickupPlaces(b).length > 1;
   return [
-    ...header(b, `Parcela delivery: developer guide for ${b.name}`, when),
+    ...(general ? [] : header(b, `Parcela delivery: developer guide for ${b.name}`, when)),
     "## What you are building",
     "",
     `Add **Parcela delivery** as a delivery option on ${b.name}'s checkout. When a customer picks it:`,
@@ -79,7 +140,7 @@ function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date): Line[] 
     "2. When the order is placed, the website's **server** sends it to Parcela.",
     "3. Parcela replies with a tracking number (PD-XXXXXX) and a tracking link. Show these to the customer.",
     "",
-    `Parcela then texts the customer the tracking link, texts ${b.name} a pickup code, and sends a rider. You don't need to do anything else.`,
+    `Parcela then texts the customer the tracking link and texts ${b.name} a pickup code. A rider takes the parcel to the customer once it is ready.`,
     "",
     "## Before you start",
     "",
@@ -107,7 +168,9 @@ function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date): Line[] 
     "- `areas`: places with a set delivery price. Use them for the customer's \"Delivery area\" list. Load them when the page loads, or once a day, not on every keystroke.",
     "- You may let the customer type another place. Parcela still delivers there and confirms the price by SMS.",
     several
-      ? "- `pickupPlaces`: this business ships from more than one place. Send the right one as `pickupArea` in steps 2 and 3."
+      ? general
+        ? "- `pickupPlaces`: where the business ships from. If there is more than one, send the right one as `pickupArea` in steps 2 and 3."
+        : "- `pickupPlaces`: this business ships from more than one place. Send the right one as `pickupArea` in steps 2 and 3."
       : "- `pickupPlaces`: where the rider collects the parcel. You don't need to send it: Parcela uses it for you.",
     "",
     "## Step 2: Show the delivery price",
@@ -125,6 +188,7 @@ function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date): Line[] 
     "",
     "- `size`: `small` (fits in a bag), `medium` (a box) or `large` (a big box). Leave it out for small.",
     several ? "- `pickupArea` (optional): which of their pickup places. Leave it out for the main one." : null,
+    "- `price` is the most the delivery will cost. It can be a little higher in busy hours, so ask again at checkout instead of saving it.",
     "- `price` is `null` when that place has no set price, for example another city. Show \"Delivery price confirmed by SMS\" instead of a number.",
     "- Call this from your server (it needs the key), then pass the price to the page.",
     "",
@@ -150,6 +214,9 @@ function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date): Line[] 
     "| `notes` | No | For the rider, e.g. `Call before you arrive`, up to 480 characters |",
     collectsAll ? null : "| `payChoice` | No | `online`: Parcela texts the customer a payment link. `on-delivery`: the customer pays the rider |",
     several ? "| `pickupArea` | No | Which of their pickup places. Default: the main one |" : null,
+    general
+      ? "| `goodsAmount` | Only for **one payment** | The price of the goods in GHS, e.g. `180`. See Payment below |"
+      : null,
     onePayment
       ? "| `goodsAmount` | Yes, for this business | The price of the goods in GHS, e.g. `180`. Parcela collects goods and delivery together and pays the business |"
       : null,
@@ -184,35 +251,26 @@ function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date): Line[] 
     "",
     "## Payment",
     "",
+    ...(general
+      ? [
+          "Each business chooses one of these with Parcela. Ask which one applies before you build.",
+          "",
+          "| Option | Who the customer pays | What to send |",
+          "| --- | --- | --- |",
+          "| **Delivery fee only** | The website for the goods, Parcela for the delivery | `payChoice`: `online` (Parcela texts a payment link) or `on-delivery`. No `goodsAmount` |",
+          "| **One payment** | Parcela, once, for goods and delivery | Always send `goodsAmount`. Don't also charge for the goods on the website |",
+          "| **Business collects all** | The website, for goods and delivery. The business sends Parcela the delivery fee | Neither `payChoice` nor `goodsAmount` |",
+        ]
+      : [
     collectsAll
       ? `${b.name} uses **business collects all**: the website takes the customer's payment for the goods **and** the delivery fee. ${b.name} then sends Parcela the delivery fee by MoMo. Parcela never asks the customer for money and the rider collects nothing, so don't send \`payChoice\` or \`goodsAmount\`.`
       : onePayment
         ? `${b.name} uses **one payment**: the customer pays Parcela once for the goods and the delivery. Always send \`goodsAmount\`. Don't also charge the customer for the goods on the website, or they will pay twice.`
         : `${b.name} uses **delivery fee only**: the website takes payment for the goods as usual. Parcela collects only the delivery fee, either online (\`payChoice: "online"\`, Parcela texts a payment link) or from the customer at the door (\`"on-delivery"\`). Don't send \`goodsAmount\`.`,
+        ]),
     "",
-    ...(collectsAll
-      ? [
-          "## Step 4: Say when the order is packed",
-          "",
-          `Riders are **not** alerted when the order is sent. ${b.name} packs it first. When it's ready, send:`,
-          "",
-          "```http",
-          `POST ${api}/PD-7K3QX2/packed`,
-          "X-Parcela-Key: <order key>",
-          "```",
-          "",
-          "Reply:",
-          "",
-          "```json",
-          '{ "reference": "PD-7K3QX2", "status": "new", "packedAt": "2026-12-23T10:15:00.000Z", "alreadyPacked": false }',
-          "```",
-          "",
-          "- Put a **Packed, call rider** button on the shop's order screen that sends this.",
-          '- Sending it twice is safe: the second time returns `"alreadyPacked": true`.',
-          "- No website change yet? The shop can also tap the link in the SMS Parcela sends with each order.",
-          "",
-        ]
-      : []),
+    ...packedStep(b, api, general),
+    ...statusStep(base.replace(/\/$/, "")),
     "## Code examples",
     "",
     "### Node.js (server)",
@@ -240,7 +298,7 @@ function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date): Line[] 
     "      dropoffAddress: order.delivery.address,",
     "      item: order.summary,",
     "      notes: order.deliveryNote || undefined,",
-    onePayment ? "      goodsAmount: order.goodsTotal," : null,
+    onePayment ? "      goodsAmount: order.goodsTotal," : general ? "      // goodsAmount: order.goodsTotal, // one payment only" : null,
     collectsAll ? null : "      payChoice: order.paidOnline ? \"online\" : \"on-delivery\",",
     "    }),",
     "  });",
@@ -302,17 +360,33 @@ function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date): Line[] 
     "- [ ] The checkout lists the areas and shows the price (or \"confirmed by SMS\")",
     "- [ ] One test order sent, with your own phone number as the customer. Parcela sees it in Deliveries and cancels it",
     "- [ ] The confirmation page and email show the PD- number and tracking link",
-    collectsAll ? "- [ ] The shop has a **Packed, call rider** button (or knows to tap the SMS link)" : null,
+    general || collectsAll || b.riderCall !== "now" ? "- [ ] The shop has a **Packed** button (or knows to tap the SMS link)" : null,
     "- [ ] Errors are shown or retried, never silently dropped",
     "- [ ] Tell Parcela you're ready. We go live together",
+    "",
+    ...(general ? [] : footer()),
+  ];
+}
+
+function storeGuide(b: DeliveryBusinessRow, when: Date, general = false): Line[] {
+  if (general) return storeSteps(b);
+  return [
+    ...header(b, `Parcela delivery: store setup guide for ${b.name}`, when),
+    ...storeSteps(b),
+    ...packingSection(b),
+    "## Before going live",
+    "",
+    "- [ ] The delivery option's name contains **Parcela**",
+    "- [ ] The webhook is on, for new orders only, with the private link",
+    "- [ ] Checkout asks for a phone number",
+    "- [ ] One test order placed with Parcela delivery. Parcela sees it and cancels it",
     "",
     ...footer(),
   ];
 }
 
-function storeGuide(b: DeliveryBusinessRow, when: Date): Line[] {
+function storeSteps(b: DeliveryBusinessRow): Line[] {
   return [
-    ...header(b, `Parcela delivery: store setup guide for ${b.name}`, when),
     "## How it works",
     "",
     "1. Add a delivery option called **Parcela delivery** to the store's checkout.",
@@ -347,15 +421,6 @@ function storeGuide(b: DeliveryBusinessRow, when: Date): Line[] {
     "- The items, joined into one line.",
     "- Orders are matched by order number, so a webhook sent twice doesn't book twice.",
     "",
-    ...packingSection(b),
-    "## Before going live",
-    "",
-    "- [ ] The delivery option's name contains **Parcela**",
-    "- [ ] The webhook is on, for new orders only, with the private link",
-    "- [ ] Checkout asks for a phone number",
-    "- [ ] One test order placed with Parcela delivery. Parcela sees it and cancels it",
-    "",
-    ...footer(),
   ];
 }
 
@@ -414,6 +479,55 @@ export function buildDeveloperGuide(b: DeliveryBusinessRow, base: string, when =
     title: lines[0]!.replace(/^# /, ""),
     markdown,
     fileName: `parcela-${forDeveloper ? "developer-guide" : "guide"}-${slug(b.name)}`,
+  };
+}
+
+/** Stands in for the business in the general guide. */
+const ANY_BUSINESS = { name: "the business", area: "Market Circle", pickupPoints: [{ area: "Market Circle" }], setupType: "your-website" } as DeliveryBusinessRow;
+
+/**
+ * One guide for any developer (BigM Technologies or anyone else) connecting any
+ * business: the website API with every option, then Shopify and WooCommerce.
+ */
+export function buildGeneralGuide(base: string, locations: ParcelaLocation[] = DEFAULT_LOCATIONS, when = new Date()): DeveloperGuide {
+  const clean = base.replace(/\/$/, "");
+  // The store part follows the website part, so its headings say which it is.
+  const store = storeGuide(ANY_BUSINESS, when, true).map((l) =>
+    l === "## How it works" ? "## Shopify and WooCommerce: no code needed" : l === "## Before you start" ? "### The private link" : l === "No code is needed." ? null : (l?.replace(/^## (Shopify|WooCommerce|What Parcela reads)/, "### $1") ?? null),
+  );
+  const lines: Line[] = [
+    "# Parcela delivery: developer guide",
+    "",
+    "**For:** Any developer connecting a business  ",
+    "**Works with:** Custom websites and apps, Shopify, WooCommerce  ",
+    `**Prepared:** ${when.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" })}`,
+    "",
+    "## Which part do I need?",
+    "",
+    "| The business has | Use |",
+    "| --- | --- |",
+    "| A custom website or app with its own server | Steps 1 to 4 |",
+    "| A Shopify or WooCommerce store | **Shopify and WooCommerce**, near the end. No code needed |",
+    "| No website (WhatsApp, Instagram) | No developer needed. Ask Parcela for their booking link |",
+    "",
+    "Parcela must add the business first. Then we send you its order key or private link. Each business has its own: never share one between businesses.",
+    "",
+    ...websiteGuide(ANY_BUSINESS, clean, when, true),
+    ...store,
+    "## Parcela pickup points",
+    "",
+    "| City | Place | Address | Phone |",
+    "| --- | --- | --- | --- |",
+    ...locations.map((l) => `| ${l.city} | ${areaName(l)} | ${l.address || "Call for directions"} | ${l.phone || PARCELA_SUPPORT_PHONE} |`),
+    "",
+    ...footer(),
+  ];
+  return {
+    forDeveloper: true,
+    title: "Parcela delivery: developer guide",
+    markdown: lines.filter((l): l is string => l !== null).join("\n"),
+    fileName: "parcela-developer-guide",
+    cover: { name: "Connect to Parcela delivery", subtitle: "For developers adding Parcela to a website, app or online store" },
   };
 }
 

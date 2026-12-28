@@ -106,6 +106,8 @@ export function PlatformAccraZonesView() {
   const [zoneFilter, setZoneFilter] = useState<string>("all");
   const [query, setQuery] = useState("");
   const [missingOnly, setMissingOnly] = useState(false);
+  /** One price for every Sekondi-Takoradi place (not the nearby towns). */
+  const [flat, setFlat] = useState({ low: "30", high: "65" });
   /** Priced places opened with Edit (a saved price is locked until then). */
   const [editing, setEditing] = useState<Set<string>>(new Set());
   const [calcFrom, setCalcFrom] = useState("Madina");
@@ -196,12 +198,26 @@ export function PlatformAccraZonesView() {
   const km = (place: string) => roadKmBetween(data.coords, pickup, place);
 
   const calcKm = roadKmBetween(data.coords, from, to);
+  /** Far towns are never priced from the city's own prices. */
+  const towns = cityZones
+    .filter((z) => z.group === "Inter-town")
+    .flatMap((z) => z.places);
+  const flatPlaces = places.filter((p) => !towns.includes(p));
+  const flatRange = toPrices({ all: flat }).all;
+  const flatDone =
+    Boolean(flatRange) &&
+    flatPlaces.every(
+      (p) => prices[p]?.[0] === flatRange[0] && prices[p]?.[1] === flatRange[1],
+    );
+  const townNoPrice = [from, to].some((p) => towns.includes(p) && !prices[p]);
   const calcRange: Range | null =
     from === pickup
       ? (prices[to] ?? null)
-      : rule && calcKm != null
-        ? rangeForKm(rule, calcKm)
-        : null;
+      : townNoPrice
+        ? null
+        : rule && calcKm != null
+          ? rangeForKm(rule, calcKm)
+          : null;
 
   function setBox(place: string, side: "low" | "high", value: string) {
     const t = value.replace(/[^0-9.]/g, "");
@@ -213,6 +229,16 @@ export function PlatformAccraZonesView() {
         next.high = t;
       return { ...d, [place]: next };
     });
+  }
+
+  function applyFlat() {
+    if (!flatRange) return;
+    const box = { low: String(flatRange[0]), high: String(flatRange[1]) };
+    setDraft((d) => ({
+      ...d,
+      ...Object.fromEntries(flatPlaces.map((p) => [p, { ...box }])),
+    }));
+    setEditing(new Set());
   }
 
   async function save(publish: boolean) {
@@ -430,6 +456,51 @@ export function PlatformAccraZonesView() {
             No price yet ({total - priced})
           </button>
         </div>
+      )}
+
+      {city === "sekondi-takoradi" && hasZones && (
+        <section className="flex flex-col gap-3 rounded-2xl border border-stone-200 bg-white p-4 shadow-sm sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <h2 className="font-display text-base font-bold text-stone-900">
+              One price for all {cityName}
+            </h2>
+            <p className="font-body mt-0.5 text-xs text-stone-500">
+              Fills all {flatPlaces.length} places in the city. Nearby towns
+              keep their own prices.
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            {(["low", "high"] as const).map((side) => (
+              <label
+                key={side}
+                className="flex h-11 min-w-0 flex-1 items-center gap-1 rounded-xl border border-stone-200 bg-white px-3 focus-within:border-stone-500 sm:w-32 sm:flex-none"
+              >
+                <span className="font-body shrink-0 text-[11px] text-stone-500">
+                  {side === "low" ? "Low" : "High"} GH₵
+                </span>
+                <input
+                  value={flat[side]}
+                  inputMode="decimal"
+                  aria-label={`${side === "low" ? "Lowest" : "Highest"} price for all ${cityName}`}
+                  onChange={(e) => {
+                    const v = e.target.value.replace(/[^0-9.]/g, "");
+                    setFlat((f) => ({ ...f, [side]: v }));
+                  }}
+                  className="font-display h-full w-full min-w-0 bg-transparent text-right text-base font-bold text-stone-900 outline-none sm:text-sm"
+                />
+              </label>
+            ))}
+            <button
+              type="button"
+              disabled={!flatRange || flatDone}
+              onClick={applyFlat}
+              className="font-display inline-flex h-11 w-full items-center justify-center gap-1.5 rounded-xl bg-[#133f3e] px-4 text-sm font-bold text-white disabled:opacity-50 sm:w-auto"
+            >
+              <Check className="size-4" />{" "}
+              {flatDone ? "Applied" : "Apply to all places"}
+            </button>
+          </div>
+        </section>
       )}
 
       {!hasZones ? (
@@ -780,9 +851,11 @@ export function PlatformAccraZonesView() {
                 {calcKm != null && `≈ ${calcKm} km by road. `}
                 {from === pickup
                   ? "The price set above."
-                  : rule
-                    ? `Rule: GH₵ ${rule.low.base} + ${rule.low.perKm} per km (low), GH₵ ${rule.high.base} + ${rule.high.perKm} per km (high), rounded to 5.`
-                    : "Add some prices above first."}
+                  : townNoPrice
+                    ? "Nearby towns need their own price above first."
+                    : rule
+                      ? `Rule: GH₵ ${rule.low.base} + ${rule.low.perKm} per km (low), GH₵ ${rule.high.base} + ${rule.high.perKm} per km (high), rounded to 5.`
+                      : "Add some prices above first."}
               </p>
               {calcRange && busyNow.on && busyNow.windows.length > 0 && (
                 <p className="font-body mt-1.5 text-xs font-semibold text-amber-800">

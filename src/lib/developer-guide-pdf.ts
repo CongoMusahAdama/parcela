@@ -108,7 +108,7 @@ function runs(text: string, base: Style = "normal"): Run[] {
   return out;
 }
 
-export async function buildGuidePdf(guide: DeveloperGuide, business: DeliveryBusinessRow): Promise<JsPDF> {
+export async function buildGuidePdf(guide: DeveloperGuide, business?: DeliveryBusinessRow): Promise<JsPDF> {
   const { jsPDF } = await import("jspdf");
   const doc = new jsPDF({ unit: "mm", format: "a4", compress: true });
   doc.setProperties({ title: latin(guide.title), subject: "Parcela delivery", author: "Parcela", creator: "Parcela" });
@@ -256,15 +256,17 @@ export async function buildGuidePdf(guide: DeveloperGuide, business: DeliveryBus
   doc.text(guide.forDeveloper ? "DEVELOPER GUIDE" : "SETUP GUIDE", X, 36, { charSpace: 0.9 });
   doc.setTextColor(255, 255, 255);
   doc.setFontSize(21);
-  const name = doc.splitTextToSize(latin(business.name), W) as string[];
+  const name = doc.splitTextToSize(latin(guide.cover?.name ?? business?.name ?? guide.title), W) as string[];
   doc.text(name[0] ?? "", X, 45);
   doc.setFont("helvetica", "normal");
   doc.setFontSize(10.5);
   doc.setTextColor(214, 238, 209);
   doc.text(
-    business.setupType === "your-website"
+    guide.cover
+      ? guide.cover.subtitle
+      : business?.setupType === "your-website"
       ? "Connect the website checkout to Parcela delivery"
-      : business.setupType === "shopify-woocommerce"
+      : business?.setupType === "shopify-woocommerce"
         ? "Connect the Shopify or WooCommerce store to Parcela delivery"
         : "How to send your orders to Parcela",
     X,
@@ -340,7 +342,7 @@ export async function buildGuidePdf(guide: DeveloperGuide, business: DeliveryBus
         break;
       }
       case "h3":
-        ensure(18);
+        ensure(next?.type === "code" ? 42 : 18);
         y += 2.5;
         richText(b.text, X, W, 10.5, 5.4, MID, "bold");
         y += 1.2;
@@ -488,7 +490,7 @@ export async function buildGuidePdf(guide: DeveloperGuide, business: DeliveryBus
     doc.setFont("helvetica", "normal");
     doc.setFontSize(7.5);
     doc.setTextColor(...MUTED);
-    doc.text(latin(`Parcela · ${guide.forDeveloper ? "Developer guide" : "Setup guide"} · ${business.name}`), X, PAGE_H - 9.5);
+    doc.text(latin(`Parcela · ${guide.forDeveloper ? "Developer guide" : "Setup guide"}${business ? ` · ${business.name}` : ""}`), X, PAGE_H - 9.5);
     doc.text(`${PARCELA_SUPPORT_PHONE} · useparcela.com     Page ${n} of ${pages}`, PAGE_W - X, PAGE_H - 9.5, { align: "right" });
   }
   return doc;

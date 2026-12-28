@@ -63,6 +63,14 @@ export class PublicDeliveriesController {
     return this.deliveries.getPricing();
   }
 
+  /** Parcela's pickup points, for "Our locations" on the website. */
+  @Get('locations')
+  @Throttle({ default: { limit: 60, ttl: 60_000 } })
+  @SkipThrottle({ auth: true })
+  locations() {
+    return this.deliveries.locations();
+  }
+
   /** The business's "Packed" page (/packed/TOKEN), from the link in its order SMS. */
   @Get('packed/:token')
   @Throttle({ default: { limit: 30, ttl: 60_000 } })

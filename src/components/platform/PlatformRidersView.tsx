@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Bike,
   Eye,
+  FileSignature,
   IdCard,
   Loader2,
   MessageCircle,
@@ -39,6 +40,8 @@ import {
   deleteRiderApi,
 } from "@/lib/platform-api";
 import { RiderFormModal, type RiderFormResult } from "@/components/platform/AdminRiderForm";
+import { LetterPreview } from "@/components/platform/BusinessContract";
+import { buildRiderAgreement } from "@/lib/rider-agreement";
 import { RiderApplication } from "@/components/platform/RiderApplication";
 import { RiderWalletPanel } from "@/components/platform/RiderWalletPanel";
 import { formatPlatformWhen } from "@/lib/platform-demo";
@@ -115,6 +118,7 @@ function ProfileModal({
   onSendLogin,
   onMomo,
   onDownload,
+  onAgreement,
   onDelete,
   onClose,
 }: {
@@ -127,6 +131,7 @@ function ProfileModal({
   onSendLogin: () => void;
   onMomo: (decision: "approve" | "decline") => void;
   onDownload: () => void;
+  onAgreement: () => void;
   onDelete: () => void;
   onClose: () => void;
 }) {
@@ -244,7 +249,10 @@ function ProfileModal({
         <b className="font-display">Rider terms:</b>{" "}
         {rider.termsAcceptedAt
           ? `accepted ${formatPlatformWhen(rider.termsAcceptedAt)} (version ${rider.termsVersion ?? "?"})`
-          : "not accepted yet. The app asks them to accept before their first order."}
+          : "not accepted yet. The app asks them to accept before their first order."}{" "}
+        <button type="button" onClick={onAgreement} className="font-display inline-flex items-center gap-1 font-bold text-[#1f7a6c] underline">
+          <FileSignature className="size-3.5" /> Agreement to print and sign
+        </button>
       </p>
       {canApprove && (
         <label className="font-body mb-4 flex cursor-pointer items-start gap-2.5 rounded-xl bg-emerald-50 px-3 py-2.5 text-xs text-emerald-950 ring-1 ring-emerald-200">
@@ -407,6 +415,8 @@ export function PlatformRidersView() {
   const [editing, setEditing] = useState<DeliveryRiderRow | "new" | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [printing, setPrinting] = useState<DeliveryRiderRow[]>([]);
+  /** The rider agreement on screen: a rider's own, or a blank one. */
+  const [agreementFor, setAgreementFor] = useState<DeliveryRiderRow | "blank" | null>(null);
 
   const sample = sampleRows !== null;
   const rows = sampleRows ?? liveRows;
@@ -714,7 +724,7 @@ export function PlatformRidersView() {
             card so businesses know they are from us.
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <button
             type="button"
             onClick={() => void load()}
@@ -730,6 +740,13 @@ export function PlatformRidersView() {
             className="font-display inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-xs font-bold text-stone-700 disabled:opacity-50"
           >
             <Printer className="size-4" /> Print all cards
+          </button>
+          <button
+            type="button"
+            onClick={() => setAgreementFor("blank")}
+            className="font-display inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-xs font-bold text-stone-700"
+          >
+            <FileSignature className="size-4" /> Blank agreement
           </button>
           <button
             type="button"
@@ -993,6 +1010,7 @@ export function PlatformRidersView() {
           onSendLogin={() => void sendLogin(viewing)}
           onMomo={(d) => void decideMomo(viewing, d)}
           onDownload={() => void downloadCard(viewing)}
+          onAgreement={() => setAgreementFor(viewing)}
           onDelete={() => void removeRider(viewing)}
           onClose={() => setViewId(null)}
         />
@@ -1003,6 +1021,19 @@ export function PlatformRidersView() {
           rider={editing === "new" ? undefined : editing}
           onClose={() => setEditing(null)}
           onSubmit={submitForm}
+        />
+      )}
+      {agreementFor && (
+        <LetterPreview
+          title={agreementFor === "blank" ? "Blank rider agreement" : agreementFor.name}
+          build={() => buildRiderAgreement(agreementFor === "blank" ? undefined : agreementFor)}
+          whatsapp={agreementFor === "blank" ? undefined : waNumber(agreementFor.phone)}
+          message={
+            agreementFor === "blank"
+              ? undefined
+              : `Hello ${agreementFor.name}, here is your Parcela rider agreement. Please read it. You and your guarantor sign the last page, then bring it back to us.`
+          }
+          onClose={() => setAgreementFor(null)}
         />
       )}
       <RiderCardPrintSheet riders={printing} />

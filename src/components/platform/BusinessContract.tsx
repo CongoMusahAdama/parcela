@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Download, Eye, FileSignature, Loader2, MessageCircle } from "lucide-react";
+import { Download, Eye, FileSignature, Loader2, MessageCircle, Printer } from "lucide-react";
 import { PlatformModalShell } from "@/components/platform/PlatformModalShell";
 import { buildBusinessContract, downloadFile } from "@/lib/business-contract";
 import type { DeliveryBusinessRow } from "@/lib/platform-api";
@@ -38,7 +38,7 @@ async function renderPages(file: File): Promise<string[]> {
   }
 }
 
-/** The finished contract on screen, to read before downloading or sending it. */
+/** A business's finished contract. */
 export function ContractPreview({
   business,
   whatsapp,
@@ -48,18 +48,44 @@ export function ContractPreview({
   whatsapp: string;
   onClose: () => void;
 }) {
+  return (
+    <LetterPreview
+      title={business.name}
+      build={() => buildBusinessContract(business)}
+      whatsapp={whatsapp}
+      message={`Hello ${business.contactName ?? business.name}, here is your Parcela delivery agreement. Please read it, sign the last page and send it back to us.`}
+      onClose={onClose}
+    />
+  );
+}
+
+/** A finished agreement on screen, to read before printing, downloading or sending it. */
+export function LetterPreview({
+  title,
+  build,
+  whatsapp,
+  message,
+  onClose,
+}: {
+  title: string;
+  build: () => Promise<File>;
+  /** With a number, the letter can be sent on WhatsApp. */
+  whatsapp?: string;
+  message?: string;
+  onClose: () => void;
+}) {
   const [file, setFile] = useState<File | null>(null);
   const [pages, setPages] = useState<string[] | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
   // The contract as it was when opened: what they read is what they download.
-  const opened = useRef(business);
+  const opened = useRef(build);
 
   useEffect(() => {
     let open = true;
     void (async () => {
       try {
-        const made = await buildBusinessContract(opened.current);
+        const made = await opened.current();
         if (!open) return;
         setFile(made);
         const drawn = await renderPages(made).catch(() => null);
@@ -77,7 +103,7 @@ export function ContractPreview({
 
   async function send() {
     if (!file) return;
-    const text = `Hello ${business.contactName ?? business.name}, here is your Parcela delivery agreement. Please read it, sign the last page and send it back to us.`;
+    const text = message ?? "";
     const share = canShareFiles();
     if (!share) window.open(`https://wa.me/${whatsapp}?text=${encodeURIComponent(text)}`, "_blank", "noopener");
     setSending(true);
@@ -97,17 +123,30 @@ export function ContractPreview({
     }
   }
 
+  /** Opens the PDF in its own tab, where the browser's Print button is. */
+  function print() {
+    if (!file) return;
+    const url = URL.createObjectURL(file);
+    if (!window.open(url, "_blank")) downloadFile(file);
+    setTimeout(() => URL.revokeObjectURL(url), 10 * 60_000);
+  }
+
   return (
     <PlatformModalShell
       onClose={onClose}
       eyebrow="Contract"
-      title={business.name}
-      subtitle="Read it through before you download or send it."
+      title={title}
+      subtitle="Read it through before you print, download or send it."
       maxWidthClass="max-w-3xl"
       footer={
         <div className="grid grid-cols-2 gap-2 sm:flex sm:justify-end">
-          <button type="button" disabled={!file || sending} onClick={() => void send()} className={`${button} bg-white text-emerald-800 ring-1 ring-emerald-200 hover:bg-emerald-50`}>
-            {sending ? <Loader2 className="size-3.5 animate-spin" /> : <MessageCircle className="size-3.5" />} Send on WhatsApp
+          {whatsapp && (
+            <button type="button" disabled={!file || sending} onClick={() => void send()} className={`${button} bg-white text-emerald-800 ring-1 ring-emerald-200 hover:bg-emerald-50`}>
+              {sending ? <Loader2 className="size-3.5 animate-spin" /> : <MessageCircle className="size-3.5" />} Send on WhatsApp
+            </button>
+          )}
+          <button type="button" disabled={!file} onClick={print} className={`${button} bg-white text-stone-700 ring-1 ring-stone-200 hover:bg-stone-50`}>
+            <Printer className="size-3.5" /> Print
           </button>
           <button type="button" disabled={!file} onClick={() => file && downloadFile(file)} className={`${button} bg-[#1f7a6c] text-white hover:bg-[#133f3e]`}>
             <Download className="size-3.5" /> Download

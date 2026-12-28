@@ -9,6 +9,7 @@ import { AboutSection } from "@/components/home/AboutSection";
 import { HowItWorksSection } from "@/components/home/HowItWorksSection";
 import { LandingHero } from "@/components/home/LandingHero";
 import { LandingFooter } from "@/components/home/LandingFooter";
+import { LocationsSection } from "@/components/home/LocationsSection";
 import { LandingNavbar } from "@/components/home/LandingNavbar";
 import { TrackingSection } from "@/components/home/TrackingSection";
 import { WhoItsForSection } from "@/components/home/WhoItsForSection";
@@ -112,6 +113,8 @@ export function LandingHome() {
         </section>
 
         <AboutSection talkHref={talkToUsWhatsApp} />
+
+        <LocationsSection />
 
         <FaqSection whatsappNumber={WHATSAPP_NUMBER} />
       </main>

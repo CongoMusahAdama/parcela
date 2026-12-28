@@ -1,10 +1,11 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { BookOpenText, Check, Copy, FileCode2, FileDown, Loader2 } from "lucide-react";
 import { PlatformModalShell } from "@/components/platform/PlatformModalShell";
-import { buildDeveloperGuide, guideToHtmlBody, GUIDE_CSS } from "@/lib/developer-guide";
+import { buildDeveloperGuide, buildGeneralGuide, guideToHtmlBody, GUIDE_CSS } from "@/lib/developer-guide";
 import { buildGuidePdf } from "@/lib/developer-guide-pdf";
+import { DEFAULT_LOCATIONS, fetchLocations } from "@/lib/locations";
 import { showValidationAlert } from "@/lib/sweetalert";
 import type { DeliveryBusinessRow } from "@/lib/platform-api";
 import { cn } from "@/lib/utils";
@@ -25,9 +26,24 @@ function download(name: string, type: string, text: string) {
   window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
-/** The guide for whoever connects this business: its developer, or the owner when no developer is needed. */
-export function DeveloperGuideModal({ business, onClose }: { business: DeliveryBusinessRow; onClose: () => void }) {
-  const guide = useMemo(() => buildDeveloperGuide(business, origin()), [business]);
+/**
+ * The guide for whoever connects this business: its developer, or the owner when no
+ * developer is needed. Without a business, the general guide for any developer.
+ */
+export function DeveloperGuideModal({ business, onClose }: { business?: DeliveryBusinessRow; onClose: () => void }) {
+  const [locations, setLocations] = useState(DEFAULT_LOCATIONS);
+  useEffect(() => {
+    if (business) return;
+    let open = true;
+    void fetchLocations().then((l) => open && setLocations(l));
+    return () => {
+      open = false;
+    };
+  }, [business]);
+  const guide = useMemo(
+    () => (business ? buildDeveloperGuide(business, origin()) : buildGeneralGuide(origin(), locations)),
+    [business, locations],
+  );
   const body = useMemo(() => guideToHtmlBody(guide.markdown), [guide]);
   const [copied, setCopied] = useState(false);
   const [making, setMaking] = useState(false);
@@ -48,9 +64,11 @@ export function DeveloperGuideModal({ business, onClose }: { business: DeliveryB
     <PlatformModalShell
       onClose={onClose}
       eyebrow={guide.forDeveloper ? "Developer guide" : "Setup guide"}
-      title={business.name}
+      title={business?.name ?? "For any developer"}
       subtitle={
-        guide.forDeveloper
+        !business
+          ? "Download the PDF and send it to BigM Technologies or any developer. It has no order key: send each business's key separately."
+          : guide.forDeveloper
           ? "Download the PDF and send it to their developer. It has no order key: send the key separately."
           : "No developer needed for this setup type. Send this to the business."
       }

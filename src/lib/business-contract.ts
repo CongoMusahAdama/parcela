@@ -10,7 +10,7 @@ import { WHATSAPP_DISPLAY } from "@/lib/landing-contact";
 
 type Pdf = import("jspdf").jsPDF;
 
-const SIGNATORY = "Congo Musah Adama";
+export const SIGNATORY = "Congo Musah Adama";
 
 const ORDERS_BY: Record<SetupType, string> = {
   "your-website": "The Business’s website checkout",
@@ -26,7 +26,25 @@ type Block =
   | { bullets: string[] }
   | { steps: string[] };
 
-type Section = { title: string; blocks: Block[] };
+export type Section = { title: string; blocks: Block[] };
+
+/** A letter in Parcela's agreement design. */
+export type Letter = {
+  title: string;
+  /** Two short lines at the top right. */
+  strap: [string, string];
+  date: string;
+  intro: string;
+  sections: Section[];
+  /** Said just above the signatures. */
+  closing: string;
+  /** Signature boxes, two to a row. */
+  signers: { heading: string; name: string; role: string }[];
+  /** Text shrinks a little to fit this many pages. */
+  maxPages: number;
+  documentTitle: string;
+  fileName: string;
+};
 
 /** `**bold**` marks bold words. */
 function contractSections(b: DeliveryBusinessRow, pickups: PickupPoint[]): Section[] {
@@ -182,8 +200,7 @@ const WIDTH = RIGHT - LEFT;
 const TOP = 36;
 const BOTTOM = 278;
 
-/** The letter must fit two pages: the first of these that does is used. */
-const MAX_PAGES = 2;
+/** Text sizes, largest first: the first that fits the letter's page limit is used. */
 const DENSITIES = [
   { SIZE: 10, LINE: 5 },
   { SIZE: 9.5, LINE: 4.7 },
@@ -208,7 +225,7 @@ async function fetchBase64(url: string): Promise<string> {
 }
 
 /** The letter's fonts have no ɛ/ɔ, which would silently vanish from a name. */
-const printable = (s: string) =>
+export const printable = (s: string) =>
   s.replace(/ɛ/g, "e").replace(/Ɛ/g, "E").replace(/ɔ/g, "o").replace(/Ɔ/g, "O").replace(/\s+/g, " ").trim();
 
 export function contractFileName(b: Pick<DeliveryBusinessRow, "name">) {
@@ -216,7 +233,32 @@ export function contractFileName(b: Pick<DeliveryBusinessRow, "name">) {
   return `Parcela Agreement - ${name}.pdf`;
 }
 
-export async function buildBusinessContract(business: DeliveryBusinessRow, date = new Date()): Promise<File> {
+export const letterDate = (date: Date) =>
+  date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
+
+export function buildBusinessContract(business: DeliveryBusinessRow, date = new Date()): Promise<File> {
+  const name = printable(business.name);
+  const pickups = business.pickupPoints?.length
+    ? business.pickupPoints
+    : [{ area: business.area, address: business.address ?? "" }];
+  return buildLetter({
+    title: "Delivery Service Agreement",
+    strap: ["Pickup & Delivery", "for Businesses"],
+    date: letterDate(date),
+    intro: `This letter sets out the terms agreed between **Parcela** and **${name}** (the Business) for picking up and delivering the Business’s parcels to its customers.`,
+    sections: contractSections(business, pickups),
+    closing: "By signing below, both parties agree to the terms in this letter.",
+    signers: [
+      { heading: "For Parcela", name: SIGNATORY, role: "For Parcela" },
+      { heading: `For ${name}`, name: "Name: ______________________", role: "For the Business" },
+    ],
+    maxPages: 2,
+    documentTitle: `Delivery Service Agreement – ${name}`,
+    fileName: contractFileName(business),
+  });
+}
+
+export async function buildLetter(letter: Letter): Promise<File> {
   const [{ jsPDF }, icon, ...fonts] = await Promise.all([
     import("jspdf"),
     fetchBase64("/icons/icon-192.png"),
@@ -224,21 +266,20 @@ export async function buildBusinessContract(business: DeliveryBusinessRow, date 
   ]);
   const draw = (density: (typeof DENSITIES)[number]) => {
     const pdf: Pdf = new jsPDF({ unit: "mm", format: "a4", compress: true });
-    drawContract(pdf, business, date, icon, fonts, density);
+    drawLetter(pdf, letter, icon, fonts, density);
     return pdf;
   };
   let pdf = draw(DENSITIES[0]);
   for (const density of DENSITIES.slice(1)) {
-    if (pdf.getNumberOfPages() <= MAX_PAGES) break;
+    if (pdf.getNumberOfPages() <= letter.maxPages) break;
     pdf = draw(density);
   }
-  return new File([pdf.output("blob")], contractFileName(business), { type: "application/pdf" });
+  return new File([pdf.output("blob")], letter.fileName, { type: "application/pdf" });
 }
 
-function drawContract(
+function drawLetter(
   pdf: Pdf,
-  business: DeliveryBusinessRow,
-  date: Date,
+  letter: Letter,
   icon: string,
   fonts: string[],
   { SIZE, LINE }: (typeof DENSITIES)[number],
@@ -275,7 +316,7 @@ function drawContract(
     pdf.setFillColor(FOREST);
     pdf.rect(134, 13, 61, 6.6, "F");
     ink(8.5, MUTED);
-    pdf.text(["Pickup & Delivery", "for Businesses"], RIGHT, 25, { align: "right", lineHeightFactor: 1.5 });
+    pdf.text(letter.strap, RIGHT, 25, { align: "right", lineHeightFactor: 1.5 });
   };
 
   let y = TOP;
@@ -324,22 +365,15 @@ function drawContract(
     }
   };
 
-  const name = printable(business.name);
-  const pickups = business.pickupPoints?.length
-    ? business.pickupPoints
-    : [{ area: business.area, address: business.address ?? "" }];
-
   header();
   kicker("Agreement letter", LEFT, y);
   y += 8.5;
   ink(19, INK, true);
-  pdf.text("Delivery Service Agreement", LEFT, y);
+  pdf.text(letter.title, LEFT, y);
   ink(10, INK, true);
-  pdf.text(date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" }), RIGHT, y, { align: "right" });
+  pdf.text(letter.date, RIGHT, y, { align: "right" });
   y += 8.5;
-  paragraph(
-    `This letter sets out the terms agreed between **Parcela** and **${name}** (the Business) for picking up and delivering the Business’s parcels to its customers.`,
-  );
+  paragraph(letter.intro);
 
   /** Height of a block's first piece, so a heading never sits alone at the foot of a page. */
   const firstPiece = (block: Block) => {
@@ -348,7 +382,7 @@ function drawContract(
     return 3 * LINE;
   };
 
-  contractSections(business, pickups).forEach((section, i) => {
+  letter.sections.forEach((section, i) => {
     room(gap(12.5) + firstPiece(section.blocks[0]!));
     y += gap(4.5);
     const number = String(i + 1).padStart(2, "0");
@@ -398,26 +432,25 @@ function drawContract(
     });
   });
 
-  // The closing line and both signatures always stay together.
-  room(LINE + 47);
+  // The closing line and all the signatures always stay together.
+  const signRow = 52;
+  room(wrap(letter.closing, WIDTH).length * LINE + 47 + signRow * (Math.ceil(letter.signers.length / 2) - 1));
   y += gap(3);
-  paragraph("By signing below, both parties agree to the terms in this letter.");
+  paragraph(letter.closing);
   y += 3;
   const column = (WIDTH - 15) / 2;
-  const top = y;
-  [
-    ["Parcela", SIGNATORY, "For Parcela"],
-    [name, "Name: ______________________", "For the Business"],
-  ].forEach(([party, signer, role], i) => {
-    const x = LEFT + i * (column + 15);
+  const start = y;
+  letter.signers.forEach(({ heading, name, role }, i) => {
+    const x = LEFT + (i % 2) * (column + 15);
+    const top = start + Math.floor(i / 2) * signRow;
     ink(8, FOREST, "semi");
-    const title = (pdf.splitTextToSize(`FOR ${party!.toUpperCase()}`, column * 0.75) as string[]).slice(0, 2);
+    const title = (pdf.splitTextToSize(heading.toUpperCase(), column * 0.75) as string[]).slice(0, 2);
     title.forEach((line, l) => kicker(line, x, top + l * 4));
     rule(x, x + column, top + 16, INK, 0.4);
     ink(SIZE, INK, true);
-    pdf.text(signer!, x, top + 21);
+    pdf.text(name, x, top + 21);
     ink(9, MUTED);
-    pdf.text(role!, x, top + 25.5);
+    pdf.text(role, x, top + 25.5);
     rule(x, x + column, top + 34, "#9ca3af", 0.25);
     ink(9, MUTED);
     pdf.text("Date", x, top + 38);
@@ -436,7 +469,7 @@ function drawContract(
     pdf.rect(149, 293.4, 61, 3.6, "F");
   }
 
-  pdf.setProperties({ title: `Delivery Service Agreement – ${name}`, author: "Parcela" });
+  pdf.setProperties({ title: letter.documentTitle, author: "Parcela" });
 }
 
 export function downloadFile(file: File) {

@@ -122,6 +122,11 @@ export class DeliveriesService {
     return { city, area: saved.area?.trim() || fallback, address: saved.address?.trim() ?? '', phone: saved.phone?.trim() ?? '' };
   }
 
+  /** Every city's pickup point, for the website. */
+  locations() {
+    return Promise.all(ZONE_CITIES.map((city) => this.getPickupHub(city)));
+  }
+
   async savePickupHub(input: { city?: string; area?: string; address?: string; phone?: string }, actorEmail: string) {
     const city = input.city && ZONE_CITIES.includes(input.city) ? input.city : 'Accra';
     const clip = (v: unknown, n: number) => (typeof v === 'string' ? v.trim().slice(0, n) : '');

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { PrintTermsButton } from "@/components/ride/PrintTermsButton";
 import { TermsBody } from "@/components/ride/TermsBody";
 
 export const metadata: Metadata = {
@@ -15,6 +16,9 @@ export default function RiderTermsPage() {
         <h1 className="font-display mt-1 text-[1.6rem] font-semibold leading-tight">Rider terms</h1>
         <div className="mt-5">
           <TermsBody />
+        </div>
+        <div className="mt-8">
+          <PrintTermsButton />
         </div>
       </main>
     </div>

@@ -1,4 +1,4 @@
-import { DEFAULT_BUSY, cleanBusy, isBusyNow, cleanZonePrices, distanceRule, rangeForKm, roadKmBetween, zonePlaceOf, zonePriceFor } from './accra-zones';
+import { ACCRA_ZONES, DEFAULT_BUSY, cleanBusy, isBusyNow, cleanZonePrices, distanceRule, rangeForKm, roadKmBetween, zonePlaceOf, zonePriceFor } from './accra-zones';
 
 describe('Accra zone prices', () => {
   it('finds the zone place in what was typed', () => {
@@ -74,5 +74,14 @@ describe('Accra zone prices', () => {
     // Cities don't mix.
     expect(zonePriceFor(live, 'Anaji', 'Spintex, Accra')).toBeNull();
     expect(zonePriceFor(live, 'Kaneshie, Accra', 'Market Circle')).toBeNull();
+  });
+
+  it('one flat Takoradi price covers every pickup in the city, not the far towns', () => {
+    const city = ACCRA_ZONES.filter((z) => z.city === 'Sekondi-Takoradi' && z.group !== 'Inter-town').flatMap((z) => z.places);
+    const live = cleanZonePrices(Object.fromEntries(city.map((p) => [p, [30, 65]])));
+    for (const from of city) for (const to of city) expect(zonePriceFor(live, from, to)).toEqual([30, 65]);
+    expect(zonePriceFor(live, 'Anaji', 'Tarkwa')).toBeNull();
+    expect(zonePriceFor(live, 'Effia', 'Tarkwa')).toBeNull();
+    expect(zonePriceFor(live, 'Tarkwa', 'Market Circle')).toBeNull();
   });
 });
