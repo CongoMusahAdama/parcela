@@ -30,6 +30,7 @@ import {
   type AccraZonesState,
   type BusyHours,
 } from "@/lib/platform-api";
+import { HOME_RANGE } from "@/lib/delivery-pricing";
 import { formatPlatformWhen } from "@/lib/platform-demo";
 import {
   showConfirmDialog,
@@ -69,7 +70,7 @@ const toDraft = (prices: Record<string, Range>): Draft =>
     ]),
   );
 /** Sekondi-Takoradi has one price range for the whole city (GHS). */
-const TAKORADI_RANGE: Range = [30, 65];
+const TAKORADI_RANGE: Range = [...HOME_RANGE];
 /**
  * The saved draft, with the city range filled in for any Sekondi-Takoradi place
  * that has no price yet. Prices already saved are kept, and nearby towns are

@@ -6,7 +6,7 @@ import Link from "next/link";
 import { BOOKING_PATH, whatsappLink } from "@/lib/landing-contact";
 import { Reveal } from "@/components/home/Reveal";
 import { cn } from "@/lib/utils";
-import { currentPricing, routePrice, usePricing, withinAccraOf, type DeliveryPricing } from "@/lib/delivery-pricing";
+import { currentPricing, HOME_RANGE, routePrice, usePricing, withinAccraOf, type DeliveryPricing } from "@/lib/delivery-pricing";
 
 /* ------------------------------------------------------------------------ */
 /* PLACEHOLDER DATA: check the areas and rates below against Parcela's real  */
@@ -100,25 +100,6 @@ export const SIZES = [
 
 export type SizeId = (typeof SIZES)[number]["id"];
 
-/**
- * Sekondi-Takoradi price grid (GH₵) by road distance and parcel size: the
- * starting grid in the rider and payments spec. Keep the cap in step.
- */
-export const DISTANCE_BANDS = [
-  { upToKm: 5, label: "Up to 5 km" },
-  { upToKm: 10, label: "5 to 10 km" },
-  { upToKm: Infinity, label: "Over 10 km" },
-] as const;
-
-export const PRICE_GRID: Record<SizeId, readonly [number, number, number]> = {
-  small: [20, 30, 45],
-  medium: [25, 40, 60],
-  large: [35, 55, 80],
-};
-
-/** No delivery within Sekondi-Takoradi costs more than this (GH₵): the default; admin can change it. */
-export const MAX_PRICE = 80;
-
 /** Straight-line distance × 1.3 is a fair stand-in for road distance. */
 const ROAD_FACTOR = 1.3;
 
@@ -133,20 +114,17 @@ function roadKm(a: (typeof AREAS)[number], b: (typeof AREAS)[number]) {
   return 2 * 6371 * Math.asin(Math.sqrt(h)) * ROAD_FACTOR;
 }
 
-/** Which row of the grid a distance falls in. */
-export const bandFor = (km: number, p: DeliveryPricing = currentPricing()) => (km <= p.bandsKm[0] ? 0 : km <= p.bandsKm[1] ? 1 : 2);
-
 /**
  * Price between two places, or null when we have no set price (we quote it on
- * WhatsApp). Inside Sekondi-Takoradi it is one price from the grid, with `band`
- * its row; between cities it is a range for a standard parcel from Accra.
+ * WhatsApp). Inside Sekondi-Takoradi it is one range for every area and size;
+ * between cities it is a range for a standard parcel from Accra.
  */
 export function estimate(
   fromArea: string,
   toArea: string,
   size: SizeId,
   p: DeliveryPricing = currentPricing(),
-): { km: number | null; band: number | null; low: number; high: number } | null {
+): { km: number | null; low: number; high: number } | null {
   const fromCity = cityOf(fromArea);
   const toCity = cityOf(toArea);
   const from = AREAS.find((a) => a.name === fromArea);
@@ -154,21 +132,19 @@ export function estimate(
   const km = from && to ? roadKm(from, to) : null;
   // A price the team set for this exact route comes first.
   const fixed = routePrice(p, fromArea, toArea, size);
-  if (fixed !== null) return { km, band: null, low: fixed, high: fixed };
+  if (fixed !== null) return { km, low: fixed, high: fixed };
   if (fromCity === "Accra" && toCity === "Accra") {
     const [low, high] = withinAccraOf(p);
-    return { km: null, band: null, low, high };
+    return { km: null, low, high };
   }
   if (fromCity || toCity) {
     // The intercity prices are for a standard parcel sent from Accra.
     if (fromCity !== "Accra" || size === "large") return null;
     const range = AREAS.some((a) => a.name === toArea) ? p.accraToHome : toCity ? p.fromAccra[toCity] : undefined;
-    return range ? { km: null, band: null, low: range[0], high: range[1] } : null;
+    return range ? { km: null, low: range[0], high: range[1] } : null;
   }
   if (km === null) return null;
-  const band = bandFor(km, p);
-  const price = Math.min(p.maxPrice, p.grid[size][band]!);
-  return { km, band, low: price, high: price };
+  return { km, low: HOME_RANGE[0], high: HOME_RANGE[1] };
 }
 
 /* ------------------------------------------------------------------------ */
@@ -201,11 +177,6 @@ export function PricingSection() {
 
   const bookHref = `${BOOKING_PATH}?${new URLSearchParams({ from, to, size }).toString()}`;
 
-  const bands = [
-    `Up to ${pricing.bandsKm[0]} km`,
-    `${pricing.bandsKm[0]} to ${pricing.bandsKm[1]} km`,
-    `Over ${pricing.bandsKm[1]} km`,
-  ];
   // Prices from Accra: inside the city, to our home city, then everywhere else.
   const fromAccra: { label: string; to: string; range?: readonly [number, number] }[] = [
     { label: "Within Accra", to: "Accra", range: withinAccraOf(pricing) },
@@ -228,8 +199,8 @@ export function PricingSection() {
             Know the price before you book
           </h2>
           <p className="font-body mt-4 max-w-xl text-sm leading-relaxed text-white/75 sm:text-base">
-            Choose where the parcel starts and where it is going. Within {SERVICE_CITY}, you never pay more than
-            GH₵ {pricing.maxPrice}.
+            Choose where the parcel starts and where it is going. Within {SERVICE_CITY}, a delivery costs
+            GH₵ {HOME_RANGE[0]} to {HOME_RANGE[1]}.
           </p>
         </Reveal>
 
@@ -320,45 +291,18 @@ export function PricingSection() {
         <div className="mt-14 grid gap-12 sm:mt-20 lg:grid-cols-2 lg:gap-16">
           <Reveal>
             <h3 className="font-display text-xl font-medium sm:text-2xl">Within {SERVICE_CITY}</h3>
-            <p className="font-body mt-1.5 text-sm text-white/70">Priced by distance and parcel size, in GH₵.</p>
-            <table className="mt-5 w-full table-fixed text-left tabular-nums">
-              <thead>
-                <tr className="border-b border-white/25">
-                  <th scope="col" className="font-body w-[37%] pb-3 text-sm font-normal text-white/70">
-                    Distance
-                  </th>
-                  {SIZES.map((s) => (
-                    <th key={s.id} scope="col" className="font-body pb-3 text-center text-sm font-normal text-white/70">
-                      {s.label}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {bands.map((label, band) => (
-                  <tr key={label} className="border-b border-white/12">
-                    <th scope="row" className="font-display py-2 text-[15px] font-medium sm:text-base">
-                      {label}
-                    </th>
-                    {SIZES.map((s) => (
-                      <td key={s.id} className="py-2 text-center">
-                        <span
-                          className={cn(
-                            "font-display inline-flex h-11 min-w-14 items-center justify-center rounded-lg px-2 text-lg font-medium transition-colors",
-                            result?.band === band && size === s.id && "bg-leaf text-ink",
-                          )}
-                        >
-                          {Math.min(pricing.maxPrice, pricing.grid[s.id][band]!)}
-                        </span>
-                      </td>
-                    ))}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <p className="font-body mt-5 text-sm leading-relaxed text-white/70">
-              We cover {AREAS.slice(0, -1).map((a) => a.name).join(", ")} and {AREAS[AREAS.length - 1]!.name}.
+            <p className="font-body mt-1.5 text-sm text-white/70">For any parcel size, in GH₵.</p>
+            <p className="font-display mt-5 border-t border-white/25 pt-5 text-[clamp(2.5rem,5vw,3.5rem)] font-medium leading-none tracking-[-0.03em] tabular-nums text-leaf">
+              {priceText(HOME_RANGE)}
             </p>
+            <p className="font-body mt-6 text-sm text-white/70">Areas we cover</p>
+            <ul className="mt-2 columns-2 gap-x-8">
+              {AREAS.map((a) => (
+                <li key={a.name} className="font-body break-inside-avoid border-b border-white/12 py-2.5 text-[15px]">
+                  {a.name}
+                </li>
+              ))}
+            </ul>
           </Reveal>
 
           <Reveal delay={1}>

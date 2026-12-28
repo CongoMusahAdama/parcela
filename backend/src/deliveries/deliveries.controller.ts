@@ -508,7 +508,8 @@ export class IncomingOrdersController {
     );
     await this.businesses.markOrderReceived(business.businessId);
     // The pickup code is not returned: it goes to the business by SMS only.
-    return { reference: order.reference, trackUrl: order.trackUrl, status: order.status };
+    // payUrl: where the shop sends a customer who chose to pay online, or null.
+    return { reference: order.reference, trackUrl: order.trackUrl, status: order.status, payUrl: order.payUrl };
   }
 
   /**

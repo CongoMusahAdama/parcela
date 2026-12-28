@@ -27,6 +27,8 @@ import {
   type DeliveryStatus,
 } from './delivery-order.schema';
 
+/** How long a shop's booking waits for Paystack before it goes on without a payment page. */
+const CHECKOUT_PAY_WAIT_MS = 8_000;
 const REF_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 /** Parcela's share until the team sets its own on the Revenue page. */
 import { DEFAULT_COMMISSION, WalletService } from './wallet.service';
@@ -194,9 +196,11 @@ export class DeliveriesService {
       alertsSent: 0,
     });
 
-    const row = this.toRow(
-      doc.toObject ? (doc.toObject() as DeliveryRowSource) : (doc as DeliveryRowSource),
-    );
+    const saved = doc.toObject ? (doc.toObject() as DeliveryRowSource) : (doc as DeliveryRowSource);
+    const row = this.toRow(saved);
+    // Before the texts go out: the customer's tracking SMS says they can pay there too.
+    const payUrl = source === 'website' && listed ? await this.checkoutPayUrl(saved, listed.high) : null;
+    if (payUrl) row.payLink = payUrl;
     keepAlive(this.afterCreate(row, doc.packToken)).catch((err) =>
       this.logger.error(`Delivery alerts failed for ${row.reference}: ${String(err)}`),
     );
@@ -206,7 +210,32 @@ export class DeliveriesService {
       pickupCode: row.pickupCode,
       trackUrl: this.trackUrl(row.reference),
       status: row.status,
+      payUrl,
     };
+  }
+
+  /**
+   * The customer chose "pay online" on a shop's own website: Parcela's Paystack page, so the shop
+   * sends them straight there. The amount is the price the checkout showed (see the quote).
+   * null = the old way (the team sets the price, Parcela texts a link). Never stops the booking.
+   */
+  private async checkoutPayUrl(order: DeliveryRowSource, price: number): Promise<string | null> {
+    if (order.payChoice !== 'online' || order.businessCollects || price <= 0) return null;
+    // One payment for goods and delivery, but the shop did not say what the goods cost.
+    if (order.collectGoods && !order.goodsAmount) return null;
+    // With a test key anyone could "pay" with test money and the order would count as paid.
+    if (this.paystack.mode !== 'live') return null;
+    const making = this.createPayLink({ ...order, price }, 'checkout').catch((err) => {
+      this.logger.warn(`Checkout payment for ${order.reference} not ready: ${String(err)}`);
+      return null;
+    });
+    // Shops wait about 15 seconds for us. A late link is still saved, for the tracking page.
+    keepAlive(making).catch(() => undefined);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<null>((resolve) => {
+      timer = setTimeout(() => resolve(null), CHECKOUT_PAY_WAIT_MS);
+    });
+    return Promise.race([making, late]).finally(() => clearTimeout(timer));
   }
 
   /** Stops a flood of fake public bookings (each one texts people and alerts the team). */
@@ -225,7 +254,9 @@ export class DeliveriesService {
   async findExisting(businessId: string, externalRef: string) {
     if (!externalRef) return null;
     const row = await this.orders.findOne({ businessId, externalRef }).lean<DeliveryRowSource | null>();
-    return row ? { reference: row.reference, trackUrl: this.trackUrl(row.reference), status: row.status } : null;
+    if (!row) return null;
+    const canPay = row.payChoice === 'online' && row.paymentStatus !== 'paid' && row.status !== 'cancelled' && !row.businessCollects;
+    return { reference: row.reference, trackUrl: this.trackUrl(row.reference), status: row.status, payUrl: canPay ? (row.payLink ?? null) : null };
   }
 
   async list(limit = 1000) {
@@ -638,9 +669,11 @@ export class DeliveriesService {
     if (current.paymentStatus === 'paid') {
       Object.assign(set, this.split(price, current.commissionPercent ?? DEFAULT_COMMISSION));
     }
-    await this.orders.updateOne({ orderId }, { $set: set });
+    // A link made for another price would charge the wrong amount.
+    const oldLink = Boolean(current.payLink) && current.paymentStatus !== 'paid' && current.price !== price;
+    await this.orders.updateOne({ orderId }, { $set: set, ...(oldLink ? { $unset: { payLink: 1 } } : {}) });
     // The customer chose to pay online: text them the payment link as soon as the price is set.
-    if (current.payChoice === 'online' && current.paymentStatus !== 'paid' && !current.payLink && price > 0 && this.paystack.enabled) {
+    if (current.payChoice === 'online' && current.paymentStatus !== 'paid' && (!current.payLink || oldLink) && price > 0 && this.paystack.enabled) {
       try {
         return await this.sendPayLink(orderId, actorEmail);
       } catch (err) {
@@ -721,20 +754,33 @@ export class DeliveriesService {
       throw new BadRequestException(`The customer paid ${current.businessName}. ${current.businessName} sends Parcela the delivery fee, so the customer pays nothing more.`);
     }
     if (!current.price) throw new BadRequestException('Set the delivery price first.');
+    const url = await this.createPayLink(current, actorEmail);
+    const smsSent = await this.sms.sendSms(
+      current.customerPhone,
+      goodsToCollect(current)
+        ? `Parcela: pay GHS ${amountDue(current)} for your order ${current.reference} from ${current.businessName} (goods GHS ${goodsToCollect(current)} + delivery GHS ${current.price}) by MoMo or card here: ${url}`
+        : `Parcela: pay GHS ${current.price} for your delivery ${current.reference} from ${current.businessName} by MoMo here: ${url}`,
+    );
+    return { ...this.toRow(await this.findRaw(orderId)), smsSent: smsSent && this.sms.enabled };
+  }
+
+  /** Makes the Paystack page for what is owed on an order, and saves it on the order. */
+  private async createPayLink(current: DeliveryRowSource, actorEmail: string) {
     const reference = `${current.reference}-${randomBytes(3).toString('hex')}`;
     // "One payment" orders: Paystack splits it, goods straight to the business.
     const split = goodsToCollect(current) > 0 ? await this.businessPayouts.splitFor(current) : null;
     const link = await this.paystack.createPaymentLink({
       reference,
       amount: amountDue(current),
-      metadata: { kind: 'order', orderId },
+      metadata: { kind: 'order', orderId: current.orderId },
       callbackUrl: this.trackUrl(current.reference),
       ...(split ? { split } : {}),
     });
     await this.orders.updateOne(
-      { orderId },
+      { orderId: current.orderId },
       {
         $set: {
+          price: current.price,
           payLink: link.url,
           payReference: reference,
           updatedBy: actorEmail,
@@ -742,13 +788,7 @@ export class DeliveriesService {
         },
       },
     );
-    const smsSent = await this.sms.sendSms(
-      current.customerPhone,
-      goodsToCollect(current)
-        ? `Parcela: pay GHS ${amountDue(current)} for your order ${current.reference} from ${current.businessName} (goods GHS ${goodsToCollect(current)} + delivery GHS ${current.price}) by MoMo or card here: ${link.url}`
-        : `Parcela: pay GHS ${current.price} for your delivery ${current.reference} from ${current.businessName} by MoMo here: ${link.url}`,
-    );
-    return { ...this.toRow(await this.findRaw(orderId)), smsSent: smsSent && this.sms.enabled };
+    return link.url;
   }
 
   /** Paystack confirmed a customer's payment. Checked again with Paystack before saving. */
@@ -964,7 +1004,7 @@ export class DeliveriesService {
       this.sms.sendSms(
         row.customerPhone,
         `Hi ${firstName(row.customerName)}, ${row.businessName} is sending you a parcel with Parcela. ` +
-          `Tracking code: ${row.reference}. Follow it here: ${link}`,
+          `Tracking code: ${row.reference}. ${row.payLink ? 'Follow it and pay online' : 'Follow it'} here: ${link}`,
       ),
       this.sms.sendSms(
         row.businessPhone,

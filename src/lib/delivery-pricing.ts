@@ -21,6 +21,12 @@ export type DeliveryPricing = {
   fromAccra: Record<string, [number, number]>;
 };
 
+/**
+ * Inside Sekondi-Takoradi: one range for every area and parcel size (GH₵). Same as the
+ * range filled in on the Zone prices page, which the team publishes.
+ */
+export const HOME_RANGE: readonly [number, number] = [30, 65];
+
 /** Used until the live prices load, and if they can't. */
 export const DEFAULT_PRICING: DeliveryPricing = {
   bandsKm: [5, 10],

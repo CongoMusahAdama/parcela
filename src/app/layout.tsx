@@ -33,7 +33,7 @@ export const metadata: Metadata = {
     template: "%s · Parcela",
   },
   description:
-    "Parcela is a delivery service for businesses and online sellers in Ghana. We pick up from your shop or home and deliver to your customer's door, with live tracking. From GHS 20 in Sekondi-Takoradi.",
+    "Parcela is a delivery service for businesses and online sellers in Ghana. We pick up from your shop or home and deliver to your customer's door, with live tracking. From GHS 30 in Sekondi-Takoradi.",
   keywords: [
     "delivery service Ghana",
     "dispatch rider Takoradi",

@@ -6,7 +6,7 @@ import { ArrowRight, Bike, CheckCircle2, Loader2, MapPin, Store } from "lucide-r
 import { LandingFooter } from "@/components/home/LandingFooter";
 import { LandingNavbar } from "@/components/home/LandingNavbar";
 import { estimate, isCity, PlaceOptions, SIZES, type SizeId } from "@/components/home/PricingSection";
-import { usePricing } from "@/lib/delivery-pricing";
+import { HOME_RANGE, usePricing } from "@/lib/delivery-pricing";
 import { apiFetch, ApiError } from "@/lib/api-client";
 import { BOOKING_PATH, WHATSAPP_DISPLAY, whatsappLink } from "@/lib/landing-contact";
 import { cn } from "@/lib/utils";
@@ -138,7 +138,7 @@ export function ShopBookingPage({ slug }: { slug: string }) {
               <Store className="mr-1.5 inline size-4 -translate-y-px text-leaf" />
               Picked up from {shop.name}
               {branches.length === 1 ? `, ${shop.area}.` : ". Choose the branch below."}
-              {branches.every((a) => !isCity(a)) && ` No delivery within Sekondi-Takoradi costs more than GH₵ ${pricing.maxPrice}.`}
+              {branches.every((a) => !isCity(a)) && ` A delivery within Sekondi-Takoradi costs GH₵ ${HOME_RANGE[0]} to ${HOME_RANGE[1]}.`}
             </p>
           )}
         </div>
@@ -336,7 +336,7 @@ export function ShopBookingPage({ slug }: { slug: string }) {
                       <MapPin className="size-4" />
                       {form.dropoffArea || branches.some(isCity)
                         ? "We'll confirm the price before pickup"
-                        : `Up to GH₵ ${pricing.maxPrice} in the city`}
+                        : `GH₵ ${HOME_RANGE[0]} to ${HOME_RANGE[1]} in the city`}
                     </span>
                   )}
                 </p>

@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { ArrowRight, Loader2, MapPin, Plus, Route, Save, Trash2 } from "lucide-react";
 import { AREAS, CITIES, SIZES, estimate, type SizeId } from "@/components/home/PricingSection";
-import { DEFAULT_PRICING, routePrice, setPricing, withinAccraOf, type DeliveryPricing, type RoutePrice } from "@/lib/delivery-pricing";
+import { DEFAULT_PRICING, HOME_RANGE, routePrice, setPricing, withinAccraOf, type DeliveryPricing, type RoutePrice } from "@/lib/delivery-pricing";
 import { fetchDeliveryPricingApi, saveDeliveryPricingApi } from "@/lib/platform-api";
 import { showSuccessAlert, showValidationAlert } from "@/lib/sweetalert";
 import { cn } from "@/lib/utils";
@@ -184,7 +184,7 @@ export function PlatformPricesView() {
             <h2 className="font-display flex items-center gap-2 text-sm font-bold text-stone-900">
               <MapPin className="size-4 text-stone-400" /> Sekondi-Takoradi: price by distance
             </h2>
-            <p className="font-body mt-1 text-xs text-stone-500">Used for any two areas without a route price.</p>
+            <p className="font-body mt-1 text-xs text-stone-500">Only for places with no published zone price. The website shows GH₵ {HOME_RANGE[0]} to {HOME_RANGE[1]} for every area.</p>
             <div className="mt-3 grid grid-cols-2 gap-2 sm:max-w-sm">
               <div>
                 <span className={label}>First band up to (km)</span>

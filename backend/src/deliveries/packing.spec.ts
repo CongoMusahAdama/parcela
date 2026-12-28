@@ -244,6 +244,85 @@ describe('business collects all', () => {
   });
 });
 
+describe('paying Parcela online at a shop checkout', () => {
+  const online = { ...order, payChoice: 'online' as const };
+  const website = { source: 'website', businessId: 'b1', externalRef: '1042' };
+
+  function shop(paymentMode = 'fee-only', mode = 'live') {
+    const s = setup(paymentMode);
+    const made: Doc[] = [];
+    const paystack: Doc = {
+      enabled: true,
+      mode,
+      createPaymentLink: async (input: Doc) => (made.push(input), { url: `https://checkout.paystack.com/${made.length}`, reference: input.reference }),
+    };
+    (s.service as any).paystack = paystack;
+    (s.service as any).businessPayouts = { splitFor: async () => null };
+    (s.service as any).listedPrice = async () => ({ low: 30, high: 45 });
+    return { ...s, made, paystack };
+  }
+
+  it('gives the shop the Paystack page for the price the checkout showed, and texts no payment link', async () => {
+    const { service, orders, made, sms } = shop();
+    const created = await service.create(online, website);
+    await settle();
+    expect(created.payUrl).toBe('https://checkout.paystack.com/1');
+    expect(made).toHaveLength(1);
+    expect(made[0].amount).toBe(45);
+    expect(made[0].metadata).toEqual({ kind: 'order', orderId: orders.rows[0].orderId });
+    expect(orders.rows[0]).toMatchObject({ price: 45, payLink: created.payUrl, payReference: made[0].reference });
+    expect(sms.some((t) => t.includes('checkout.paystack.com'))).toBe(false);
+    expect(sms.some((t) => t.includes('Follow it and pay online here'))).toBe(true);
+
+    // The shop asks again after a lost reply: the same page, until it is paid.
+    expect((await service.findExisting('b1', '1042'))?.payUrl).toBe(created.payUrl);
+    orders.rows[0].paymentStatus = 'paid';
+    expect((await service.findExisting('b1', '1042'))?.payUrl).toBeNull();
+  });
+
+  it('includes the goods for a one-payment business, and waits when their price is missing', async () => {
+    const { service, made } = shop('one-payment');
+    expect((await service.create(online, website)).payUrl).toBeNull();
+    expect(made).toHaveLength(0);
+    await service.create({ ...online, goodsAmount: 180 }, website);
+    expect(made[0].amount).toBe(225);
+  });
+
+  it.each([
+    ['the customer pays the rider', 'fee-only', 'live', order, 'website'],
+    ['the business collects all', 'business-collects', 'live', online, 'website'],
+    ['Paystack is in test mode', 'fee-only', 'test', online, 'website'],
+    ['it is a public booking', 'fee-only', 'live', online, 'book'],
+  ])('makes no payment page when %s', async (_why, paymentMode, mode, dto, source) => {
+    const { service, orders, made } = shop(paymentMode, mode);
+    expect((await service.create(dto, { ...website, source })).payUrl).toBeNull();
+    expect(made).toHaveLength(0);
+    expect(orders.rows[0].price).toBeUndefined();
+  });
+
+  it('still books the order when Paystack fails, and the team can price it as before', async () => {
+    const { service, orders, paystack } = shop();
+    paystack.createPaymentLink = async () => {
+      throw new Error('down');
+    };
+    const created = await service.create(online, website);
+    expect(created.reference).toMatch(/^PD-/);
+    expect(created.payUrl).toBeNull();
+    expect(orders.rows[0].price).toBeUndefined();
+  });
+
+  it('makes a new page when the team changes the price', async () => {
+    const { service, orders, made, sms } = shop();
+    await service.create(online, website);
+    await service.setPrice(orders.rows[0].orderId, 45, 'team');
+    expect(made).toHaveLength(1);
+    await service.setPrice(orders.rows[0].orderId, 35, 'team');
+    expect(made[1].amount).toBe(35);
+    expect(orders.rows[0].payLink).toBe('https://checkout.paystack.com/2');
+    expect(sms.some((t) => t.includes('pay GHS 35') && t.includes('checkout.paystack.com/2'))).toBe(true);
+  });
+});
+
 describe('deleting test orders', () => {
   it('removes the order and its wallet lines, but keeps Paystack-paid ones', async () => {
     const { service, orders } = setup('fee-only');

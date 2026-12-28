@@ -11,7 +11,7 @@ const BUSINESS_JSON = JSON.stringify({
   logo: "https://www.useparcela.com/icons/icon-512.png",
   image: "https://www.useparcela.com/icons/icon-512.png",
   telephone: "+233509154727",
-  priceRange: "GHS 20 to GHS 80",
+  priceRange: "GHS 30 to GHS 110",
   address: {
     "@type": "PostalAddress",
     addressLocality: "Sekondi-Takoradi",
