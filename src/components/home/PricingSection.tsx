@@ -1,9 +1,9 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { ArrowRight, Bike, MapPin } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
+import { ArrowLeftRight, ArrowRight, ChevronDown, Package } from "lucide-react";
 import Link from "next/link";
-import { BOOKING_PATH } from "@/lib/landing-contact";
+import { BOOKING_PATH, whatsappLink } from "@/lib/landing-contact";
 import { Reveal } from "@/components/home/Reveal";
 import { cn } from "@/lib/utils";
 import { currentPricing, routePrice, usePricing, withinAccraOf, type DeliveryPricing } from "@/lib/delivery-pricing";
@@ -174,206 +174,247 @@ export function estimate(
 /* ------------------------------------------------------------------------ */
 
 const selectClass =
-  "font-body h-12 w-full appearance-none rounded-xl border border-white/15 bg-white/5 px-4 text-sm text-white outline-none transition-colors focus:border-leaf focus:ring-2 focus:ring-leaf/20 [&_optgroup]:text-ink [&_option]:text-ink";
+  "font-display h-14 w-full cursor-pointer appearance-none truncate rounded-xl border border-slate-900/12 bg-white pl-4 pr-10 text-base font-medium text-ink outline-none transition-colors hover:border-forest/50 focus:border-forest focus:ring-2 focus:ring-forest/20";
+
+const priceText = ([low, high]: readonly [number, number]) => (high > low ? `${low} – ${high}` : `${low}`);
+
+/** Said beside the price: how far, or what kind of trip. */
+function tripText(from: string, to: string, km: number | null) {
+  if (km !== null) return km >= 1 ? `About ${Number(km.toFixed(1))} km by rider` : "Same area, by rider";
+  const city = cityOf(from);
+  return city !== null && city === cityOf(to) ? "Door to door" : "Between cities, door to door";
+}
 
 /**
- * Where we deliver + price estimate: between areas of Sekondi-Takoradi, and
- * from Accra to other cities. Other routes are quoted on WhatsApp.
+ * What a delivery costs: a calculator for any two places, then the price list
+ * itself. Picking a city in the list fills in the calculator. Every number comes
+ * from the prices the team sets in admin; other routes are quoted on WhatsApp.
  */
 export function PricingSection() {
   const [from, setFrom] = useState<string>("Market Circle");
   const [to, setTo] = useState<string>("Anaji");
   const [size, setSize] = useState<SizeId>("small");
+  const calculator = useRef<HTMLDivElement>(null);
 
   const pricing = usePricing();
   const result = useMemo(() => estimate(from, to, size, pricing), [from, to, size, pricing]);
 
   const bookHref = `${BOOKING_PATH}?${new URLSearchParams({ from, to, size }).toString()}`;
 
-  return (
-    <section id="pricing" className="relative scroll-mt-24 overflow-hidden bg-ink">
-      {/* The rider photo is the section background. It is portrait, so on desktop it covers the left
-          side and fades into ink under the content rather than being stretched across the full width. */}
-      <div className="absolute inset-0 lg:right-auto lg:w-[50%]" aria-hidden>
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src="/landing/pricing-rider.webp"
-          alt=""
-          loading="lazy"
-          className="absolute inset-0 size-full object-cover object-[35%_30%] lg:object-[40%_0%]"
-        />
-        <div className="absolute inset-0 bg-ink/80 lg:hidden" />
-        <div className="absolute inset-0 hidden bg-gradient-to-r from-ink/10 via-ink/70 to-ink lg:block" />
-      </div>
+  const bands = [
+    `Up to ${pricing.bandsKm[0]} km`,
+    `${pricing.bandsKm[0]} to ${pricing.bandsKm[1]} km`,
+    `Over ${pricing.bandsKm[1]} km`,
+  ];
+  // Prices from Accra: inside the city, to our home city, then everywhere else.
+  const fromAccra: { label: string; to: string; range?: readonly [number, number] }[] = [
+    { label: "Within Accra", to: "Accra", range: withinAccraOf(pricing) },
+    { label: SERVICE_CITY, to: "Market Circle", range: pricing.accraToHome },
+    ...CITIES.filter((c) => c.name !== "Accra").map((c) => ({ label: c.name, to: c.name, range: pricing.fromAccra[c.name] })),
+  ];
 
-      <div className="relative mx-auto max-w-6xl px-4 py-14 sm:px-8 sm:py-16 lg:ml-[34%] lg:max-w-none lg:py-14 lg:pl-10 xl:pr-[max(2rem,calc((100vw-80rem)/2))]">
+  function pickFromAccra(place: string) {
+    setFrom("Accra");
+    setTo(place);
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    calculator.current?.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "center" });
+  }
+
+  return (
+    <section id="pricing" className="scroll-mt-16 bg-ink text-white">
+      <div className="mx-auto max-w-6xl px-4 py-16 sm:px-8 sm:py-24">
         <Reveal>
-          <p className="font-body text-xs font-semibold uppercase tracking-[0.14em] text-leaf">
-            Coverage and pricing
-          </p>
-          <h2 className="font-display mt-3 text-[clamp(1.9rem,3.6vw,2.6rem)] font-medium leading-[1.12] tracking-[-0.02em] text-white">
-            Where we deliver, and what it costs
+          <h2 className="font-display text-balance text-[clamp(2rem,4.4vw,3.1rem)] font-medium leading-[1.1] tracking-[-0.02em]">
+            Know the price before you book
           </h2>
-          <p className="font-body mt-3 max-w-xl text-sm leading-relaxed text-white/70 sm:text-base">
-            We&apos;re live in {SERVICE_CITY}, Accra, Kumasi and more cities across Ghana. No delivery
-            within {SERVICE_CITY} costs more than GH₵ {pricing.maxPrice}. Pick two places to see an
-            estimate.
+          <p className="font-body mt-4 max-w-xl text-sm leading-relaxed text-white/75 sm:text-base">
+            Choose where the parcel starts and where it is going. Within {SERVICE_CITY}, you never pay more than
+            GH₵ {pricing.maxPrice}.
           </p>
         </Reveal>
 
-        <div className="mt-7 grid gap-6 lg:grid-cols-2 lg:items-start">
-          <Reveal>
-            <div className="rounded-2xl bg-white p-4 shadow-[0_18px_40px_rgb(0_0_0/0.18)]">
-              <p className="font-display flex items-center gap-2 text-base font-medium text-ink">
-                <span className="relative flex size-2.5">
-                  <span className="absolute inline-flex size-full animate-ping rounded-full bg-leaf opacity-75" />
-                  <span className="relative inline-flex size-2.5 rounded-full bg-forest" />
-                </span>
-                {SERVICE_CITY}
-                <span className="font-body ml-auto rounded-full bg-mint px-2.5 py-0.5 text-[11px] font-semibold uppercase tracking-[0.08em] text-forest">
-                  Live now
-                </span>
-              </p>
-              <ul className="mt-3 flex flex-wrap gap-1.5">
-                {AREAS.map((area) => {
-                  const selected = area.name === from || area.name === to;
-                  return (
-                    <li key={area.name}>
+        {/* Calculator */}
+        <Reveal delay={1} className="mt-9 sm:mt-12">
+          <div ref={calculator} className="grid overflow-hidden rounded-[1.75rem] bg-white text-ink lg:grid-cols-[1.45fr_1fr]">
+            <div className="p-5 sm:p-8 lg:p-10">
+              <div className="grid items-end gap-3 sm:grid-cols-[1fr_auto_1fr]">
+                <PlaceSelect label="Pick up in" value={from} onChange={setFrom} />
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFrom(to);
+                    setTo(from);
+                  }}
+                  aria-label="Swap pick up and delivery"
+                  title="Swap"
+                  className="flex size-11 items-center justify-center justify-self-center rounded-full bg-mint text-forest transition-colors hover:bg-leaf hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest sm:mb-1.5"
+                >
+                  <ArrowLeftRight className="size-4 rotate-90 sm:rotate-0" strokeWidth={2.25} />
+                </button>
+                <PlaceSelect label="Deliver to" value={to} onChange={setTo} />
+              </div>
+
+              <fieldset className="mt-7">
+                <legend className="font-body text-sm text-ink/70">Parcel size</legend>
+                <div className="mt-2 grid gap-2 sm:grid-cols-3">
+                  {SIZES.map((s, i) => {
+                    const on = size === s.id;
+                    return (
                       <button
+                        key={s.id}
                         type="button"
-                        onClick={() => setTo(area.name)}
+                        onClick={() => setSize(s.id)}
+                        aria-pressed={on}
                         className={cn(
-                          "font-body inline-flex items-center gap-1 rounded-full border px-2.5 py-1.5 text-[13px] transition-colors",
-                          selected
-                            ? "border-forest bg-forest text-white"
-                            : "border-slate-900/10 bg-white text-ink hover:border-forest/40",
+                          "flex items-center gap-3 rounded-xl border p-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-forest sm:flex-col sm:items-start sm:gap-2 sm:p-4",
+                          on ? "border-forest bg-mint ring-1 ring-forest" : "border-slate-900/12 hover:border-forest/50",
                         )}
                       >
-                        <MapPin className={cn("size-3", selected ? "text-leaf" : "text-forest")} />
-                        {area.name}
+                        {/* The box grows with the parcel. */}
+                        <span className="flex size-9 shrink-0 items-center justify-center sm:justify-start">
+                          <Package className={cn("text-forest", ["size-5", "size-7", "size-9"][i])} strokeWidth={1.75} aria-hidden />
+                        </span>
+                        <span>
+                          <span className="font-display block text-base font-medium">{s.label}</span>
+                          <span className="font-body block text-[13px] leading-snug text-ink/70">{s.hint}</span>
+                        </span>
                       </button>
-                    </li>
-                  );
-                })}
-              </ul>
+                    );
+                  })}
+                </div>
+              </fieldset>
             </div>
 
-            <p className="font-body mt-5 text-xs font-semibold uppercase tracking-[0.12em] text-white/60">
-              Also live in
+            <div className="flex flex-col bg-leaf p-5 sm:p-8 lg:p-10">
+              <div aria-live="polite">
+                <p className="font-display text-base font-medium leading-snug">
+                  {from === to ? `Within ${from}` : `${from} to ${to}`}
+                </p>
+                {result ? (
+                  <>
+                    <p className="font-display mt-4 whitespace-nowrap text-[clamp(2.75rem,6vw,4rem)] font-medium leading-none tracking-[-0.03em] tabular-nums">
+                      <span className="mr-1.5 text-[0.45em] tracking-normal">GH₵</span>
+                      {priceText([result.low, result.high])}
+                    </p>
+                    <p className="font-body mt-4 text-sm text-ink/80">{tripText(from, to, result.km)}</p>
+                  </>
+                ) : (
+                  <p className="font-display mt-4 text-2xl font-medium leading-snug">We&apos;ll send you the price on WhatsApp</p>
+                )}
+              </div>
+              <div className="mt-8 lg:mt-auto lg:pt-10">
+                <Link
+                  href={bookHref}
+                  className="font-display inline-flex h-14 w-full items-center justify-center gap-2 rounded-full bg-ink text-base font-semibold text-white transition-colors hover:bg-[#0d2f2e] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+                >
+                  Book this delivery
+                  <ArrowRight className="size-4" strokeWidth={2.25} />
+                </Link>
+                <p className="font-body mt-3 text-center text-[13px] text-ink/80">We confirm the exact price before pickup.</p>
+              </div>
+            </div>
+          </div>
+        </Reveal>
+
+        {/* Price list */}
+        <div className="mt-14 grid gap-12 sm:mt-20 lg:grid-cols-2 lg:gap-16">
+          <Reveal>
+            <h3 className="font-display text-xl font-medium sm:text-2xl">Within {SERVICE_CITY}</h3>
+            <p className="font-body mt-1.5 text-sm text-white/70">Priced by distance and parcel size, in GH₵.</p>
+            <table className="mt-5 w-full table-fixed text-left tabular-nums">
+              <thead>
+                <tr className="border-b border-white/25">
+                  <th scope="col" className="font-body w-[37%] pb-3 text-sm font-normal text-white/70">
+                    Distance
+                  </th>
+                  {SIZES.map((s) => (
+                    <th key={s.id} scope="col" className="font-body pb-3 text-center text-sm font-normal text-white/70">
+                      {s.label}
+                    </th>
+                  ))}
+                </tr>
+              </thead>
+              <tbody>
+                {bands.map((label, band) => (
+                  <tr key={label} className="border-b border-white/12">
+                    <th scope="row" className="font-display py-2 text-[15px] font-medium sm:text-base">
+                      {label}
+                    </th>
+                    {SIZES.map((s) => (
+                      <td key={s.id} className="py-2 text-center">
+                        <span
+                          className={cn(
+                            "font-display inline-flex h-11 min-w-14 items-center justify-center rounded-lg px-2 text-lg font-medium transition-colors",
+                            result?.band === band && size === s.id && "bg-leaf text-ink",
+                          )}
+                        >
+                          {Math.min(pricing.maxPrice, pricing.grid[s.id][band]!)}
+                        </span>
+                      </td>
+                    ))}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+            <p className="font-body mt-5 text-sm leading-relaxed text-white/70">
+              We cover {AREAS.slice(0, -1).map((a) => a.name).join(", ")} and {AREAS[AREAS.length - 1]!.name}.
             </p>
-            <ul className="mt-2.5 flex flex-wrap gap-2">
-              {CITIES.map(({ name }) => {
-                const selected = name === from || name === to;
+          </Reveal>
+
+          <Reveal delay={1}>
+            <h3 className="font-display text-xl font-medium sm:text-2xl">From Accra</h3>
+            <p className="font-body mt-1.5 text-sm text-white/70">For a small or medium parcel, in GH₵. Choose a city to book it.</p>
+            <ul className="mt-5 border-t border-white/25 sm:columns-2 sm:gap-x-8">
+              {fromAccra.map((row) => {
+                const on = from === "Accra" && to === row.to;
                 return (
-                  <li key={name}>
+                  <li key={row.label} className="break-inside-avoid border-b border-white/12">
                     <button
                       type="button"
-                      onClick={() => {
-                        // Our set intercity prices start in Accra.
-                        if (name !== "Accra") setFrom("Accra");
-                        setTo(name);
-                      }}
+                      onClick={() => pickFromAccra(row.to)}
+                      aria-pressed={on}
                       className={cn(
-                        "font-body inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-[13px] transition-colors",
-                        selected
-                          ? "border-leaf bg-leaf text-ink"
-                          : "border-white/25 text-white/85 hover:border-leaf/60",
+                        "flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left transition-colors hover:text-leaf focus-visible:outline-2 focus-visible:outline-leaf",
+                        on && "text-leaf",
                       )}
                     >
-                      <MapPin className={cn("size-3.5", !selected && "text-leaf")} />
-                      {name}
+                      <span className="font-body text-[15px]">{row.label}</span>
+                      <span className={cn("font-display whitespace-nowrap tabular-nums", row.range ? "text-base font-medium" : "text-sm text-white/70")}>
+                        {row.range ? priceText(row.range) : "Ask us"}
+                      </span>
                     </button>
                   </li>
                 );
               })}
             </ul>
-            <p className="font-body mt-4 text-xs text-white/60">
-              Place not listed? Message us and we&apos;ll tell you if we can reach it.
-            </p>
-          </Reveal>
-
-          <Reveal delay={1}>
-            <div className="rounded-[1.5rem] bg-[#0d2f2e] p-5 text-white shadow-[0_30px_70px_rgb(0_0_0/0.35)] ring-1 ring-white/10 sm:p-6">
-              <h3 className="font-display text-lg font-medium">Estimate a delivery</h3>
-              <p className="font-body mt-1 text-xs text-white/55">Within {SERVICE_CITY}, or between cities</p>
-
-              <div className="mt-5 grid grid-cols-2 gap-3">
-                <label className="block">
-                  <span className="font-body text-xs text-white/60">Pick up in</span>
-                  <select value={from} onChange={(e) => setFrom(e.target.value)} className={cn(selectClass, "mt-1.5")}>
-                    <PlaceOptions />
-                  </select>
-                </label>
-                <label className="block">
-                  <span className="font-body text-xs text-white/60">Deliver to</span>
-                  <select value={to} onChange={(e) => setTo(e.target.value)} className={cn(selectClass, "mt-1.5")}>
-                    <PlaceOptions />
-                  </select>
-                </label>
-              </div>
-
-              <fieldset className="mt-4">
-                <legend className="font-body text-xs text-white/60">Parcel size</legend>
-                <div className="mt-1.5 grid grid-cols-3 gap-2">
-                  {SIZES.map((s) => (
-                    <button
-                      key={s.id}
-                      type="button"
-                      onClick={() => setSize(s.id)}
-                      aria-pressed={size === s.id}
-                      title={s.hint}
-                      className={cn(
-                        "font-display h-11 rounded-xl border px-2 text-center text-sm font-medium transition-colors",
-                        size === s.id
-                          ? "border-leaf bg-leaf text-ink"
-                          : "border-white/15 bg-white/5 text-white hover:border-white/30",
-                      )}
-                    >
-                      {s.label}
-                    </button>
-                  ))}
-                </div>
-                <p className="font-body mt-1.5 text-[11px] text-white/45">
-                  {SIZES.find((s) => s.id === size)?.hint}
-                </p>
-              </fieldset>
-
-              {result ? (
-                <div className="mt-4 rounded-2xl bg-white/[0.06] p-4" aria-live="polite">
-                  <div className="flex items-center gap-2 text-xs text-white/60">
-                    <Bike className="size-4 text-leaf" />
-                    {result.km === null
-                      ? "Between cities · door to door"
-                      : result.km >= 1
-                        ? `By rider · about ${Math.round(result.km)} km`
-                        : "By rider · same area"}
-                  </div>
-                  <p className="font-display mt-1.5 text-[2rem] font-medium leading-none text-leaf">
-                    GH₵ {result.low}
-                    {result.high > result.low && <span className="text-white/40"> – </span>}
-                    {result.high > result.low && result.high}
-                  </p>
-                  <p className="font-body mt-2 text-xs text-white/50">
-                    Estimate only. We confirm the exact price on WhatsApp before pickup.
-                  </p>
-                </div>
-              ) : (
-                <p className="font-body mt-4 rounded-2xl bg-white/[0.06] p-4 text-sm text-white/75" aria-live="polite">
-                  We&apos;ll quote this route on WhatsApp before pickup.
-                </p>
-              )}
-
-              <Link
-                href={bookHref}
-                className="font-display mt-5 inline-flex h-12 w-full items-center justify-center gap-2 rounded-full bg-leaf text-sm font-semibold text-ink transition-colors hover:bg-[#9be88f]"
+            <p className="font-body mt-5 text-sm leading-relaxed text-white/70">
+              Going somewhere else?{" "}
+              <a
+                href={whatsappLink("Hello Parcela, do you deliver to this place, and how much is it?")}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-leaf underline underline-offset-4"
               >
-                Book this delivery
-                <ArrowRight className="size-4" strokeWidth={2.25} />
-              </Link>
-            </div>
+                Ask us on WhatsApp
+              </a>
+            </p>
           </Reveal>
         </div>
       </div>
     </section>
+  );
+}
+
+function PlaceSelect({ label, value, onChange }: { label: string; value: string; onChange: (v: string) => void }) {
+  return (
+    <label className="block min-w-0">
+      <span className="font-body text-sm text-ink/70">{label}</span>
+      <span className="relative mt-2 block">
+        <select value={value} onChange={(e) => onChange(e.target.value)} className={selectClass}>
+          <PlaceOptions />
+        </select>
+        <ChevronDown className="pointer-events-none absolute right-3.5 top-1/2 size-4 -translate-y-1/2 text-ink/60" aria-hidden />
+      </span>
+    </label>
   );
 }
