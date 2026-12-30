@@ -5,6 +5,10 @@
 /* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/require-await */
 import { Query } from 'mingo';
 import { DeliveriesService } from './deliveries.service';
+import { BusinessPayoutsService } from './business-payouts.service';
+import { businessFee, goodsToSend } from './order-money';
+import { PaystackService } from './paystack.service';
+import { secureUrl } from './website-check';
 
 // The schemas only matter to a real database: skip building them here.
 jest.mock('@nestjs/mongoose', () => {
@@ -320,6 +324,181 @@ describe('paying Parcela online at a shop checkout', () => {
     expect(made[1].amount).toBe(35);
     expect(orders.rows[0].payLink).toBe('https://checkout.paystack.com/2');
     expect(sms.some((t) => t.includes('pay GHS 35') && t.includes('checkout.paystack.com/2'))).toBe(true);
+  });
+});
+
+describe('one payment: fee, split and the paid check', () => {
+  const online = { ...order, payChoice: 'online' as const, goodsAmount: 200 };
+  const website = { source: 'website', businessId: 'b1', externalRef: '7', returnUrl: 'https://shop.test/orders/7' };
+
+  function shop(tx: Doc) {
+    const s = setup('one-payment', 'packed');
+    const made: Doc[] = [];
+    const credited: string[] = [];
+    const verified: string[] = [];
+    (s.service as any).paystack = {
+      enabled: true,
+      mode: 'live',
+      createPaymentLink: async (input: Doc) => (made.push(input), { url: 'https://checkout.paystack.com/x', reference: input.reference }),
+      verify: async (ref: string) => (verified.push(ref), { currency: 'GHS', channel: 'mobile_money', metadata: null, ...tx }),
+    };
+    (s.service as any).businessPayouts = {
+      splitFor: async (o: Doc) => ({ subaccount: 'ACCT_1', parcelaAmount: o.price, businessPaysFee: businessFee(o) > 0 }),
+    };
+    (s.service as any).wallet = { creditDelivery: async (id: string) => void credited.push(id) };
+    (s.service as any).listedPrice = async () => ({ low: 30, high: 30 });
+    return { ...s, made, credited, verified };
+  }
+
+  it('charges the business 1.95% of the whole payment, unless its goods are too cheap to cover it', () => {
+    const o = { collectGoods: true, goodsAmount: 200, price: 30 };
+    expect(businessFee(o)).toBe(4.49);
+    expect(goodsToSend({ ...o, goodsFee: businessFee(o) })).toBe(195.51);
+    expect(businessFee({ ...o, goodsAmount: 1 })).toBe(0);
+    expect(businessFee({ price: 30 })).toBe(0);
+  });
+
+  it('counts the payment when the shop asks, even if Paystack never called us, and frees packing', async () => {
+    const { service, orders, sms, made, verified } = shop({ status: 'success', amount: 23000, fees: 449 });
+    const created = await service.create(online, website);
+    await settle();
+    expect(made[0]).toMatchObject({ amount: 230, callbackUrl: website.returnUrl, split: { subaccount: 'ACCT_1', parcelaAmount: 30, businessPaysFee: true } });
+    expect(sms.some((t) => t.includes('NOT PAID YET'))).toBe(true);
+    expect((await service.track(created.reference)).paid).toBe(true);
+    await settle();
+    expect(orders.rows[0]).toMatchObject({ paymentStatus: 'paid', goodsFee: 4.49, goodsPayout: 'paid', riderShare: 27, parcelaShare: 3 });
+    expect(sms.some((t) => t.includes('PAID. The customer paid GHS 230'))).toBe(true);
+    await service.packForBusiness('b1', created.reference);
+    expect(orders.rows[0].packedAt).toBeTruthy();
+    await service.track(created.reference);
+    expect(verified).toHaveLength(1);
+  });
+
+  it('refuses Packed while the customer has not paid, but lets the team decide', async () => {
+    const { service, orders, verified } = shop({ status: 'abandoned', amount: 23000 });
+    const created = await service.create(online, website);
+    await expect(service.packForBusiness('b1', created.reference)).rejects.toThrow(/not paid yet/);
+    await expect(service.packByToken(orders.rows[0].packToken)).rejects.toThrow(/not paid yet/);
+    expect(verified).toHaveLength(1); // not asked again within 10 seconds
+    await service.markPacked(orders.rows[0].orderId, 'team');
+    expect(orders.rows[0].packedAt).toBeTruthy();
+  });
+
+  it('does not count less money than is owed', async () => {
+    const { service, created } = await (async () => {
+      const s = shop({ status: 'success', amount: 3000, fees: 59 });
+      return { ...s, created: await s.service.create(online, website) };
+    })();
+    expect((await service.track(created.reference)).paid).toBe(false);
+  });
+
+  it('makes payout codes again when the Paystack account changes', async () => {
+    const key = { value: 'sk_live_a' };
+    const paystack = new PaystackService({ get: () => key.value } as any);
+    let n = 0;
+    (paystack as any).createSubaccount = async () => `ACCT_${++n}`;
+    const businesses = fakeModel([
+      { businessId: 'b1', name: 'H', paymentMode: 'one-payment', payoutMethod: 'momo', payoutNetwork: 'MTN', payoutNumber: '0240000000', payoutName: 'H', paystackSubaccount: 'ACCT_old' },
+    ]);
+    const payouts = new BusinessPayoutsService(fakeModel() as any, businesses as any, paystack, { sendToAll: async () => 1 } as any);
+    const o = { businessId: 'b1', price: 30, goodsAmount: 200, collectGoods: true };
+    expect((await payouts.splitFor(o))?.subaccount).toBe('ACCT_1');
+    expect((await payouts.splitFor(o))?.subaccount).toBe('ACCT_1');
+    key.value = 'sk_live_b';
+    expect((await payouts.splitFor(o))?.subaccount).toBe('ACCT_2');
+  });
+
+  it('only accepts public https addresses from shops', () => {
+    expect(secureUrl('https://shop.com/paid')).toBe('https://shop.com/paid');
+    for (const bad of ['http://shop.com', 'https://localhost/x', 'https://127.0.0.1/', 'https://shop.com:8080/', 'shop.com', undefined]) expect(secureUrl(bad)).toBeNull();
+  });
+});
+
+describe('orders on a business website stay with the business until it sends them', () => {
+  const website = { source: 'website', businessId: 'b1', externalRef: '1042' };
+
+  function shop(paymentMode: string, riderCall?: string, tx?: Doc) {
+    const s = setup(paymentMode, riderCall);
+    const team: string[] = [];
+    const svc = s.service as any;
+    svc.push = { ...svc.push, sendToAll: async (p: Doc) => (team.push(p.title), 1) };
+    svc.riders.rows[0].area = 'Cape Coast';
+    svc.teamPhones = () => ['0200000000'];
+    svc.listedPrice = async () => ({ low: 30, high: 30 });
+    svc.businessPayouts = { splitFor: async () => null, payWhenPaid: () => undefined };
+    svc.wallet = { creditDelivery: async () => undefined };
+    svc.paystack = {
+      enabled: true,
+      mode: 'live',
+      createPaymentLink: async (i: Doc) => ({ url: 'https://checkout.paystack.com/x', reference: i.reference }),
+      verify: async () => ({ status: 'success', amount: 21000, currency: 'GHS', channel: 'mobile_money', metadata: null, ...tx }),
+    };
+    const teamTexts = () => s.sms.filter((t) => t.includes('new delivery'));
+    return { ...s, team, teamTexts };
+  }
+
+  it.each(['packed', 'now', undefined])('paying reaches neither the team nor riders; sending does (riders: %s)', async (riderCall) => {
+    const { service, orders, riderPushes, team, teamTexts } = shop('one-payment', riderCall);
+    const paid = { ...order, pickupArea: 'Cape Coast', dropoffArea: 'Cape Coast', payChoice: 'online' as const, goodsAmount: 180 };
+    const { reference } = await service.create(paid, website);
+    await settle();
+    expect((await service.track(reference)).paid).toBe(true);
+    await settle();
+    expect(orders.rows[0].paymentStatus).toBe('paid');
+    expect([team, teamTexts(), riderPushes, await service.openOffers()]).toEqual([[], [], [], []]);
+    expect(await service.listWithBusiness()).toHaveLength(1);
+    expect((await service.track(reference)).sentToParcela).toBe(false);
+
+    await service.packForBusiness('b1', reference);
+    await settle();
+    expect(team).toEqual([`New delivery ${reference}`]);
+    expect(teamTexts()).toHaveLength(1);
+    expect(riderPushes).toEqual([`offer-${reference}`]);
+    expect(await service.listWithBusiness()).toHaveLength(0);
+    expect((await service.track(reference)).sentToParcela).toBe(true);
+
+    // Pressing again alerts nobody twice.
+    await service.packForBusiness('b1', reference);
+    await settle();
+    expect([team.length, riderPushes.length]).toEqual([1, 1]);
+  });
+
+  it('riders still wait for the pickup point after the business sends it', async () => {
+    const { service, orders, riderPushes, team } = shop('fee-only');
+    const { reference } = await service.create({ ...order, pickupArea: 'Spintex, Accra', dropoffArea: 'Osu, Accra' }, website);
+    await service.packForBusiness('b1', reference);
+    await settle();
+    expect(team).toHaveLength(1);
+    expect(riderPushes).toHaveLength(0);
+    await service.markArrived(orders.rows[0].orderId, 'team');
+    await settle();
+    expect(riderPushes).toHaveLength(1);
+  });
+
+  it('offers an order that was packed days after the customer ordered', async () => {
+    const { service, orders } = shop('fee-only', 'packed');
+    const { reference } = await service.create(order, website);
+    orders.rows[0].createdAt = new Date(Date.now() - 5 * 86_400_000);
+    await service.packForBusiness('b1', reference);
+    expect(await service.openOffers()).toHaveLength(1);
+  });
+
+  it('shows the team an order early only when they must set its price', async () => {
+    const { service, orders, team, riderPushes } = shop('fee-only', 'packed');
+    (service as any).listedPrice = async () => null;
+    await service.create({ ...order, payChoice: 'online' as const }, website);
+    await settle();
+    expect(orders.rows[0].withBusiness).toBe(false);
+    expect(team).toHaveLength(1);
+    expect(riderPushes).toHaveLength(0);
+  });
+
+  it('team orders and the test order button reach the team straight away', async () => {
+    const { service, team } = shop('fee-only', 'packed');
+    await service.create(order, { source: 'whatsapp', businessId: 'b1' });
+    await service.create(order, { ...website, test: true });
+    await settle();
+    expect(team).toHaveLength(2);
   });
 });
 

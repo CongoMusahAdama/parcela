@@ -191,9 +191,17 @@ export class IncomingOrderDto {
   @IsOptional() @IsNumber({ maxDecimalPlaces: 2 }) @Min(0) @Max(100000)
   goodsAmount?: number;
 
-  /** "online": Parcela texts the customer a payment link. "on-delivery": they pay the rider. */
+  /** "online": the reply has a payment page. "on-delivery": they pay the rider. */
   @IsOptional() @IsIn(PAY_CHOICES)
   payChoice?: (typeof PAY_CHOICES)[number];
+
+  /** Where the customer goes after paying. */
+  @IsOptional() @IsString() @MaxLength(500)
+  returnUrl?: string;
+
+  /** Told when the order is paid. */
+  @IsOptional() @IsString() @MaxLength(500)
+  notifyUrl?: string;
 }
 
 /** A website checkout asking the delivery price before the customer pays. */

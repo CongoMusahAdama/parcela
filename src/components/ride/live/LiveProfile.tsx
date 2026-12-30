@@ -2,13 +2,14 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toPng } from "html-to-image";
-import { ArrowLeft, ChevronRight, Download, Loader2, LogOut, MessageCircle, Moon, Phone, Smartphone, Sun, UserRound, Wallet } from "lucide-react";
+import { ArrowLeft, ChevronRight, Download, FileText, Loader2, LogOut, MessageCircle, Moon, Phone, Smartphone, Sun, UserRound, Wallet } from "lucide-react";
 import { RiderCardBack, RiderCardFront } from "@/components/platform/RiderIdCard";
 import { WHATSAPP_DISPLAY, WHATSAPP_NUMBER, whatsappLink } from "@/components/ride/support";
 import { getTheme, setTheme, type RideTheme } from "@/components/ride/theme";
 import type { DeliveryRiderRow } from "@/lib/platform-api";
 import { riderApi, type RiderMe } from "@/lib/rider-api";
 import { cn } from "@/lib/utils";
+import { AgreementPanel } from "./AgreementPanel";
 
 const NETWORKS = [
   { value: "MTN", label: "MTN MoMo" },
@@ -235,27 +236,30 @@ function MomoChange({ me, onSaved }: { me: RiderMe; onSaved: (m: RiderMe) => voi
   );
 }
 
-type Page = "main" | "card" | "momo";
+export type ProfilePage = "main" | "card" | "momo" | "agreement";
 
 export function LiveProfile({
   me,
+  start = "main",
   onBack,
   onMe,
   onLogOut,
 }: {
   me: RiderMe;
+  /** The page to open first. */
+  start?: ProfilePage;
   onBack: () => void;
   onMe: (m: RiderMe) => void;
   onLogOut: () => void;
 }) {
-  const [page, setPage] = useState<Page>("main");
+  const [page, setPage] = useState<ProfilePage>(start);
   const initials = me.name
     .split(" ")
     .map((w) => w[0])
     .join("")
     .slice(0, 2);
 
-  const title = page === "card" ? "My ID card" : page === "momo" ? "MoMo number" : "Profile";
+  const title = page === "card" ? "My ID card" : page === "momo" ? "MoMo number" : page === "agreement" ? "My agreement" : "Profile";
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-r-app text-r-fg">
@@ -274,6 +278,8 @@ export function LiveProfile({
 
         {page === "card" && <IdCardPanel me={me} />}
         {page === "momo" && <MomoChange me={me} onSaved={onMe} />}
+
+        {page === "agreement" && <AgreementPanel me={me} />}
 
         {page === "main" && (
           <>
@@ -297,6 +303,7 @@ export function LiveProfile({
 
             <Group title="Account">
               <Row first icon={<UserRound className="size-4" />} label="My ID card" value="View and download" onClick={() => setPage("card")} />
+              <Row icon={<FileText className="size-4" />} label="My agreement" value="Read, download and sign" onClick={() => setPage("agreement")} />
               <Row
                 icon={<Wallet className="size-4" />}
                 label="MoMo number"

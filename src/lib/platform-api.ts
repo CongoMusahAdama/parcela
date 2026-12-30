@@ -405,6 +405,8 @@ export type DeliveryOrderRow = {
   /** Riders get it only after the business marks it packed. */
   waitForPacking?: boolean;
   packedAt?: string | null;
+  /** Placed on the business's website, not sent to Parcela yet. */
+  withBusiness?: boolean;
   /** What riders wait for: the business packing, or the parcel arriving at Parcela's pickup point. */
   holdFor?: "packed" | "at-pickup" | null;
   /** When the team ticked "Arrived at the pickup point". */
@@ -434,6 +436,11 @@ export type DeliveryOrderRow = {
 
 export async function listDeliveryOrdersApi(): Promise<DeliveryOrderRow[]> {
   return apiFetch<DeliveryOrderRow[]>("/platform/deliveries");
+}
+
+/** Orders on businesses' websites that the business hasn't packed and sent to Parcela yet. */
+export async function listOrdersWithBusinessApi(): Promise<DeliveryOrderRow[]> {
+  return apiFetch<DeliveryOrderRow[]>("/platform/deliveries/with-business");
 }
 
 export async function updateDeliveryStatusApi(

@@ -66,16 +66,34 @@ function footer() {
   ];
 }
 
-/** "Say when it's packed": riders wait for this unless the business has them alerted straight away. */
+const startUpper = (s: string) => `${s[0]!.toUpperCase()}${s.slice(1)}`;
+
+/** The rule every website must follow: a customer's payment never sends a rider. The business does. */
+function sendRule(b: DeliveryBusinessRow): Line[] {
+  return [
+    "## The most important rule",
+    "",
+    `**A customer paying does not send the order to Parcela or its riders. ${startUpper(b.name)} does, after packing it.**`,
+    "",
+    "| When | What happens | Who can see the order |",
+    "| --- | --- | --- |",
+    `| 1. The customer orders and pays | Your website books it (step 3) and shows it in the shop's own dashboard | Only ${b.name} |`,
+    `| 2. The order is packed | ${startUpper(b.name)} presses **Send to Parcela** in its dashboard (step 4) | Parcela's team |`,
+    "| 3. The parcel is ready to collect | Parcela alerts riders and one accepts | The rider |",
+    "",
+    "Booking in step 3 only makes the tracking number, the price and the payment page. Parcela keeps the order aside until step 4. So never call step 4 from the checkout, from `notifyUrl`, or by a timer. **Only a person at the shop presses it.**",
+    "",
+  ];
+}
+
+/** "Send to Parcela": the button in the shop's own dashboard. */
 function packedStep(b: DeliveryBusinessRow, api: string, general: boolean): Line[] {
   const collectsAll = b.paymentMode === "business-collects";
-  const call = b.riderCall ?? "at-pickup";
-  if (!general && call === "now" && !collectsAll) return [];
-  const atPickup = general || call === "at-pickup";
+  const atPickup = general || (b.riderCall ?? "at-pickup") === "at-pickup";
   return [
-    "## Step 4: Say when the order is packed",
+    "## Step 4: The business sends the order to Parcela",
     "",
-    `Riders are **not** alerted when the order is sent. ${b.name[0]!.toUpperCase()}${b.name.slice(1)} packs it first. When it's ready, send:`,
+    `Put a **Send to Parcela** button on each order in ${b.name === "the business" ? "the business's" : `${b.name}'s`} own dashboard. They pack the order first, then press it. Your server then sends:`,
     "",
     "```http",
     `POST ${api}/PD-7K3QX2/packed`,
@@ -88,31 +106,67 @@ function packedStep(b: DeliveryBusinessRow, api: string, general: boolean): Line
     '{ "reference": "PD-7K3QX2", "status": "new", "packedAt": "2026-12-23T10:15:00.000Z", "alreadyPacked": false }',
     "```",
     "",
+    "What the dashboard should show for each Parcela order:",
+    "",
+    "| The order is | Show |",
+    "| --- | --- |",
+    general
+      ? "| **One payment**, paying online, and `paid` is not `true` yet | **Waiting for payment**. No button |"
+      : b.paymentMode === "one-payment"
+        ? "| Paying online, and `paid` is not `true` yet | **Waiting for payment**. No button |"
+        : null,
+    "| Ready to pack | **Send to Parcela** button |",
+    "| Sent (`packedAt` has a time) | **Sent to Parcela**, the time and the tracking link. No button |",
+    "",
+    "- Parcela's team gets the order only when you send this. Before that, they are not alerted.",
     atPickup
       ? "- Where Parcela has a pickup point (Accra and Sekondi-Takoradi), the business then brings the parcel there. Riders are alerted when it arrives. In other cities, riders are alerted as soon as you send this."
       : "- Riders are alerted as soon as you send this, and collect from the business.",
-    general ? "- Some businesses have riders alerted straight away. They can skip this step: Parcela tells you if that applies." : null,
-    "- Put a **Packed** button on the shop's order screen that sends this.",
+    "- Only signed-in shop staff may press the button, and it must call your server. The order key never goes to the browser.",
     '- Sending it twice is safe: the second time returns `"alreadyPacked": true`.',
-    "- No website change yet? The shop can also tap the link in the SMS Parcela sends with each order.",
+    "- No dashboard, or it is down? The shop can also tap the link in the SMS Parcela sends with each order. It does the same thing.",
+    collectsAll ? null : "- If the customer chose to pay online and there is no `payUrl` (no set price for that place), Parcela's team sees the order early, only to set the price. Riders still wait for the button.",
     "",
   ];
 }
+
+/** What happens to a "one payment" customer's money. Keep the fee in step with PAYSTACK_FEE_PERCENT in the backend. */
+const ONE_PAYMENT_MONEY: string[] = [
+  "Example: goods of GHS 200 and delivery of GHS 30, paid online.",
+  "",
+  "| Part | Amount |",
+  "| --- | --- |",
+  "| The customer pays once | GHS 230.00 |",
+  "| Delivery fee, to Parcela | GHS 30.00 |",
+  "| Paystack's fee, 1.95% of GHS 230, paid by the business | GHS 4.49 |",
+  "| Sent to the business | GHS 195.51 |",
+  "",
+  "The split is automatic: you build nothing for it. The business gives Parcela its MoMo or bank details once and doesn't need its own Paystack account. Its money usually arrives on the next working day.",
+];
 
 /** Following an order after it is sent. */
 function statusStep(base: string): Line[] {
   return [
     "## Follow an order",
     "",
-    "The easiest way is to give the customer the `trackUrl` link. To show the status on your own site, read it here. No key is needed, and it has no phone numbers or addresses:",
+    "The easiest way is to give the customer the `trackUrl` link. To show the status on your own site, or check if the order is paid, read it here. No key is needed, and it has no phone numbers or addresses:",
     "",
     "```http",
     `GET ${base}/api/deliveries/track/PD-7K3QX2`,
     "```",
     "",
+    "Reply (the main fields):",
+    "",
+    "```json",
+    '{ "reference": "PD-7K3QX2", "status": "new", "sentToParcela": false, "paid": true, "price": 210, "goodsAmount": 180 }',
+    "```",
+    "",
+    "- `paid`: `true` once Parcela has the customer's money.",
+    "- `price`: the total the customer pays Parcela. `goodsAmount`: the goods part of it, or `null`.",
+    "",
     "| `status` | Meaning |",
     "| --- | --- |",
-    "| `new` | Parcela has the order |",
+    "| `new` | Ordered. If `sentToParcela` is `false`, the shop has not packed and sent it yet |",
     "| `confirmed` | Parcela has confirmed it |",
     "| `picked_up` | The rider has the parcel |",
     "| `delivered` | The customer has it |",
@@ -137,15 +191,27 @@ function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date, general 
     `Add **Parcela delivery** as a delivery option on ${b.name}'s checkout. When a customer picks it:`,
     "",
     "1. The checkout shows the areas Parcela delivers to and the delivery price.",
-    "2. When the order is placed, the website's **server** sends it to Parcela.",
+    "2. When the order is placed, the website's **server** books it with Parcela. It stays with the business for now.",
     "3. Parcela replies with a tracking number (PD-XXXXXX) and a tracking link. Show these to the customer.",
+    collectsAll
+      ? null
+      : onePayment
+        ? "4. If the customer pays online, your website sends them to the payment page in the reply (`payUrl`). They pay once, for the goods and the delivery."
+        : general
+          ? "4. If the customer pays Parcela online, your website sends them to the payment page in the reply (`payUrl`). For **one payment** businesses, that page takes the goods and the delivery together."
+          : "4. If the customer pays the delivery fee online, your website sends them to the payment page in the reply (`payUrl`).",
+    `${collectsAll ? 4 : 5}. ${startUpper(b.name)} packs the order and presses **Send to Parcela** in its own dashboard. Only now do Parcela's team, and then riders, get the order.`,
     "",
-    `Parcela then texts the customer the tracking link and texts ${b.name} a pickup code. A rider takes the parcel to the customer once it is ready.`,
+    `When the customer orders, Parcela texts them the tracking link and texts ${b.name} a pickup code.`,
     "",
+    ...sendRule(b),
     "## Before you start",
     "",
     `- **Order key.** Parcela sends it to you separately. It starts with \`pk_\`${b.orderKeyHint ? ` and ends with \`${b.orderKeyHint}\`` : ""}.`,
     "- Keep the key on the **server only**: put it in an environment variable such as `PARCELA_ORDER_KEY`. Never put it in browser JavaScript, a mobile app, or a public repository. Anyone with the key can send orders as this business.",
+    collectsAll
+      ? null
+      : "- **You don't need a Paystack key for Parcela.** Parcela makes the payment page itself. The order key is the only secret you get from us. We never send Paystack keys, so never accept or use one that claims to be Parcela's.",
     "- Every request sends the key in the `X-Parcela-Key` header.",
     "- Requests and replies are JSON. Prices are in Ghana cedis (GHS).",
     `- Base address: \`${api}\``,
@@ -192,9 +258,15 @@ function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date, general 
     "- `price` is `null` when that place has no set price, for example another city. Show \"Delivery price confirmed by SMS\" instead of a number.",
     "- Call this from your server (it needs the key), then pass the price to the page.",
     "",
-    "## Step 3: Send the order",
+    "## Step 3: Book the order",
     "",
-    "Send it once the customer has placed the order (and paid, if the website takes payment).",
+    "This makes the tracking number and the payment page. It does **not** send the order to Parcela's team or riders: step 4 does.",
+    "",
+    onePayment
+      ? "Book it as soon as the customer places the order, **before** any payment. Parcela takes the payment in the next step."
+      : general
+        ? "Book it as soon as the customer places the order. If the website takes its own payment for the goods, do that first. For **one payment**, don't take any payment: Parcela does it in the next step."
+        : "Book it once the customer has placed the order (and paid, if the website takes payment).",
     "",
     "```http",
     `POST ${api}`,
@@ -213,6 +285,8 @@ function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date, general 
     "| `orderNumber` | Recommended | Your own order number, up to 60 characters. If the same number is sent again, Parcela returns the first delivery instead of booking a second one |",
     "| `notes` | No | For the rider, e.g. `Call before you arrive`, up to 480 characters |",
     collectsAll ? null : "| `payChoice` | No | `online`: the customer pays Parcela on Paystack right after ordering (see `payUrl` below). `on-delivery`: the customer pays the rider |",
+    collectsAll ? null : "| `returnUrl` | No | Your order page. The customer comes back here after paying. A public `https://` address. Without it they land on Parcela's tracking page |",
+    collectsAll ? null : "| `notifyUrl` | Recommended for online payment | An address on your server that Parcela calls when the order is paid. A public `https://` address |",
     several ? "| `pickupArea` | No | Which of their pickup places. Default: the main one |" : null,
     general
       ? "| `goodsAmount` | Only for **one payment** | The price of the goods in GHS, e.g. `180`. See Payment below |"
@@ -237,7 +311,15 @@ function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date, general 
     collectsAll
       ? '  "notes": "Call before you arrive"'
       : `  "notes": "Call before you arrive",${onePayment ? '\n  "goodsAmount": 180,' : ""}`,
-    collectsAll ? null : '  "payChoice": "on-delivery"',
+    ...(collectsAll
+      ? []
+      : onePayment || general
+        ? [
+            '  "payChoice": "online",',
+            '  "returnUrl": "https://yourshop.com/orders/1042",',
+            '  "notifyUrl": "https://yourshop.com/api/parcela-paid"',
+          ]
+        : ['  "payChoice": "on-delivery"']),
     "}",
     "```",
     "",
@@ -254,14 +336,31 @@ function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date, general 
       : [
           "### Paying online: `payUrl`",
           "",
-          "When you send `payChoice` as `online`, the reply has `payUrl`: Parcela's own Paystack page for this order. Send the customer there straight away. They pay by MoMo or card, and the money goes to Parcela.",
+          `When you send \`payChoice\` as \`online\`, the reply has \`payUrl\`: Parcela's own Paystack page for this order. Send the customer there straight away. They pay by MoMo or card.${onePayment ? " The page asks for the goods and the delivery together." : general ? " For **one payment** businesses it asks for the goods and the delivery together. Otherwise it asks for the delivery fee only." : ""}`,
           "",
-          "- If your website takes its own payment for the goods, do that first. Then send the order to Parcela and open `payUrl` as the last step.",
+          onePayment ? null : "- If your website takes its own payment for the goods, do that first. Then book the order with Parcela and open `payUrl` as the last step.",
+          onePayment || general ? "- **One payment:** show the customer the total before they order: the goods plus the `price` from step 2. That is what the payment page asks for." : null,
           "- Open it in the same tab, and only if it starts with `https://checkout.paystack.com/`. Paystack does not open inside a frame.",
-          "- After paying, the customer lands on Parcela's tracking page. If they close the page before paying, they can still pay from the `trackUrl` link.",
-          "- `payUrl` can be `null`: the place has no set price, or online payment is not available at that moment. The order is still booked. Tell the customer \"Parcela will text you a link to pay the delivery fee\".",
+          "- After paying, the customer goes to your `returnUrl`, or to Parcela's tracking page if you didn't send one. **Coming back is not proof of payment**: check as shown below. If they close the page before paying, they can still pay from the `trackUrl` link.",
+          "- `payUrl` can be `null`: the place has no set price, or online payment is not available at that moment. The order is still booked. Tell the customer \"Parcela will text you a link to pay\".",
           "- Sending the same `orderNumber` again returns the same `payUrl` until it is paid.",
-          "- To check if it is paid, read `paid` in Follow an order below.",
+          "",
+          "### Know when it is paid",
+          "",
+          "When the customer has paid, Parcela sends this to your `notifyUrl`:",
+          "",
+          "```json",
+          '{ "event": "payment.received", "reference": "PD-7K3QX2", "orderNumber": "1042" }',
+          "```",
+          "",
+          "1. Answer `200` within 8 seconds. If you don't, Parcela tries once more a few seconds later, and then stops.",
+          "2. **Don't trust the message by itself**: anyone could send one. Use it as a signal to check. Take the `reference` you saved for that order and read `paid` from **Follow an order** below.",
+          "3. Mark the order paid only when `paid` is `true`. The message can arrive twice, so make that safe.",
+          "4. Check `paid` on your `returnUrl` page too, and every few minutes for orders still unpaid. Then a lost message does no harm.",
+          "",
+          onePayment || general
+            ? "**One payment:** don't pack or ship an online order until `paid` is `true`. Parcela also texts the business when the money is in, and refuses **Send to Parcela** (step 4) before that."
+            : null,
           "",
         ]),
     "## Payment",
@@ -275,6 +374,10 @@ function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date, general 
           "| **Delivery fee only** | The website for the goods, Parcela for the delivery | `payChoice`: `online` (open `payUrl`, Parcela's Paystack page) or `on-delivery`. No `goodsAmount` |",
           "| **One payment** | Parcela, once, for goods and delivery | Always send `goodsAmount`. Don't also charge for the goods on the website |",
           "| **Business collects all** | The website, for goods and delivery. The business sends Parcela the delivery fee | Neither `payChoice` nor `goodsAmount` |",
+          "",
+          "### One payment: where the money goes",
+          "",
+          ...ONE_PAYMENT_MONEY,
         ]
       : [
     collectsAll
@@ -282,6 +385,7 @@ function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date, general 
       : onePayment
         ? `${b.name} uses **one payment**: the customer pays Parcela once for the goods and the delivery. Always send \`goodsAmount\`. Don't also charge the customer for the goods on the website, or they will pay twice.`
         : `${b.name} uses **delivery fee only**: the website takes payment for the goods as usual. Parcela collects only the delivery fee, either online (\`payChoice: "online"\`, on Parcela's Paystack page from \`payUrl\`) or from the customer at the door (\`"on-delivery"\`). Don't send \`goodsAmount\`.`,
+    ...(onePayment ? ["", ...ONE_PAYMENT_MONEY] : []),
         ]),
     "",
     ...packedStep(b, api, general),
@@ -301,7 +405,8 @@ function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date, general 
     "  return (await res.json()).price; // number, or null: confirmed by SMS",
     "}",
     "",
-    "export async function sendToParcela(order) {",
+    "// Step 3, at checkout: books the order. Riders are not called.",
+    "export async function bookWithParcela(order) {",
     "  const res = await fetch(PARCELA, {",
     "    method: \"POST\",",
     "    headers,",
@@ -314,16 +419,45 @@ function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date, general 
     "      item: order.summary,",
     "      notes: order.deliveryNote || undefined,",
     onePayment ? "      goodsAmount: order.goodsTotal," : general ? "      // goodsAmount: order.goodsTotal, // one payment only" : null,
-    collectsAll ? null : "      payChoice: order.paidOnline ? \"online\" : \"on-delivery\",",
+    collectsAll ? null : "      payChoice: order.payOnline ? \"online\" : \"on-delivery\",",
+    collectsAll ? null : "      returnUrl: `https://yourshop.com/orders/${order.number}`,",
+    collectsAll ? null : "      notifyUrl: \"https://yourshop.com/api/parcela-paid\",",
     "    }),",
     "  });",
     "  const data = await res.json();",
     "  if (!res.ok) throw new Error(Array.isArray(data.message) ? data.message.join(\", \") : data.message);",
-    "  return data; // { reference, trackUrl, status }",
+    collectsAll ? "  return data; // { reference, trackUrl, status }" : "  return data; // { reference, trackUrl, status, payUrl }",
     "}",
+    "",
+    "// Step 4: ONLY from the Send to Parcela button in the shop's dashboard, after packing.",
+    "// Check that a signed-in member of the shop's staff pressed it.",
+    "export async function sendToParcela(reference) {",
+    "  const res = await fetch(`${PARCELA}/${encodeURIComponent(reference)}/packed`, { method: \"POST\", headers });",
+    "  const data = await res.json();",
+    "  if (!res.ok) throw new Error(data.message); // show it to the shop, e.g. not paid yet",
+    "  return data.packedAt; // save it: the order is now with Parcela",
+    "}",
+    ...(collectsAll
+      ? []
+      : [
+          "",
+          "// After booking the order: where the customer goes next.",
+          "export function nextPage(order, parcel) {",
+          "  const pay = parcel.payUrl?.startsWith(\"https://checkout.paystack.com/\") ? parcel.payUrl : null;",
+          "  return pay ?? `/orders/${order.number}`; // no payUrl: show the order page with the tracking link",
+          "}",
+          "",
+          "// Is it paid? Ask Parcela, with the reference you saved. Use it for notifyUrl and returnUrl.",
+          "export async function isPaid(reference) {",
+          `  const res = await fetch(\`${base.replace(/\/$/, "")}/api/deliveries/track/\${encodeURIComponent(reference)}\`);`,
+          "  return res.ok && (await res.json()).paid === true;",
+          "}",
+        ]),
     "```",
     "",
     "### PHP (server)",
+    "",
+    "Step 3, at checkout:",
     "",
     "```php",
     "$ch = curl_init('" + api + "');",
@@ -338,12 +472,40 @@ function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date, general 
     "    'dropoffArea' => $order['area'],",
     "    'dropoffAddress' => $order['address'],",
     "    'item' => $order['summary'],",
-    onePayment ? "    'goodsAmount' => $order['goods_total']," : null,
-    collectsAll ? null : "    'payChoice' => 'on-delivery',",
+    onePayment ? "    'goodsAmount' => $order['goods_total']," : general ? "    // 'goodsAmount' => $order['goods_total'], // one payment only" : null,
+    collectsAll ? null : "    'payChoice' => $order['pay_online'] ? 'online' : 'on-delivery',",
+    collectsAll ? null : "    'returnUrl' => 'https://yourshop.com/orders/' . $order['number'],",
+    collectsAll ? null : "    'notifyUrl' => 'https://yourshop.com/parcela-paid.php',",
     "  ]),",
     "]);",
     "$data = json_decode(curl_exec($ch), true);",
-    "$status = curl_getinfo($ch, CURLINFO_HTTP_CODE); // 201 when it worked",
+    "$status = curl_getinfo($ch, CURLINFO_HTTP_CODE); // 201 for a new order, also 201 for a repeat",
+    ...(collectsAll
+      ? []
+      : [
+          "",
+          "// Save $data['reference'] with the order first, then send the customer to pay.",
+          "$payUrl = $data['payUrl'] ?? '';",
+          "if ($status === 201 && strpos($payUrl, 'https://checkout.paystack.com/') === 0) {",
+          "  header('Location: ' . $payUrl);",
+          "  exit;",
+          "}",
+        ]),
+    "```",
+    "",
+    "Step 4, only from the **Send to Parcela** button in the shop's dashboard:",
+    "",
+    "```php",
+    "// First check that a signed-in member of the shop's staff pressed it.",
+    `$ch = curl_init('${api}/' . rawurlencode($order['parcela_reference']) . '/packed');`,
+    "curl_setopt_array($ch, [",
+    "  CURLOPT_POST => true,",
+    "  CURLOPT_POSTFIELDS => '',",
+    "  CURLOPT_RETURNTRANSFER => true,",
+    "  CURLOPT_HTTPHEADER => ['X-Parcela-Key: ' . getenv('PARCELA_ORDER_KEY')],",
+    "]);",
+    "$data = json_decode(curl_exec($ch), true);",
+    "$sent = curl_getinfo($ch, CURLINFO_HTTP_CODE) === 200; // if not, show $data['message'] to the shop",
     "```",
     "",
     "### Try it from a terminal",
@@ -361,7 +523,7 @@ function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date, general 
     "",
     "| Status | Meaning | What to do |",
     "| --- | --- | --- |",
-    "| `400` | A field is missing or wrong | Show the message, fix the field |",
+    collectsAll ? "| `400` | A field is missing or wrong | Show the message, fix the field |" : "| `400` | A field is missing or wrong. For **Send to Parcela**: the customer has not paid yet | Show the message, fix the field |",
     "| `401` | No key, or the key is wrong or was replaced | Check `PARCELA_ORDER_KEY`. Ask Parcela for a new key |",
     "| `403` | Deliveries for this business are paused | Call Parcela |",
     "| `429` | Too many requests (over 60 orders a minute) | Wait a few seconds and try again |",
@@ -373,9 +535,14 @@ function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date, general 
     "",
     "- [ ] The key is only on the server, in an environment variable",
     "- [ ] The checkout lists the areas and shows the price (or \"confirmed by SMS\")",
-    "- [ ] One test order sent, with your own phone number as the customer. Parcela sees it in Deliveries and cancels it",
+    "- [ ] One test order sent, with your own phone number as the customer. Parcela does **not** get it when you order or pay",
+    "- [ ] The shop's dashboard has a **Send to Parcela** button. Press it on the test order: now Parcela sees it, and cancels it",
+    "- [ ] Nothing else calls step 4: not the checkout, not `notifyUrl`, not a timer",
     "- [ ] The confirmation page and email show the PD- number and tracking link",
-    general || collectsAll || b.riderCall !== "now" ? "- [ ] The shop has a **Packed** button (or knows to tap the SMS link)" : null,
+    collectsAll ? null : "- [ ] Choosing to pay online opens `payUrl`, and the customer comes back to the shop after paying",
+    collectsAll ? null : "- [ ] The order is marked paid only after `paid` is `true`, never just because the customer came back",
+    onePayment || general ? "- [ ] One payment: the website doesn't charge for the goods itself, and shows the full total" : null,
+    collectsAll ? null : "- [ ] One small real online payment made together with Parcela, and the right amounts received",
     "- [ ] Errors are shown or retried, never silently dropped",
     "- [ ] Tell Parcela you're ready. We go live together",
     "",
@@ -394,7 +561,7 @@ function storeGuide(b: DeliveryBusinessRow, when: Date, general = false): Line[]
     "- [ ] The delivery option's name contains **Parcela**",
     "- [ ] The webhook is on, for new orders only, with the private link",
     "- [ ] Checkout asks for a phone number",
-    "- [ ] One test order placed with Parcela delivery. Parcela sees it and cancels it",
+    "- [ ] One test order placed with Parcela delivery. After you tap the link in the SMS, Parcela sees it and cancels it",
     "",
     ...footer(),
   ];
@@ -407,6 +574,7 @@ function storeSteps(b: DeliveryBusinessRow): Line[] {
     "1. Add a delivery option called **Parcela delivery** to the store's checkout.",
     "2. Point the store's \"order created\" webhook at the store's **private Parcela link**.",
     "3. The store sends every new order to Parcela. Parcela keeps only the orders where the customer chose a delivery option with **Parcela** in its name and ignores the rest.",
+    "4. **The order stays with the shop.** Parcela texts the shop a link. The shop packs the order, taps the link and presses the button. Only then do Parcela's team and riders get it.",
     "",
     "No code is needed.",
     "",

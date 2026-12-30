@@ -1,14 +1,33 @@
 import type { DeliveryBusinessRow, PickupPoint, SetupType } from "@/lib/platform-api";
 import { splitPlace } from "@/lib/city-places";
-import { WHATSAPP_DISPLAY } from "@/lib/landing-contact";
+import {
+  addLetterFonts,
+  BODY,
+  BOTTOM,
+  FOREST,
+  HAIRLINE,
+  INK,
+  ink as setInk,
+  kicker as drawKicker,
+  LEFT,
+  letterFooters,
+  letterHeader,
+  letterTitle,
+  loadLetterKit,
+  MUTED,
+  RIGHT,
+  rule as drawRule,
+  TOP,
+  WIDTH,
+  type LetterKit,
+  type Pdf,
+} from "@/lib/letter-design";
 
 /**
  * The Delivery Service Agreement each business signs, as a PDF filled in with
- * their details. Wording approved by the owner on 16 December 2026 (payment terms on 28 December 2026): change the
+ * their details. Wording approved by the owner on 16 December 2026 (payment terms on 28 and 30 December 2026): change the
  * terms here only with their agreement.
  */
-
-type Pdf = import("jspdf").jsPDF;
 
 export const SIGNATORY = "Congo Musah Adama";
 
@@ -51,7 +70,7 @@ const PAYMENT_TERMS: Record<NonNullable<DeliveryBusinessRow["paymentMode"]>, str
   "fee-only":
     "**Delivery fee only.** The Business collects the price of its goods itself. The customer pays Parcela the delivery fee only, either online or to the rider, by cash or Mobile Money, when the parcel arrives. Parcela does not collect money for the goods.",
   "one-payment":
-    "**One payment.** The customer pays Parcela one amount for the goods and the delivery, either online or to the rider when the parcel arrives. Parcela keeps the delivery fee and sends the price of the goods to the Business’s Mobile Money or bank account once the customer has paid in full. If the customer pays cash, this happens after the rider has handed the cash to Parcela. The Business gives Parcela the correct price of the goods with each order, and does not charge the customer for them again. If goods are returned after Parcela has sent the money, the Business refunds the customer.",
+    "**One payment.** The customer pays Parcela one amount for the goods and the delivery, either online or to the rider when the parcel arrives. Parcela keeps the delivery fee, and the price of the goods goes to the Business’s Mobile Money or bank account once the customer has paid in full. **For online payments, the Business pays the payment company’s fee, now 1.95% of the whole amount the customer pays (goods and delivery). It is taken from the price of the goods before the money is sent.** Online payments usually arrive on the next working day. If the customer pays cash, this happens after the rider has handed the cash to Parcela. The Business gives Parcela the correct price of the goods with each order, and does not charge the customer for them again. If goods are returned after Parcela has sent the money, the Business refunds the customer.",
   "business-collects":
     "**Business collects all.** The customer pays the Business for both the goods and the delivery. The Business then pays Parcela the delivery fee by Mobile Money **within 2 days of delivery.** The rider collects no money from the customer.",
 };
@@ -203,39 +222,12 @@ function contractSections(b: DeliveryBusinessRow, pickups: PickupPoint[]): Secti
 
 /* ---- Drawing (A4, millimetres) ---- */
 
-const INK = "#133f3e";
-const FOREST = "#1f7a6c";
-const BODY = "#27343a";
-const MUTED = "#6b7280";
-const LEFT = 15;
-const RIGHT = 195;
-const WIDTH = RIGHT - LEFT;
-const TOP = 36;
-const BOTTOM = 278;
-
 /** Text sizes, largest first: the first that fits the letter's page limit is used. */
 const DENSITIES = [
-  { SIZE: 10, LINE: 5 },
-  { SIZE: 9.5, LINE: 4.7 },
-  { SIZE: 9.5, LINE: 4.4 },
-  { SIZE: 9, LINE: 4.2 },
+  { SIZE: 10.5, LINE: 5.95 },
+  { SIZE: 10, LINE: 5.4 },
+  { SIZE: 9.5, LINE: 4.9 },
 ] as const;
-
-const FONTS = [
-  ["montserrat-400.ttf", "Montserrat", "normal"],
-  ["montserrat-600.ttf", "MontserratSemi", "normal"],
-  ["montserrat-700.ttf", "Montserrat", "bold"],
-  ["syne-700.ttf", "Syne", "bold"],
-] as const;
-
-async function fetchBase64(url: string): Promise<string> {
-  const res = await fetch(url);
-  if (!res.ok) throw new Error("Could not load the contract design. Check your internet and try again.");
-  const bytes = new Uint8Array(await res.arrayBuffer());
-  let binary = "";
-  for (let i = 0; i < bytes.length; i += 0x8000) binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
-  return btoa(binary);
-}
 
 /** The letter's fonts have no ɛ/ɔ, which would silently vanish from a name. */
 export const printable = (s: string) =>
@@ -265,21 +257,17 @@ export function buildBusinessContract(business: DeliveryBusinessRow, date = new 
       { heading: "For Parcela", name: SIGNATORY, role: "For Parcela" },
       { heading: `For ${name}`, name: "Name: ______________________", role: "For the Business" },
     ],
-    maxPages: 2,
+    maxPages: 3,
     documentTitle: `Delivery Service Agreement – ${name}`,
     fileName: contractFileName(business),
   });
 }
 
 export async function buildLetter(letter: Letter): Promise<File> {
-  const [{ jsPDF }, icon, ...fonts] = await Promise.all([
-    import("jspdf"),
-    fetchBase64("/icons/icon-192.png"),
-    ...FONTS.map(([file]) => fetchBase64(`/fonts/${file}`)),
-  ]);
+  const [{ jsPDF }, kit] = await Promise.all([import("jspdf"), loadLetterKit()]);
   const draw = (density: (typeof DENSITIES)[number]) => {
     const pdf: Pdf = new jsPDF({ unit: "mm", format: "a4", compress: true });
-    drawLetter(pdf, letter, icon, fonts, density);
+    drawLetter(pdf, letter, kit, density);
     return pdf;
   };
   let pdf = draw(DENSITIES[0]);
@@ -290,47 +278,14 @@ export async function buildLetter(letter: Letter): Promise<File> {
   return new File([pdf.output("blob")], letter.fileName, { type: "application/pdf" });
 }
 
-function drawLetter(
-  pdf: Pdf,
-  letter: Letter,
-  icon: string,
-  fonts: string[],
-  { SIZE, LINE }: (typeof DENSITIES)[number],
-) {
+function drawLetter(pdf: Pdf, letter: Letter, kit: LetterKit, { SIZE, LINE }: (typeof DENSITIES)[number]) {
   /** Gaps shrink with the line height. */
-  const gap = (mm: number) => (mm * LINE) / 5.3;
-  FONTS.forEach(([file, family, style], i) => {
-    pdf.addFileToVFS(file, fonts[i]!);
-    pdf.addFont(file, family, style);
-  });
-
-  const ink = (size: number, color: string, bold: boolean | "semi" = false) => {
-    if (bold === "semi") pdf.setFont("MontserratSemi", "normal");
-    else pdf.setFont("Montserrat", bold ? "bold" : "normal");
-    pdf.setFontSize(size);
-    pdf.setTextColor(color);
-  };
-  const rule = (x1: number, x2: number, at: number, color: string, width: number) => {
-    pdf.setDrawColor(color);
-    pdf.setLineWidth(width);
-    pdf.line(x1, at, x2, at);
-  };
-  const kicker = (text: string, x: number, at: number) => {
-    ink(8, FOREST, "semi");
-    pdf.text(text.toUpperCase(), x, at, { charSpace: 0.35 });
-  };
-
-  const header = () => {
-    pdf.addImage(icon, "PNG", LEFT, 14, 12, 12);
-    pdf.setFont("Syne", "bold");
-    pdf.setFontSize(21);
-    pdf.setTextColor(INK);
-    pdf.text("Parcela", LEFT + 15, 22.6);
-    pdf.setFillColor(FOREST);
-    pdf.rect(134, 13, 61, 6.6, "F");
-    ink(8.5, MUTED);
-    pdf.text(letter.strap, RIGHT, 25, { align: "right", lineHeightFactor: 1.5 });
-  };
+  const gap = (mm: number) => (mm * LINE) / 5.95;
+  addLetterFonts(pdf, kit);
+  const ink = (size: number, color: string, bold: boolean | "semi" = false) => setInk(pdf, size, color, bold);
+  const rule = (x1: number, x2: number, at: number, color: string, width: number) => drawRule(pdf, x1, x2, at, color, width);
+  const kicker = (text: string, x: number, at: number) => drawKicker(pdf, text, x, at);
+  const header = () => letterHeader(pdf, kit, letter.strap);
 
   let y = TOP;
   const room = (height: number) => {
@@ -346,8 +301,6 @@ function drawLetter(
       .split("**")
       .flatMap((part, i) => part.split(" ").filter(Boolean).map((word) => ({ word, bold: i % 2 === 1 })));
     const lines: { word: string; bold: boolean; x: number }[][] = [[]];
-    ink(SIZE, BODY);
-    const space = pdf.getTextWidth(" ");
     let x = 0;
     for (const { word, bold } of words) {
       ink(SIZE, BODY, bold);
@@ -357,7 +310,8 @@ function drawLetter(
         x = 0;
       }
       lines[lines.length - 1]!.push({ word, bold, x });
-      x += w + space;
+      // A bold space is wider: measured in the word's own style, as it is drawn.
+      x += w + pdf.getTextWidth(" ");
     }
     return lines;
   };
@@ -379,42 +333,36 @@ function drawLetter(
   };
 
   header();
-  kicker("Agreement letter", LEFT, y);
-  y += 8.5;
-  ink(19, INK, true);
-  pdf.text(letter.title, LEFT, y);
-  ink(10, INK, true);
-  pdf.text(letter.date, RIGHT, y, { align: "right" });
-  y += 8.5;
+  y = letterTitle(pdf, { kicker: "Agreement letter", title: letter.title, date: letter.date });
   paragraph(letter.intro);
 
   /** Height of a block's first piece, so a heading never sits alone at the foot of a page. */
   const firstPiece = (block: Block) => {
     if ("text" in block) return wrap(block.text, WIDTH).length * LINE;
-    if ("rows" in block) return gap(9) * Math.min(block.rows.length, 3);
+    if ("rows" in block) return gap(10.9) * Math.min(block.rows.length, 3);
     return 3 * LINE;
   };
 
   letter.sections.forEach((section, i) => {
-    room(gap(12.5) + firstPiece(section.blocks[0]!));
-    y += gap(4.5);
+    room(gap(13.6) + firstPiece(section.blocks[0]!));
+    if (y > TOP) y += gap(6);
     const number = String(i + 1).padStart(2, "0");
-    ink(11.5, FOREST, true);
+    ink(12, FOREST, true);
     pdf.text(number, LEFT, y);
     const titleX = LEFT + pdf.getTextWidth(number) + 3;
-    ink(11.5, INK, true);
+    ink(12, INK, true);
     pdf.text(section.title, titleX, y);
-    y += gap(6.5);
+    y += gap("rows" in section.blocks[0]! ? 9.4 : 7.6);
     section.blocks.forEach((block, n) => {
-      if (n > 0) y += gap(1.2);
+      if (n > 0) y += gap(2);
       if ("text" in block) paragraph(block.text);
       else if ("bullets" in block)
         block.bullets.forEach((text) => {
           paragraph(text, 6, (at) => {
             pdf.setFillColor(BODY);
-            pdf.circle(LEFT + 2.5, at - 1.2, 0.5, "F");
+            pdf.circle(LEFT + 2.5, at - 1.25, 0.6, "F");
           });
-          y += 0.6;
+          y += gap(0.85);
         });
       else if ("steps" in block)
         block.steps.forEach((text, s) => {
@@ -422,35 +370,34 @@ function drawLetter(
             ink(SIZE, BODY);
             pdf.text(`${s + 1}.`, LEFT + 1, at);
           });
-          y += 0.6;
+          y += gap(0.85);
         });
       else
         block.rows.forEach(([label, values], r) => {
-          ink(SIZE, BODY, "semi");
+          ink(SIZE, BODY);
           const lines = values.flatMap((v) => pdf.splitTextToSize(printable(v), 95) as string[]);
           lines.forEach((line, l) => {
-            room(LINE + gap(2));
+            room(LINE + gap(1));
             if (l === 0) {
               ink(SIZE, BODY);
               pdf.text(label, LEFT, y);
             }
-            ink(SIZE, BODY, "semi");
             pdf.text(line, RIGHT, y, { align: "right" });
             y += LINE;
           });
           const last = r === block.rows.length - 1;
-          rule(LEFT, RIGHT, y - gap(2.6), last ? FOREST : "#e5e7eb", last ? 0.4 : 0.25);
-          y += gap(2.6);
+          rule(LEFT, RIGHT, y - gap(2.25), last ? FOREST : HAIRLINE, last ? 0.5 : 0.3);
+          y += gap(4.95);
         });
     });
   });
 
   // The closing line and all the signatures always stay together.
-  const signRow = 52;
-  room(wrap(letter.closing, WIDTH).length * LINE + 47 + signRow * (Math.ceil(letter.signers.length / 2) - 1));
-  y += gap(3);
+  const signRow = 62;
+  room(wrap(letter.closing, WIDTH).length * LINE + 62 + signRow * (Math.ceil(letter.signers.length / 2) - 1));
+  y += gap(8);
   paragraph(letter.closing);
-  y += 3;
+  y += 7;
   const column = (WIDTH - 15) / 2;
   const start = y;
   letter.signers.forEach(({ heading, name, role }, i) => {
@@ -459,29 +406,17 @@ function drawLetter(
     ink(8, FOREST, "semi");
     const title = (pdf.splitTextToSize(heading.toUpperCase(), column * 0.75) as string[]).slice(0, 2);
     title.forEach((line, l) => kicker(line, x, top + l * 4));
-    rule(x, x + column, top + 16, INK, 0.4);
+    rule(x, x + column, top + 17, INK, 0.5);
     ink(SIZE, INK, true);
-    pdf.text(name, x, top + 21);
-    ink(9, MUTED);
-    pdf.text(role, x, top + 25.5);
-    rule(x, x + column, top + 34, "#9ca3af", 0.25);
-    ink(9, MUTED);
-    pdf.text("Date", x, top + 38);
+    pdf.text(name, x, top + 23);
+    ink(SIZE, MUTED);
+    pdf.text(role, x, top + 29);
+    rule(x, x + column, top + 42, "#9ca3af", 0.3);
+    ink(SIZE, MUTED);
+    pdf.text("Date", x, top + 47);
   });
 
-  const pages = pdf.getNumberOfPages();
-  for (let p = 1; p <= pages; p++) {
-    pdf.setPage(p);
-    ink(8.5, "#4b5563");
-    pdf.text(`WhatsApp ${WHATSAPP_DISPLAY}`, LEFT, 285);
-    pdf.text("Track: useparcela.com/track", 105, 285, { align: "center" });
-    pdf.text("useparcela.com", RIGHT, 285, { align: "right" });
-    ink(8, MUTED);
-    pdf.text(`Page ${p} of ${pages}`, LEFT, 291);
-    pdf.setFillColor(FOREST);
-    pdf.rect(149, 293.4, 61, 3.6, "F");
-  }
-
+  letterFooters(pdf, kit);
   pdf.setProperties({ title: letter.documentTitle, author: "Parcela" });
 }
 

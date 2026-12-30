@@ -35,7 +35,7 @@ const MODES: { id: PaymentMode; title: string; text: string }[] = [
   {
     id: "one-payment",
     title: "One payment",
-    text: "The customer pays goods + delivery once. Paystack splits online payments: goods to the business, delivery fee to Parcela.",
+    text: "The customer pays goods + delivery once. Paystack splits online payments: goods to the business (less Paystack's 1.95% fee), delivery fee to Parcela.",
   },
   {
     id: "business-collects",

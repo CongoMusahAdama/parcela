@@ -46,8 +46,8 @@ export class DeliveryRider {
   @Prop({ required: true })
   phone!: string;
 
-  /** The phone in one form (0XXXXXXXXX), indexed for quick lookups. */
-  @Prop({ index: true })
+  /** The phone in one form (0XXXXXXXXX). Unique: one number can only ever have one rider account. */
+  @Prop({ unique: true, sparse: true, index: true })
   phoneKey?: string;
 
   /** Sign-up details sent again for an unfinished account, applied once the SMS code is confirmed. */

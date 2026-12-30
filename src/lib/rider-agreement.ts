@@ -1,9 +1,10 @@
 import { buildLetter, letterDate, printable, SIGNATORY } from "@/lib/business-contract";
 import type { DeliveryRiderRow } from "@/lib/platform-api";
-import { RIDER_TERMS, RIDER_TERMS_DATE } from "@/lib/rider-terms";
+import type { RiderMe } from "@/lib/rider-api";
+import { RIDER_TERMS, RIDER_TERMS_DATE, RIDER_TERMS_VERSION } from "@/lib/rider-terms";
 
 /** What the printed agreement needs to know about a rider. */
-export type AgreementRider = Pick<DeliveryRiderRow, "name" | "code" | "phone"> & Partial<DeliveryRiderRow>;
+export type AgreementRider = Pick<DeliveryRiderRow, "name" | "code" | "phone"> & Partial<DeliveryRiderRow | RiderMe>;
 
 /** Empty: the row's own rule is the line to write on. */
 const BLANK = " ";
@@ -18,7 +19,10 @@ const day = (v?: string | null) => {
  * The rider terms as an agreement to print and sign: the same words the rider
  * accepts in the app. With no rider it is a blank form to fill in by hand.
  */
-export function buildRiderAgreement(rider?: AgreementRider, date = new Date()): Promise<File> {
+export function buildRiderAgreement(person?: AgreementRider, date = new Date()): Promise<File> {
+  const rider = person as (Pick<DeliveryRiderRow, "name" | "code" | "phone"> & Partial<DeliveryRiderRow>) | undefined;
+  // Only when they accepted these very words, not an older version.
+  const accepted = rider?.termsVersion === RIDER_TERMS_VERSION ? day(rider.termsAcceptedAt) : "";
   const name = rider ? printable(rider.name) : "";
   const row = (label: string, ...parts: (string | null | undefined)[]): [string, string[]] => [
     label,
@@ -43,8 +47,12 @@ export function buildRiderAgreement(rider?: AgreementRider, date = new Date()): 
               row("Riding licence", rider?.licenceNumber, expires(rider?.licenceExpiry)),
               row("Motorbike", rider?.bikePlate, rider?.bikeModel),
               row("Motor insurance", expires(rider?.insuranceExpiry)),
-              row("Emergency contact", rider?.emergencyName, rider?.emergencyPhone),
+              row("Roadworthy certificate", expires(rider?.roadworthyExpiry)),
+              row("MoMo number for payments", rider?.momoNetwork, rider?.momoNumber),
+              // Riders who joined in the app gave a guarantor, not an emergency contact.
+              ...(!rider || rider.emergencyName ? [row("Emergency contact", rider?.emergencyName, rider?.emergencyPhone)] : []),
               row("Guarantor", rider?.guarantorName, rider?.guarantorPhone),
+              ...(accepted ? [row("Terms accepted in the app", accepted)] : []),
             ],
           },
         ],
@@ -63,7 +71,7 @@ export function buildRiderAgreement(rider?: AgreementRider, date = new Date()): 
       { heading: "Guarantor", name: printable(rider?.guarantorName ?? "") || "Name: ______________________", role: "Signature above" },
       { heading: "Witness", name: "Name: ______________________", role: "Signature above" },
     ],
-    maxPages: 4,
+    maxPages: 6,
     documentTitle: name ? `Rider Agreement – ${name}` : "Rider Agreement",
     fileName: name
       ? `Parcela Rider Agreement - ${name.replace(/[\\/:*?"<>|]+/g, " ").trim()}.pdf`

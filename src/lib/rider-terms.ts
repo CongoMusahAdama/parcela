@@ -3,8 +3,8 @@
  * every rider is then asked to accept the new version before their next order.
  * Keep it in step with RIDER_TERMS_VERSION in backend/src/deliveries/rider-steps.ts.
  */
-export const RIDER_TERMS_VERSION = "2026-12-28";
-export const RIDER_TERMS_DATE = "28 December 2026";
+export const RIDER_TERMS_VERSION = "2026-12-30";
+export const RIDER_TERMS_DATE = "30 December 2026";
 
 export type TermsSection = { title: string; points: string[] };
 
@@ -31,7 +31,9 @@ export const RIDER_TERMS: TermsSection[] = [
     points: [
       "For every completed delivery you get 90% of the delivery fee in your Parcela wallet. Parcela keeps 10%.",
       "If Parcela changes its share, we tell you in the app at least 14 days before. The change only applies to new deliveries.",
-      "You can withdraw to your MoMo number at any time. The smallest withdrawal is GHS 10, and withdrawals are free.",
+      "Parcela sends your share to your MoMo number right after the parcel is delivered and the customer's payment is confirmed. You don't have to ask for it, and sending it is free.",
+      "The smallest amount we can send is GHS 10. Anything less stays in your wallet until you reach GHS 10. You can also withdraw GHS 10 or more yourself at any time.",
+      "If the MoMo network or our payment company is slow or down, the money stays in your wallet and we send it as soon as we can.",
       "Money is only sent to the MoMo number registered in your own name. Changing it needs Parcela's approval.",
       "You can't withdraw while you owe Parcela cash.",
     ],

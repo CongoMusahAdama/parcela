@@ -1,6 +1,6 @@
 import { BadRequestException, Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createHmac, timingSafeEqual } from 'crypto';
+import { createHash, createHmac, timingSafeEqual } from 'crypto';
 
 const API = 'https://api.paystack.co';
 
@@ -38,6 +38,25 @@ export class PaystackService {
   get mode(): 'off' | 'test' | 'live' {
     if (!this.secret) return 'off';
     return this.secret.startsWith('sk_live_') ? 'live' : 'test';
+  }
+
+  /** Short name for the Paystack account in use, made from the key (the key can't be read back from it). */
+  private get account() {
+    return createHash('sha256').update(this.secret).digest('hex').slice(0, 10);
+  }
+
+  /**
+   * Recipient and subaccount codes only work in the Paystack account that made them. They are
+   * saved with that account's tag, so after a key change they are made again, not used by mistake.
+   */
+  tagCode(code: string) {
+    return `${this.account}:${code}`;
+  }
+
+  /** The saved code, or null when there is none or it belongs to another Paystack account. */
+  readCode(saved: string | null | undefined) {
+    const tag = `${this.account}:`;
+    return saved?.startsWith(tag) ? saved.slice(tag.length) : null;
   }
 
   private async call<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
@@ -79,7 +98,7 @@ export class PaystackService {
     /** Payment methods offered (default MoMo and card). */
     channels?: Array<'mobile_money' | 'card'>;
     /** Split: the business's subaccount gets everything except Parcela's part. */
-    split?: { subaccount: string; parcelaAmount: number };
+    split?: { subaccount: string; parcelaAmount: number; businessPaysFee: boolean };
   }) {
     const data = await this.call<{ authorization_url: string; reference: string }>('/transaction/initialize', {
       method: 'POST',
@@ -96,8 +115,8 @@ export class PaystackService {
               subaccount: input.split.subaccount,
               // Parcela's flat part (the delivery fee); the rest goes to the business.
               transaction_charge: Math.round(input.split.parcelaAmount * 100),
-              // Parcela pays Paystack's fee, so the business gets the full goods price.
-              bearer: 'account',
+              // Paystack's fee comes out of the business's part (see businessFee).
+              bearer: input.split.businessPaysFee ? 'subaccount' : 'account',
             }
           : {}),
       },
@@ -107,7 +126,7 @@ export class PaystackService {
 
   /** Checks a payment with Paystack directly (used with the webhook as a second check). */
   async verify(reference: string) {
-    return this.call<{ status: string; amount: number; currency: string; channel: string; metadata: Record<string, string> | null }>(
+    return this.call<{ status: string; amount: number; fees?: number | null; currency: string; channel: string; metadata: Record<string, string> | null }>(
       `/transaction/verify/${encodeURIComponent(reference)}`,
     );
   }

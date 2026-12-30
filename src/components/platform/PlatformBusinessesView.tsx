@@ -156,7 +156,7 @@ const RIDER_CALL_OPTIONS: { id: RiderCall; title: string; text: string }[] = [
     text: "The business packs and brings it to Kaneshie. Riders are alerted when your team ticks Arrived. (Outside Accra: when it's packed.)",
   },
   { id: "packed", title: "When it's packed", text: "Riders collect from the business after it says the parcel is packed." },
-  { id: "now", title: "Straight away", text: "Riders are alerted as soon as the order comes in." },
+  { id: "now", title: "Straight away", text: "Riders are alerted as soon as the order comes in. Orders from a website or store still wait until the business packs and sends them." },
 ];
 
 /** When riders are alerted about this business's orders. Saves on tap. */

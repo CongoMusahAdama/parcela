@@ -212,7 +212,9 @@ export function DeliveryTrackApp({ code }: { code: string }) {
           </span>
           <h1 className="font-display mt-1.5 text-xl font-bold tracking-tight text-foreground">
             {state === "found" && data
-              ? HEADLINE[data.status]
+              ? data.status === "new" && data.sentToParcela === false
+                ? `${data.businessName} is packing your order`
+                : HEADLINE[data.status]
               : state === "loading"
                 ? "Finding your delivery…"
                 : "Delivery not found"}

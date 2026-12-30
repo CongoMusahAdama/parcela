@@ -1,5 +1,5 @@
 import { SmsService } from '../sms/sms.service';
-import { Body, Controller, Delete, ForbiddenException, Get, Header, Headers, HttpCode, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, ForbiddenException, Get, Header, Headers, HttpCode, Param, Patch, Post, Put, Query, Req, UseGuards } from '@nestjs/common';
 import { ConfirmPasswordDto } from '../platform/dto/platform-login.dto';
 import { PlatformAuditService } from '../platform/services/platform-audit.service';
 import { PlatformAuthService as PlatformAuth } from '../platform/services/platform-auth.service';
@@ -25,7 +25,7 @@ import {
   TeamOrderDto,
   UpdateDeliveryStatusDto,
 } from './delivery-order.dto';
-import { checkWebsite } from './website-check';
+import { checkWebsite, secureUrl } from './website-check';
 import { CheckWebsiteDto, CreateBusinessDto, UpdateBusinessDto } from './delivery-business.dto';
 import { BusinessesService, pickupFor, pickupPointsOf } from './businesses.service';
 import { CreateRiderDto, UpdateRiderDto } from './delivery-rider.dto';
@@ -141,6 +141,12 @@ export class PlatformDeliveriesController {
   @Get()
   list() {
     return this.deliveries.list();
+  }
+
+  /** Placed on a business's website, not packed and sent to Parcela yet. */
+  @Get('with-business')
+  withBusiness() {
+    return this.deliveries.listWithBusiness();
   }
 
   /** The team types in an order (WhatsApp, SMS alert, phone call). Same alerts as /book. */
@@ -462,7 +468,7 @@ export class PlatformBusinessesController {
         size: 'small',
         notes: 'Test order from the Parcela platform. Cancel it when you have seen it arrive.',
       },
-      { source: 'website', businessId: b.businessId, externalRef: 'TEST' },
+      { source: 'website', businessId: b.businessId, externalRef: 'TEST', test: true },
     );
     await this.businesses.markOrderReceived(b.businessId);
     return { reference: order.reference, trackUrl: order.trackUrl, status: order.status };
@@ -489,6 +495,10 @@ export class IncomingOrdersController {
     // A website retrying after a lost reply gets the first delivery back, not a second one.
     const existing = dto.orderNumber?.trim() ? await this.deliveries.findExisting(business.businessId, dto.orderNumber.trim()) : null;
     if (existing) return { ...existing, duplicate: true };
+    const returnUrl = secureUrl(dto.returnUrl);
+    const notifyUrl = secureUrl(dto.notifyUrl);
+    if (dto.returnUrl?.trim() && !returnUrl) throw new BadRequestException('returnUrl must be a public https:// address.');
+    if (dto.notifyUrl?.trim() && !notifyUrl) throw new BadRequestException('notifyUrl must be a public https:// address.');
     const order = await this.deliveries.create(
       {
         businessName: business.name,
@@ -504,7 +514,7 @@ export class IncomingOrdersController {
         goodsAmount: dto.goodsAmount,
         payChoice: dto.payChoice,
       },
-      { source: 'website', businessId: business.businessId, externalRef: dto.orderNumber },
+      { source: 'website', businessId: business.businessId, externalRef: dto.orderNumber, returnUrl, notifyUrl },
     );
     await this.businesses.markOrderReceived(business.businessId);
     // The pickup code is not returned: it goes to the business by SMS only.
@@ -528,7 +538,7 @@ export class IncomingOrdersController {
     return { pickupArea: pickup.pickupArea, dropoffArea, size, price: listed?.high ?? null, currency: 'GHS' };
   }
 
-  /** The order is packed: riders are alerted now. For businesses that pack before a rider comes. */
+  /** "Send to Parcela": the order is packed. Parcela's team hears about it now, and riders after that. */
   @Post(':reference/packed')
   @HttpCode(200)
   @Throttle({ default: { limit: 60, ttl: 60_000 } })

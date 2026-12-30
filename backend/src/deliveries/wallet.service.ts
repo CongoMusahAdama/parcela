@@ -25,8 +25,8 @@ import {
 export const DEFAULT_COMMISSION = 10;
 /** Smallest withdrawal, GHS. */
 export const MIN_WITHDRAWAL = 10;
-/** Automatic payouts send anything from this amount up (Paystack's smallest transfer is GHS 1). */
-const MIN_AUTO_PAYOUT = 1;
+/** Automatic payouts send anything from this amount up (Paystack Ghana's smallest transfer is GHS 10). */
+const MIN_AUTO_PAYOUT = 10;
 /** Most cash a rider may hold for Parcela, GHS. */
 export const CASH_LIMIT = 500;
 /** Ask Paystack about a withdrawal still "being sent" after this long. */
@@ -432,12 +432,12 @@ export class WalletService {
       return this.summary(rider.riderId);
     }
     try {
-      let recipient = rider.paystackRecipient;
+      let recipient = this.paystack.readCode(rider.paystackRecipient);
       if (!recipient || rider.paystackRecipientFor !== `${rider.momoNetwork}:${rider.momoNumber}`) {
         recipient = await this.paystack.createRecipient({ name: rider.name, number: rider.momoNumber, network: rider.momoNetwork });
         await this.riders.updateOne(
           { riderId: rider.riderId },
-          { $set: { paystackRecipient: recipient, paystackRecipientFor: `${rider.momoNetwork}:${rider.momoNumber}` } },
+          { $set: { paystackRecipient: this.paystack.tagCode(recipient), paystackRecipientFor: `${rider.momoNetwork}:${rider.momoNumber}` } },
         );
       }
       const t = await this.paystack.transfer({ recipient, amount: value, reference, reason: `Parcela rider earnings ${rider.code}` });

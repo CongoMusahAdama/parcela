@@ -18,7 +18,8 @@ import { DeliverySettings, DeliverySettingsDocument } from './delivery-settings.
 import { DeliveryClaim, DeliveryClaimDocument } from './delivery-claim.schema';
 import { DeliveryRider, DeliveryRiderDocument, isOnline } from './delivery-rider.schema';
 import { DeliveryBusiness, DeliveryBusinessDocument } from './delivery-business.schema';
-import { amountDue, goodsToCollect } from './order-money';
+import { amountDue, businessFee, goodsToCollect } from './order-money';
+import { postJson } from './website-check';
 import { cleanPricing, priceFor, type DeliveryPricing } from './delivery-pricing';
 import { ACCRA_COORDS, ACCRA_PICKUP, ACCRA_ZONES, CITY_PICKUP, ZONE_CITIES, zoneCityOfText, cleanBusy, cleanZonePrices, cleanZonesState, zonePriceFor, type AccraZonesState } from './accra-zones';
 import {
@@ -29,6 +30,11 @@ import {
 
 /** How long a shop's booking waits for Paystack before it goes on without a payment page. */
 const CHECKOUT_PAY_WAIT_MS = 8_000;
+/** An unpaid order is checked with Paystack at most this often, and a page waits this long for the answer. */
+const PAY_CHECK_EVERY_MS = 10_000;
+const PAY_CHECK_WAIT_MS = 4_000;
+/** The daily run looks at unpaid payment pages this far back. */
+const PAY_CHECK_DAYS = 7;
 const REF_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 /** Parcela's share until the team sets its own on the Revenue page. */
 import { DEFAULT_COMMISSION, WalletService } from './wallet.service';
@@ -58,9 +64,19 @@ function safeName(name: string) {
   return cleaned || 'A sender';
 }
 
+/** Orders customers place on a business's own website or store: the business sends them to Parcela once packed. */
+const SHOP_SOURCES = new Set(['website', 'shopify', 'woocommerce']);
+
+/** The team's "Still with the business" list goes back this far. */
+const WITH_BUSINESS_DAYS = 30;
+
 @Injectable()
 export class DeliveriesService {
   private readonly logger = new Logger(DeliveriesService.name);
+  /** When each unpaid order was last checked with Paystack. */
+  private readonly payChecks = new Map<string, number>();
+  /** Short payments the team was already told about. */
+  private readonly shortPayments = new Set<string>();
 
   constructor(
     @InjectModel(DeliveryOrder.name)
@@ -90,16 +106,18 @@ export class DeliveriesService {
    * What riders wait for on a business's order. Accra businesses bring packed
    * parcels to the pickup point (the team ticks "Arrived"); elsewhere there is
    * no pickup point yet, so riders wait until the business says it is packed.
-   * Public bookings (no business) alert riders straight away.
+   * Public bookings (no business) alert riders straight away. Orders from a business's
+   * own website or store always wait for the business, even when it is set to "now".
    */
   private holdFor(
     business: { riderCall?: string; paymentMode?: string } | null | undefined,
     pickupArea: string,
     dropoffArea: string,
+    fromShop = false,
   ): 'packed' | 'at-pickup' | undefined {
     if (!business) return undefined;
     const call = business.riderCall ?? 'at-pickup';
-    if (call === 'now') return business.paymentMode === 'business-collects' ? 'packed' : undefined;
+    if (call === 'now') return fromShop || business.paymentMode === 'business-collects' ? 'packed' : undefined;
     if (call === 'packed') return 'packed';
     return this.hubCityFor(pickupArea, dropoffArea) ? 'at-pickup' : 'packed';
   }
@@ -143,7 +161,7 @@ export class DeliveriesService {
 
   async create(
     dto: CreateDeliveryOrderDto,
-    origin: { source?: string; businessId?: string; externalRef?: string } = {},
+    origin: { source?: string; businessId?: string; externalRef?: string; returnUrl?: string | null; notifyUrl?: string | null; test?: boolean } = {},
   ) {
     const clean = (v?: string) => v?.trim() ?? '';
     const now = new Date();
@@ -158,7 +176,8 @@ export class DeliveriesService {
     // customer, and riders wait until the business has packed the order.
     const businessCollects = business?.paymentMode === 'business-collects';
     const goodsAmount = oneTotal && !isPublic && dto.goodsAmount ? dto.goodsAmount : undefined;
-    const holdFor = this.holdFor(business, clean(dto.pickupArea), clean(dto.dropoffArea));
+    const fromShop = SHOP_SOURCES.has(source);
+    const holdFor = this.holdFor(business, clean(dto.pickupArea), clean(dto.dropoffArea), fromShop);
     // The fee from Parcela's price list (route price or city grid), for every order:
     // website bookings, shop pages and orders from a business's own store.
     const listed = await this.listedPrice(clean(dto.pickupArea), clean(dto.dropoffArea), dto.size);
@@ -186,6 +205,8 @@ export class DeliveriesService {
       businessCollects: businessCollects || undefined,
       waitForPacking: holdFor ? true : undefined,
       holdFor,
+      // The order stays with the business until it is packed and sent.
+      withBusiness: fromShop && holdFor && !origin.test ? true : undefined,
       hubCity: holdFor === 'at-pickup' ? (this.hubCityFor(clean(dto.pickupArea), clean(dto.dropoffArea)) ?? undefined) : undefined,
       packToken: holdFor ? randomBytes(12).toString('base64url') : undefined,
       collectGoods: oneTotal || undefined,
@@ -193,13 +214,21 @@ export class DeliveriesService {
       source,
       businessId: origin.businessId ?? business?.businessId,
       externalRef: origin.externalRef?.trim() || undefined,
+      returnUrl: origin.returnUrl ?? undefined,
+      notifyUrl: origin.notifyUrl ?? undefined,
       alertsSent: 0,
     });
 
     const saved = doc.toObject ? (doc.toObject() as DeliveryRowSource) : (doc as DeliveryRowSource);
-    const row = this.toRow(saved);
     // Before the texts go out: the customer's tracking SMS says they can pay there too.
     const payUrl = source === 'website' && listed ? await this.checkoutPayUrl(saved, listed.high) : null;
+    // The customer wants to pay online but there is no payment page: the team must see the
+    // order now, to set the price. Riders still wait for the business.
+    if (saved.withBusiness && saved.payChoice === 'online' && !payUrl) {
+      await this.orders.updateOne({ orderId: saved.orderId }, { $set: { withBusiness: false } });
+      saved.withBusiness = false;
+    }
+    const row = this.toRow(saved);
     if (payUrl) row.payLink = payUrl;
     keepAlive(this.afterCreate(row, doc.packToken)).catch((err) =>
       this.logger.error(`Delivery alerts failed for ${row.reference}: ${String(err)}`),
@@ -265,17 +294,34 @@ export class DeliveriesService {
       .sort({ createdAt: -1 })
       .limit(limit)
       .lean<DeliveryRowSource[]>();
-    return rows.map((row) => this.toRow(row));
+    const at = (o: DeliveryRowSource) => new Date(o.sentAt ?? o.createdAt ?? 0).getTime();
+    return rows
+      .filter((o) => !o.withBusiness)
+      .sort((a, b) => at(b) - at(a))
+      .map((row) => this.toRow(row));
+  }
+
+  /** Orders customers placed on a business's website that the business hasn't sent to Parcela yet. */
+  async listWithBusiness() {
+    const since = Date.now() - WITH_BUSINESS_DAYS * 86_400_000;
+    const rows = await this.orders.find({ withBusiness: true }).lean<DeliveryRowSource[]>();
+    return rows
+      .filter((o) => o.status !== 'cancelled' && new Date(o.createdAt ?? 0).getTime() >= since)
+      .sort((a, b) => new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime())
+      .map((row) => this.toRow(row));
   }
 
   /** Public tracking: no phone numbers, addresses or codes. */
   async track(code: string) {
     const reference = code.trim().toUpperCase().replace(/^PD(?=[A-Z0-9]{6}$)/, 'PD-');
-    const row = await this.orders.findOne({ reference }).lean<DeliveryRowSource | null>();
+    let row = await this.orders.findOne({ reference }).lean<DeliveryRowSource | null>();
     if (!row) throw new NotFoundException('No delivery with that tracking code.');
+    if (await this.checkPayment(row)) row = (await this.findRaw(row.orderId)) as DeliveryRowSource;
     return {
       reference: row.reference,
       status: row.status,
+      // false: the customer has ordered, but the business hasn't packed it and sent it to Parcela yet.
+      sentToParcela: !row.withBusiness,
       city: row.city,
       businessName: row.businessName,
       customerFirstName: firstName(row.customerName),
@@ -296,6 +342,75 @@ export class DeliveriesService {
       createdAt: iso(row.createdAt),
       updatedAt: iso(row.updatedAt),
     };
+  }
+
+  /**
+   * Asks Paystack whether an unpaid order was paid, so a payment counts even when Paystack's
+   * own message (webhook) never reached us. True when the order is now paid.
+   */
+  private async checkPayment(row: DeliveryRowSource): Promise<boolean> {
+    if (row.paymentStatus === 'paid' || row.status === 'cancelled' || !row.payReference || !this.paystack.enabled) return false;
+    const now = Date.now();
+    if (now - (this.payChecks.get(row.orderId) ?? 0) < PAY_CHECK_EVERY_MS) return false;
+    if (this.payChecks.size > 5_000) this.payChecks.clear();
+    this.payChecks.set(row.orderId, now);
+    const checking = this.markPaidByPaystack(row.payReference, row.orderId, true)
+      .then((paid) => paid)
+      .catch((err) => {
+        this.logger.warn(`Payment check ${row.reference}: ${String(err)}`);
+        return false;
+      });
+    keepAlive(checking).catch(() => undefined);
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<false>((resolve) => {
+      timer = setTimeout(() => resolve(false), PAY_CHECK_WAIT_MS);
+    });
+    return Promise.race([checking, late]).finally(() => clearTimeout(timer));
+  }
+
+  /** Once a day: every recent unpaid payment page, in case we missed the payment. */
+  async recheckPayments() {
+    if (!this.paystack.enabled) return { checked: 0, paid: 0 };
+    const since = Date.now() - PAY_CHECK_DAYS * 86_400_000;
+    const rows = (await this.orders.find({ paymentStatus: 'unpaid' }).lean<DeliveryRowSource[]>())
+      .filter((o) => o.payReference && o.status !== 'cancelled' && new Date(o.createdAt ?? 0).getTime() >= since)
+      .slice(-60);
+    let paid = 0;
+    // A few at a time: this runs inside one short server call.
+    for (let i = 0; i < rows.length; i += 10) {
+      const done = await Promise.all(rows.slice(i, i + 10).map((o) => this.checkPayment(o)));
+      paid += done.filter(Boolean).length;
+    }
+    return { checked: rows.length, paid };
+  }
+
+  /** Tells the shop's website that an order is paid. It confirms by reading the tracking address. */
+  private async notifyShopPaid(order: DeliveryRowSource) {
+    if (!order.notifyUrl) return;
+    const data = { event: 'payment.received', reference: order.reference, orderNumber: order.externalRef ?? null };
+    for (const wait of [0, 3_000]) {
+      if (wait) await new Promise((r) => setTimeout(r, wait));
+      try {
+        const status = await postJson(order.notifyUrl, data);
+        if (status >= 200 && status < 300) return;
+        this.logger.warn(`Paid message for ${order.reference}: the shop answered ${status}`);
+      } catch (err) {
+        this.logger.warn(`Paid message for ${order.reference}: ${String(err)}`);
+      }
+    }
+  }
+
+  /** "One payment" orders paid online: the business packs only once the money is in. */
+  private waitsForPayment(o: { collectGoods?: boolean; payChoice?: string | null; paymentStatus?: string }) {
+    return Boolean(o.collectGoods) && o.payChoice === 'online' && o.paymentStatus !== 'paid';
+  }
+
+  /** The business (its SMS link or website) can't call a rider for an unpaid online order. */
+  private async stopIfUnpaid(orderId: string) {
+    const row = (await this.findRaw(orderId)) as DeliveryRowSource;
+    if (row.packedAt || !this.waitsForPayment(row)) return;
+    if (await this.checkPayment(row)) return;
+    throw new BadRequestException('The customer has not paid yet. Parcela texts you when they do. If they want to pay cash, call Parcela.');
   }
 
   async updateStatus(orderId: string, status: DeliveryStatus, actorEmail: string) {
@@ -373,8 +488,20 @@ export class DeliveriesService {
     const current = await this.findRaw(orderId);
     if (current.status === 'cancelled') throw new BadRequestException('This order was cancelled.');
     if (current.packedAt) return { row: this.toRow(current), already: true };
-    await this.orders.updateOne({ orderId }, { $set: { packedAt: new Date(), updatedBy: actor } });
+    const now = new Date();
+    const wasWithBusiness = Boolean(current.withBusiness);
+    await this.orders.updateOne(
+      { orderId },
+      { $set: { packedAt: now, updatedBy: actor, ...(wasWithBusiness ? { withBusiness: false, sentAt: now } : {}) } },
+    );
     const row = this.toRow(await this.findRaw(orderId));
+    if (wasWithBusiness) {
+      // The business just sent it: this is the first Parcela hears of it.
+      if (current.holdFor !== 'at-pickup' && !row.riderPhone) keepAlive(this.pushToOnlineRiders(row)).catch(() => undefined);
+      keepAlive(this.alertTeam(row)).catch((err) => this.logger.error(`Team alerts failed for ${row.reference}: ${String(err)}`));
+      this.logger.log(`${row.reference} packed and sent to Parcela (${actor})`);
+      return { row, already: false };
+    }
     if (current.holdFor === 'at-pickup' && !current.arrivedAt) {
       // Packed and on its way to the pickup point: riders wait until the team ticks "Arrived".
       keepAlive(
@@ -423,6 +550,7 @@ export class DeliveriesService {
         $set: {
           arrivedAt: now,
           packedAt: current.packedAt ?? now,
+          ...(current.withBusiness ? { withBusiness: false, sentAt: now } : {}),
           businessPickupArea: current.businessPickupArea ?? current.pickupArea,
           businessPickupAddress: current.businessPickupAddress ?? current.pickupAddress,
           pickupArea: hub.area,
@@ -467,6 +595,7 @@ export class DeliveriesService {
 
   async packByToken(token: string) {
     const order = await this.packingByToken(token);
+    await this.stopIfUnpaid(order.orderId);
     await this.markPacked(order.orderId, `business link ${order.businessName}`);
     return this.packingByToken(token);
   }
@@ -476,6 +605,7 @@ export class DeliveriesService {
     const ref = reference.trim().toUpperCase();
     const row = await this.orders.findOne({ reference: ref, businessId }).lean<DeliveryRowSource | null>();
     if (!row) throw new NotFoundException('No order of yours with that reference.');
+    await this.stopIfUnpaid(row.orderId);
     const { row: done, already } = await this.markPacked(row.orderId, `website ${row.businessName}`);
     return { reference: done.reference, status: done.status, packedAt: done.packedAt, alreadyPacked: already };
   }
@@ -490,7 +620,7 @@ export class DeliveriesService {
       this.orders.find({ status: 'confirmed' }).lean<DeliveryRowSource[]>(),
     ]);
     return [...fresh, ...confirmed]
-      .filter((o) => !o.riderPhone && this.released(o) && new Date(o.createdAt ?? 0).getTime() >= since)
+      .filter((o) => !o.riderPhone && this.released(o) && new Date(o.arrivedAt ?? o.packedAt ?? o.createdAt ?? 0).getTime() >= since)
       .sort((a, b) => new Date(b.createdAt ?? 0).getTime() - new Date(a.createdAt ?? 0).getTime());
   }
 
@@ -720,7 +850,7 @@ export class DeliveriesService {
         { orderId },
         {
           $set: { paymentStatus: 'unpaid', updatedBy: actorEmail },
-          $unset: { paidAt: 1, paymentMethod: 1, commissionPercent: 1, parcelaShare: 1, riderShare: 1 },
+          $unset: { paidAt: 1, paymentMethod: 1, commissionPercent: 1, parcelaShare: 1, riderShare: 1, goodsFee: 1 },
         },
       );
       return this.toRow(await this.findRaw(orderId));
@@ -741,6 +871,7 @@ export class DeliveriesService {
         },
       },
     );
+    if (current.paymentStatus !== 'paid') keepAlive(this.notifyShopPaid(current)).catch(() => undefined);
     if (goodsToCollect(current) > 0) this.businessPayouts.afterCustomerPaid(current);
     await this.wallet.creditDelivery(orderId).catch((err) => this.logger.error(`Wallet credit failed for ${current.reference}: ${String(err)}`));
     return this.toRow(await this.findRaw(orderId));
@@ -773,7 +904,7 @@ export class DeliveriesService {
       reference,
       amount: amountDue(current),
       metadata: { kind: 'order', orderId: current.orderId },
-      callbackUrl: this.trackUrl(current.reference),
+      callbackUrl: current.returnUrl ?? this.trackUrl(current.reference),
       ...(split ? { split } : {}),
     });
     await this.orders.updateOne(
@@ -791,22 +922,28 @@ export class DeliveriesService {
     return link.url;
   }
 
-  /** Paystack confirmed a customer's payment. Checked again with Paystack before saving. */
-  async markPaidByPaystack(reference: string, orderIdHint?: string) {
+  /**
+   * Paystack confirmed a customer's payment. Checked again with Paystack before saving.
+   * `quiet`: we are only asking (nobody said it was paid), so "not yet" is not worth a warning.
+   * True when this call recorded the payment.
+   */
+  async markPaidByPaystack(reference: string, orderIdHint?: string, quiet = false): Promise<boolean> {
     // Find the order by the id we put in the payment's metadata, so a customer who pays
     // an older link (after a new one was sent) still counts.
     const order =
       (orderIdHint ? await this.orders.findOne({ orderId: orderIdHint }).lean<DeliveryRowSource | null>() : null) ??
       (await this.orders.findOne({ payReference: reference }).lean<DeliveryRowSource | null>());
-    if (!order || order.paymentStatus === 'paid') return;
+    if (!order || order.paymentStatus === 'paid') return false;
     const tx = await this.paystack.verify(reference);
+    if (quiet && tx.status !== 'success') return false;
     if (tx.metadata?.orderId && tx.metadata.orderId !== order.orderId) {
       this.logger.warn(`Payment ${reference} is for another order, not ${order.reference}`);
-      return;
+      return false;
     }
     if (tx.status !== 'success' || tx.currency !== 'GHS' || tx.amount < Math.round(amountDue(order) * 100)) {
       this.logger.warn(`Payment ${reference} for ${order.reference} not accepted: ${tx.status} ${tx.amount}`);
-      if (tx.status === 'success') {
+      if (tx.status === 'success' && !this.shortPayments.has(reference)) {
+        this.shortPayments.add(reference);
         // Money came in but less than is owed now (e.g. an old link): a person must sort it out.
         keepAlive(
           this.push.sendToAll({
@@ -816,10 +953,13 @@ export class DeliveriesService {
           }),
         ).catch(() => undefined);
       }
-      return;
+      return false;
     }
     const commissionPercent = order.commissionPercent ?? (await this.getSettings()).commissionPercent;
     const viaSplit = goodsToCollect(order) > 0 && Boolean(order.paySplitRefs?.includes(reference));
+    const wasWaiting = this.waitsForPayment(order);
+    // The business pays Paystack's fee, however the goods money reaches it.
+    const goodsFee = businessFee(order, typeof tx.fees === 'number' ? tx.fees / 100 : undefined);
     // Only if still unpaid at this moment: a repeated or parallel webhook can't record it twice.
     // A split payment also records the business as paid in the same write.
     const saved = await this.orders.updateOne(
@@ -832,11 +972,12 @@ export class DeliveriesService {
           paidAt: new Date(),
           ...this.split(order.price!, commissionPercent),
           updatedBy: 'paystack',
+          ...(goodsFee ? { goodsFee } : {}),
           ...(viaSplit ? { goodsPayout: 'paid', goodsPayoutRef: `split-${reference}`, goodsPaidAt: new Date() } : {}),
         },
       },
     );
-    if (saved.modifiedCount !== 1) return;
+    if (saved.modifiedCount !== 1) return false;
     this.logger.log(`${order.reference} paid by Paystack (${tx.channel})`);
     // Not a split payment: Parcela sends the business its goods money now.
     if (goodsToCollect(order) > 0 && !viaSplit) this.businessPayouts.payWhenPaid(order.businessId);
@@ -845,6 +986,14 @@ export class DeliveriesService {
     keepAlive(
       this.sms.sendSms(order.customerPhone, `Parcela: GHS ${amountDue(order)} received for order ${order.reference}. Thank you.`),
     ).catch(() => undefined);
+    keepAlive(this.notifyShopPaid(order)).catch(() => undefined);
+    if (wasWaiting) {
+      const link = order.waitForPacking && order.packToken && !order.packedAt ? ` When it's packed, tap: ${this.publicBase()}/packed/${order.packToken}` : '';
+      keepAlive(
+        this.sms.sendSms(order.businessPhone, `Parcela: PAID. The customer paid GHS ${amountDue(order)} for order ${order.reference}. You can pack it now.${link}`),
+      ).catch(() => undefined);
+    }
+    return true;
   }
 
   /** Marks the rider's share as paid out (or not) for a batch of orders. */
@@ -870,7 +1019,7 @@ export class DeliveriesService {
 
   /** Unconfirmed orders: the number on the app icon badge. */
   countNew() {
-    return this.orders.countDocuments({ status: 'new' });
+    return this.orders.countDocuments({ status: 'new', withBusiness: { $ne: true } });
   }
 
   private publicBase() {
@@ -997,7 +1146,10 @@ export class DeliveriesService {
     const toHub = row.holdFor === 'at-pickup';
     const hub = toHub ? await this.getPickupHub(row.hubCity ?? 'Accra') : null;
 
-    const pushing = this.pushNewOrder(row);
+    const unpaid = this.waitsForPayment(row) ? 'NOT PAID YET: wait for our PAID text before you pack. ' : '';
+
+    // Still with the business: the team hears about it when the business sends it.
+    const alerting = row.withBusiness ? Promise.resolve(0) : this.alertTeam(row);
     // Orders waiting for packing reach riders only when the business presses "Packed".
     const offering = holding ? Promise.resolve(0) : this.pushToOnlineRiders(row);
     const [customerSms, businessSms] = await Promise.all([
@@ -1009,20 +1161,31 @@ export class DeliveriesService {
       this.sms.sendSms(
         row.businessPhone,
         toHub && packToken && hub
-          ? `Parcela: order ${row.reference} received. Pack it and bring it to our pickup point: ${[hub.area, hub.address].filter(Boolean).join(', ')}. ` +
+          ? `Parcela: order ${row.reference} received. ${unpaid}Pack it and bring it to our pickup point: ${[hub.area, hub.address].filter(Boolean).join(', ')}. ` +
               `When it's packed, tap: ${this.publicBase()}/packed/${packToken} `
           : holding && packToken
-          ? `Parcela: order ${row.reference} received. PICKUP CODE: ${row.pickupCode}. ` +
+          ? `Parcela: order ${row.reference} received. ${unpaid}PICKUP CODE: ${row.pickupCode}. ` +
               `When it's packed, tap to call a rider: ${this.publicBase()}/packed/${packToken} ` +
               `Only hand the parcel to a Parcela rider who tells you the code.`
-          : `Parcela: order ${row.reference} received. PICKUP CODE: ${row.pickupCode}. ` +
+          : `Parcela: order ${row.reference} received. ${unpaid}PICKUP CODE: ${row.pickupCode}. ` +
               `Only hand the parcel to a Parcela rider who tells you this code. Track: ${link}`,
       ),
     ]);
 
-    const pushed = await pushing;
+    const teamAlerts = await alerting;
     const ridersPushed = await offering;
+    this.logger.log(
+      `New delivery ${row.reference}: customer SMS ${customerSms ? 'ok' : 'failed'}, ` +
+        `business SMS ${businessSms ? 'ok' : 'failed'}, riders ${ridersPushed}, ` +
+        (row.withBusiness ? 'still with the business' : `team alerts ${teamAlerts}`),
+    );
+  }
 
+  /** A new order for the team: push to installed apps and SMS to the team phones. */
+  private async alertTeam(row: DeliveryRow): Promise<number> {
+    const toHub = row.holdFor === 'at-pickup';
+    const holding = row.waitForPacking && !row.packedAt;
+    const pushed = await this.pushNewOrder(row);
     const phones = this.teamPhones();
     let teamSms = 0;
     if (phones.length === 0) {
@@ -1037,11 +1200,8 @@ export class DeliveriesService {
         if (await this.sms.sendSms(phone, message)) teamSms += 1;
       }
     }
-    this.logger.log(
-      `New delivery ${row.reference}: customer SMS ${customerSms ? 'ok' : 'failed'}, ` +
-        `business SMS ${businessSms ? 'ok' : 'failed'}, push ${pushed}, riders ${ridersPushed}, team SMS ${teamSms}`,
-    );
     await this.orders.updateOne({ orderId: row.id }, { $set: { alertsSent: teamSms + pushed } });
+    return teamSms + pushed;
   }
 
   /** Lets the customer know when the parcel is on the way and when it arrives. */
@@ -1099,6 +1259,7 @@ export class DeliveriesService {
       businessCollects: Boolean(row.businessCollects),
       waitForPacking: Boolean(row.waitForPacking),
       packedAt: row.packedAt ? iso(row.packedAt) : null,
+      withBusiness: Boolean(row.withBusiness),
       holdFor: row.holdFor ?? (row.waitForPacking ? 'packed' : null),
       hubCity: row.hubCity ?? null,
       arrivedAt: row.arrivedAt ? iso(row.arrivedAt) : null,
@@ -1111,6 +1272,7 @@ export class DeliveriesService {
       goodsAmount: row.goodsAmount ?? null,
       amountDue: amountDue(row),
       goodsPayout: row.goodsPayout ?? null,
+      goodsFee: row.goodsFee ?? null,
       goodsPaidAt: row.goodsPaidAt ? iso(row.goodsPaidAt) : null,
       // How the business got its goods money: Paystack split, a Parcela transfer, or by hand.
       goodsPaidBy: !row.goodsPayoutRef

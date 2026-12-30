@@ -82,6 +82,7 @@ export class BusinessPayoutCronController {
   constructor(
     private readonly payouts: BusinessPayoutsService,
     private readonly wallet: WalletService,
+    private readonly deliveries: DeliveriesService,
   ) {}
 
   @Get('run')
@@ -92,9 +93,11 @@ export class BusinessPayoutCronController {
     if (!secret || given.length !== wanted.length || !timingSafeEqual(given, wanted)) {
       throw new ForbiddenException('Not allowed.');
     }
+    // Payments Paystack has but we were never told about.
+    const payments = await this.deliveries.recheckPayments();
     // Businesses their goods money, then riders anything still waiting in their wallets.
     const businesses = await this.payouts.runDaily();
     const riders = await this.wallet.autoPayoutAll();
-    return { businesses, riders };
+    return { payments, businesses, riders };
   }
 }

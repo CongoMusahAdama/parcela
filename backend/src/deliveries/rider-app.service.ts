@@ -28,7 +28,7 @@ import {
   type RiderDocKind,
 } from './rider-account.schema';
 import { RidersService } from './riders.service';
-import { FIELD_RULES, phoneKey, STEP_SPEC, RIDER_TERMS_VERSION } from './rider-steps';
+import { FIELD_RULES, isGhanaPhone, phoneKey, STEP_SPEC, RIDER_TERMS_VERSION } from './rider-steps';
 import { findRiderByPhone } from './rider-lookup';
 
 type RiderSource = DeliveryRider & { createdAt?: Date; updatedAt?: Date };
@@ -61,6 +61,8 @@ const MAX_FAILED_LOGINS = 5;
 const MAX_OPEN_JOBS = 3;
 const LOCK_MS = 15 * 60_000;
 
+const HAS_ACCOUNT = 'This number already has a Parcela rider account. Log in instead.';
+
 @Injectable()
 export class RiderAppService {
   private readonly logger = new Logger(RiderAppService.name);
@@ -80,10 +82,10 @@ export class RiderAppService {
 
   async register(dto: RiderRegisterDto) {
     const phone = phoneKey(dto.phone);
-    if (phone.length !== 10) throw new BadRequestException('Enter a valid phone number.');
+    if (!isGhanaPhone(phone)) throw new BadRequestException('Enter a valid phone number.');
     const existing = await this.findByPhone(phone);
     if (existing && (existing.passwordHash || existing.status !== 'applicant')) {
-      throw new BadRequestException('This number already has a Parcela rider account. Log in instead.');
+      throw new BadRequestException(HAS_ACCOUNT);
     }
     const fields = {
       name: `${dto.firstName.trim()} ${dto.lastName.trim()}`,
@@ -97,15 +99,10 @@ export class RiderAppService {
       // Kept aside until the SMS code proves this is the phone's owner.
       await this.riders.updateOne({ riderId: existing.riderId }, { $set: { pendingDetails: fields } });
     } else {
-      await this.riders.create({
-        ...fields,
-        riderId: randomUUID(),
-        code: await this.ridersService.nextCode(),
-        status: 'applicant',
-        source: 'signup',
-        steps: ['details'],
-        updatedBy: 'rider sign-up',
-      });
+      await this.ridersService.createRider(
+        { ...fields, status: 'applicant', source: 'signup', steps: ['details'], updatedBy: 'rider sign-up' },
+        HAS_ACCOUNT,
+      );
     }
     return this.issueCode(phone);
   }
@@ -293,6 +290,7 @@ export class RiderAppService {
       submittedAt: rider.submittedAt ? new Date(rider.submittedAt).toISOString() : null,
       termsAccepted: rider.termsVersion === RIDER_TERMS_VERSION,
       termsVersion: RIDER_TERMS_VERSION,
+      termsAcceptedAt: rider.termsAcceptedAt ? new Date(rider.termsAcceptedAt).toISOString() : null,
       reviewNote: rider.reviewNote ?? null,
       policeDueAt: rider.policeDueAt ? new Date(rider.policeDueAt).toISOString() : null,
       online: isOnline(rider),

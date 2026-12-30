@@ -21,7 +21,7 @@ import {
 import { DeliveryOrder, DeliveryOrderDocument } from './delivery-order.schema';
 import { RiderWalletEntry, RiderWalletEntryDocument } from './wallet.schema';
 import { PushService } from './push.service';
-import { completedSteps } from './rider-steps';
+import { completedSteps, isGhanaPhone, phoneKey } from './rider-steps';
 import { findRiderByPhone } from './rider-lookup';
 import { openDocument, sealDocument } from '../common/utils/doc-crypto.util';
 
@@ -37,9 +37,11 @@ const DECISION_STATUS: Record<RiderDecision, RiderStatus> = {
 
 type RiderSource = DeliveryRider & { createdAt?: Date; updatedAt?: Date };
 
+const PHONE_TAKEN = 'A rider with this phone number already exists.';
+const isDuplicate = (err: unknown) => (err as { code?: number })?.code === 11000;
+
 const iso = (d?: Date | string) => (d ? new Date(d) : new Date()).toISOString();
 const PHOTO = /^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/;
-const phoneKey = (p: string) => p.replace(/\D/g, '').replace(/^233/, '0');
 /** Typed with upper case on save. */
 const UPPER = new Set(['ghanaCard', 'bikePlate', 'licenceNumber']);
 /** Stored as 0XXXXXXXXX. */
@@ -179,7 +181,7 @@ export class RidersService {
     const app = `${resolvePublicWebUrl()}/ride`;
     const reason = clean ? ` Reason: ${clean}.` : '';
     const message: Record<RiderDecision, string> = {
-      approve: `Parcela: congratulations ${first}, you're approved as a Parcela rider (${current.code}). We'll call you about training and your bag. Open the app: ${app}`,
+      approve: `Parcela: congratulations ${first}, you're approved as a Parcela rider (${current.code}). We'll call you about training and your bag. Open the app, then Profile, to download your agreement: ${app}`,
       reject: `Parcela: sorry ${first}, we couldn't approve your rider application.${reason} Call us if you have questions.`,
       pause: `Parcela: your rider account is paused for now.${reason} Call us to sort it out.`,
       suspend: `Parcela: your rider account is suspended.${reason} Call us if you have questions.`,
@@ -225,9 +227,7 @@ export class RidersService {
 
   async create(dto: CreateRiderDto, actorEmail: string) {
     await this.assertPhoneFree(dto.phone);
-    const doc = await this.riders.create({
-      riderId: randomUUID(),
-      code: await this.nextCode(),
+    const created = await this.createRider({
       name: dto.name.trim(),
       phone: dto.phone.trim(),
       phoneKey: phoneKey(dto.phone),
@@ -249,7 +249,6 @@ export class RidersService {
       notes: dto.notes?.trim() || undefined,
       updatedBy: actorEmail,
     });
-    const created = doc.toObject ? (doc.toObject() as RiderSource) : (doc as RiderSource);
     const row = this.toRow(created);
     // Riders the team adds get their own login by SMS.
     const { smsSent } = await this.sendLogin(row.id, actorEmail);
@@ -271,10 +270,15 @@ export class RidersService {
       if (v === '' && key !== 'name' && key !== 'phone' && key !== 'area') unset[key] = '';
       else set[key] = typeof v === 'string' ? clean(key, v) : v;
     }
-    await this.riders.updateOne(
-      { riderId },
-      Object.keys(unset).length ? { $set: set, $unset: unset } : { $set: set },
-    );
+    try {
+      await this.riders.updateOne(
+        { riderId },
+        Object.keys(unset).length ? { $set: set, $unset: unset } : { $set: set },
+      );
+    } catch (err) {
+      if (isDuplicate(err)) throw new BadRequestException(PHONE_TAKEN);
+      throw err;
+    }
     return this.refreshSteps(riderId);
   }
 
@@ -326,8 +330,25 @@ export class RidersService {
   }
 
   private async assertPhoneFree(phone: string) {
-    if (await findRiderByPhone<RiderSource>(this.riders, phone)) {
-      throw new BadRequestException('A rider with this phone number already exists.');
+    if (!isGhanaPhone(phone)) throw new BadRequestException('Enter a valid phone number.');
+    if (await findRiderByPhone<RiderSource>(this.riders, phone)) throw new BadRequestException(PHONE_TAKEN);
+  }
+
+  /**
+   * Saves a new rider with the next rider number. The database allows a phone number
+   * once, so two sign-ups sent at the same moment can't both become accounts.
+   */
+  async createRider(fields: Partial<DeliveryRider> & { phoneKey: string }, taken = PHONE_TAKEN): Promise<RiderSource> {
+    for (let tries = 1; ; tries += 1) {
+      try {
+        const doc = await this.riders.create({ ...fields, riderId: randomUUID(), code: await this.nextCode() });
+        return doc.toObject ? (doc.toObject() as RiderSource) : (doc as RiderSource);
+      } catch (err) {
+        if (!isDuplicate(err)) throw err;
+        if (await this.riders.exists({ phoneKey: fields.phoneKey })) throw new BadRequestException(taken);
+        // Someone else joined at the same moment and took this rider number: try the next one.
+        if (tries >= 5) throw err;
+      }
     }
   }
 

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { Download, Eye, FileSignature, Loader2, MessageCircle, Printer } from "lucide-react";
 import { PlatformModalShell } from "@/components/platform/PlatformModalShell";
 import { buildBusinessContract, downloadFile } from "@/lib/business-contract";
+import { renderPdfPages } from "@/lib/pdf-pages";
 import type { DeliveryBusinessRow } from "@/lib/platform-api";
 import { showInfoAlert, showValidationAlert } from "@/lib/sweetalert";
 
@@ -14,29 +15,6 @@ function canShareFiles() {
 }
 
 const button = "font-display inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 py-2.5 text-xs font-bold disabled:opacity-60";
-
-/** Draws the PDF's pages as pictures, which works on phones too (they can't show a PDF inside a page). */
-async function renderPages(file: File): Promise<string[]> {
-  const pdfjs = await import("pdfjs-dist");
-  pdfjs.GlobalWorkerOptions.workerSrc = new URL("pdfjs-dist/build/pdf.worker.min.mjs", import.meta.url).toString();
-  const task = pdfjs.getDocument({ data: await file.arrayBuffer() });
-  try {
-    const doc = await task.promise;
-    const pages: string[] = [];
-    for (let n = 1; n <= doc.numPages; n++) {
-      const page = await doc.getPage(n);
-      const viewport = page.getViewport({ scale: 2.2 });
-      const canvas = document.createElement("canvas");
-      canvas.width = viewport.width;
-      canvas.height = viewport.height;
-      await page.render({ canvasContext: canvas.getContext("2d")!, viewport }).promise;
-      pages.push(canvas.toDataURL("image/png"));
-    }
-    return pages;
-  } finally {
-    void task.destroy();
-  }
-}
 
 /** A business's finished contract. */
 export function ContractPreview({
@@ -88,7 +66,7 @@ export function LetterPreview({
         const made = await opened.current();
         if (!open) return;
         setFile(made);
-        const drawn = await renderPages(made).catch(() => null);
+        const drawn = await renderPdfPages(made).catch(() => null);
         if (!open) return;
         if (drawn) setPages(drawn);
         else setProblem("The preview could not be shown here. You can still download the contract and read it.");

@@ -5,7 +5,7 @@ import { Model } from 'mongoose';
 import { keepAlive } from '../common/utils/background.util';
 import { DeliveryBusiness, DeliveryBusinessDocument } from './delivery-business.schema';
 import { DeliveryOrder, DeliveryOrderDocument } from './delivery-order.schema';
-import { goodsToCollect } from './order-money';
+import { businessFee, goodsToCollect, goodsToSend } from './order-money';
 import { PaystackService, PaystackUnreachableError } from './paystack.service';
 import { PushService } from './push.service';
 
@@ -13,7 +13,7 @@ type OrderSource = DeliveryOrder & { createdAt?: Date; updatedAt?: Date };
 type BusinessSource = DeliveryBusiness & { createdAt?: Date };
 
 const round = (n: number) => Math.round(n * 100) / 100;
-const sum = (list: OrderSource[]) => round(list.reduce((n, o) => n + goodsToCollect(o), 0));
+const sum = (list: OrderSource[]) => round(list.reduce((n, o) => n + goodsToSend(o), 0));
 /** Ask Paystack about a payout still "on its way" after this long. */
 const RECHECK_AFTER_MS = 10 * 60_000;
 
@@ -90,6 +90,7 @@ export class BusinessPayoutsService {
       reference: o.reference,
       customerName: o.customerName,
       goodsAmount: goodsToCollect(o),
+      fee: o.goodsFee ?? 0,
       status: o.status,
       paymentStatus: o.paymentStatus,
       payout: isOwed(o) ? 'owed' : (o.goodsPayout ?? 'not-yet'),
@@ -106,12 +107,13 @@ export class BusinessPayoutsService {
 
   /** Paystack's saved recipient for the business's MoMo or bank account. */
   private async recipientFor(b: BusinessSource) {
-    if (b.payoutRecipient) return b.payoutRecipient;
+    const saved = this.paystack.readCode(b.payoutRecipient);
+    if (saved) return saved;
     const code =
       b.payoutMethod === 'bank'
         ? await this.paystack.createBankRecipient({ name: b.payoutName!, number: b.payoutNumber!, bankCode: b.payoutNetwork! })
         : await this.paystack.createRecipient({ name: b.payoutName!, number: b.payoutNumber!, network: b.payoutNetwork! });
-    await this.businesses.updateOne({ businessId: b.businessId }, { $set: { payoutRecipient: code } });
+    await this.businesses.updateOne({ businessId: b.businessId }, { $set: { payoutRecipient: this.paystack.tagCode(code) } });
     return code;
   }
 
@@ -195,11 +197,11 @@ export class BusinessPayoutsService {
    * Paystack split for an online payment: the business's subaccount (made once) and
    * Parcela's part. Null when it can't be used; Parcela then sends the goods money itself.
    */
-  async splitFor(order: { businessId?: string; price?: number }) {
+  async splitFor(order: { businessId?: string; price?: number; goodsAmount?: number; collectGoods?: boolean }) {
     if (!this.paystack.enabled || !order.businessId || !order.price) return null;
     const b = await this.businesses.findOne({ businessId: order.businessId }).lean<BusinessSource | null>();
     if (!b || b.paymentMode !== 'one-payment' || !BusinessPayoutsService.hasPayout(b)) return null;
-    let subaccount = b.paystackSubaccount;
+    let subaccount = this.paystack.readCode(b.paystackSubaccount);
     if (!subaccount) {
       try {
         subaccount = await this.paystack.createSubaccount({
@@ -209,14 +211,14 @@ export class BusinessPayoutsService {
           number: b.payoutNumber!.replace(/\s+/g, ''),
           phone: b.phone,
         });
-        await this.businesses.updateOne({ businessId: b.businessId }, { $set: { paystackSubaccount: subaccount } });
+        await this.businesses.updateOne({ businessId: b.businessId }, { $set: { paystackSubaccount: this.paystack.tagCode(subaccount) } });
       } catch (err) {
         this.logger.warn(`Subaccount for ${b.name}: ${String(err)}`);
         this.alert('Paystack split not set up', `${b.name}: Paystack refused their payout details. Parcela will send their goods money instead.`);
         return null;
       }
     }
-    return { subaccount, parcelaAmount: order.price };
+    return { subaccount, parcelaAmount: order.price, businessPaysFee: businessFee(order) > 0 };
   }
 
   /** The customer paid through a split link: Paystack already gave the business its goods money. */

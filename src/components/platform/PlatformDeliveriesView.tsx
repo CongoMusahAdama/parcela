@@ -36,6 +36,7 @@ import {
   assignDeliveryRiderApi,
   fetchDeliverySettingsApi,
   listDeliveryOrdersApi,
+  listOrdersWithBusinessApi,
   recordDeliveryPaymentApi,
   setOrderGoodsApi,
   setDeliveryPriceApi,
@@ -834,6 +835,77 @@ function PackingPanel({
   );
 }
 
+/**
+ * Orders customers placed on a business's website that the business hasn't packed and
+ * sent yet. Nothing for the team to do: it is here so a paid order is never forgotten.
+ */
+function WithBusinessPanel({ rows, onSent }: { rows: DeliveryOrderRow[]; onSent: () => void }) {
+  const [busyId, setBusyId] = useState<string | null>(null);
+  if (rows.length === 0) return null;
+  async function send(row: DeliveryOrderRow) {
+    const ok = await showConfirmDialog({
+      title: `Send ${row.reference} for ${row.businessName}?`,
+      text:
+        row.payChoice === "online" && row.paymentStatus !== "paid"
+          ? "The customer has not paid online yet. Only do this when the business says the parcel is packed."
+          : "Only do this when the business says the parcel is packed.",
+      confirmText: "Packed, send it",
+      cancelText: "Not yet",
+    });
+    if (!ok) return;
+    setBusyId(row.id);
+    try {
+      await markDeliveryPackedApi(row.id);
+      onSent();
+    } catch (err) {
+      await showValidationAlert({ title: "Could not send it", text: err instanceof Error ? err.message : "Try again." });
+    } finally {
+      setBusyId(null);
+    }
+  }
+  return (
+    <details className="rounded-2xl border border-stone-200 bg-white shadow-sm">
+      <summary className="font-display flex cursor-pointer items-center gap-2 px-4 py-3 text-sm font-bold text-stone-800">
+        <Hourglass className="size-4 text-stone-400" /> Still with the business ({rows.length})
+        <span className="font-body hidden text-xs font-normal text-stone-500 sm:inline">Not packed and sent to Parcela yet. Riders can&apos;t see these.</span>
+      </summary>
+      <ul className="max-h-80 divide-y divide-stone-100 overflow-y-auto border-t border-stone-100">
+        {rows.map((row) => (
+          <li key={row.id} className="flex flex-wrap items-center gap-x-3 gap-y-1.5 px-4 py-2.5">
+            <div className="min-w-0 flex-1">
+              <p className="font-display truncate text-sm font-bold text-stone-900">
+                {row.businessName} <span className="font-body font-normal text-stone-500">{row.reference}</span>
+              </p>
+              <p className="font-body truncate text-xs text-stone-500">
+                {row.item} for {row.customerName}, {row.dropoffArea} · {formatPlatformWhenRelative(row.createdAt)}
+              </p>
+            </div>
+            <span
+              className={cn(
+                "font-display rounded-full px-2 py-0.5 text-[11px] font-bold",
+                row.paymentStatus === "paid" ? "bg-emerald-100 text-emerald-800" : "bg-stone-100 text-stone-600",
+              )}
+            >
+              {row.paymentStatus === "paid" ? "Paid" : row.businessCollects ? "Paid to business" : row.payChoice === "online" ? "Not paid yet" : "Pays rider"}
+            </span>
+            <a href={`tel:${row.businessPhone}`} aria-label={`Call ${row.businessName}`} className="rounded-lg border border-stone-200 p-1.5 text-stone-600 hover:border-stone-300">
+              <Phone className="size-3.5" />
+            </a>
+            <button
+              type="button"
+              disabled={busyId !== null}
+              onClick={() => void send(row)}
+              className="font-display inline-flex items-center gap-1.5 rounded-lg border border-stone-200 px-2.5 py-1.5 text-xs font-bold text-stone-700 hover:border-stone-300 disabled:opacity-60"
+            >
+              {busyId === row.id ? <Loader2 className="size-3.5 animate-spin" /> : <Send className="size-3.5" />} Send for them
+            </button>
+          </li>
+        ))}
+      </ul>
+    </details>
+  );
+}
+
 function OrderDetails({
   row,
   sample,
@@ -1036,6 +1108,7 @@ export function PlatformDeliveriesView() {
   const [labelIds, setLabelIds] = useState<string[] | null>(null);
   const [liveCommission, setLiveCommission] = useState(20);
   const [liveRiders, setLiveRiders] = useState<DeliveryRiderRow[]>([]);
+  const [withBusiness, setWithBusiness] = useState<DeliveryOrderRow[]>([]);
 
   const rows = sampleRows ?? liveRows;
   const sample = sampleRows !== null;
@@ -1097,6 +1170,9 @@ export function PlatformDeliveriesView() {
   const load = useCallback(
     async (quiet = false) => {
       if (!quiet) setLoading(true);
+      void listOrdersWithBusinessApi()
+        .then(setWithBusiness)
+        .catch(() => undefined);
       try {
         const list = await listDeliveryOrdersApi();
         if (knownIds.current) {
@@ -1531,6 +1607,8 @@ export function PlatformDeliveriesView() {
           </div>
         ))}
       </div>
+
+      {!sample && <WithBusinessPanel rows={withBusiness} onSent={() => void load(true)} />}
 
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
         <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-1">

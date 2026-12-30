@@ -69,6 +69,39 @@ export function websiteUrl(input: string): URL | null {
   }
 }
 
+/** An https address on the public web, or null. */
+export function secureUrl(input: string | undefined): string | null {
+  const url = input?.trim() && /^https:\/\//i.test(input.trim()) ? websiteUrl(input) : null;
+  return url ? url.href : null;
+}
+
+/** Sends JSON to a business's website. Same address checks as opening it; redirects are not followed. */
+export function postJson(address: string, data: unknown): Promise<number> {
+  return new Promise((resolve, reject) => {
+    const body = JSON.stringify(data);
+    const request = https.request(
+      address,
+      {
+        method: 'POST',
+        lookup: safeLookup,
+        agent: false,
+        headers: { 'Content-Type': 'application/json', 'Content-Length': Buffer.byteLength(body), 'User-Agent': 'Parcela/1.0' },
+      },
+      (res) => {
+        clearTimeout(timer);
+        resolve(res.statusCode ?? 0);
+        request.destroy();
+      },
+    );
+    const timer = setTimeout(() => request.destroy(new Error('Timed out')), TIMEOUT_MS);
+    request.on('error', (err) => {
+      clearTimeout(timer);
+      reject(err);
+    });
+    request.end(body);
+  });
+}
+
 type Page = { status: number; location?: string; body: string };
 
 function open(url: URL): Promise<Page> {

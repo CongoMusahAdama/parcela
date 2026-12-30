@@ -2,15 +2,18 @@ import type { RiderDocKind } from './rider-account.schema';
 import { RIDER_STEPS, type RiderStep } from './delivery-rider.schema';
 
 /** The rider terms riders must accept. Keep in step with src/lib/rider-terms.ts. */
-export const RIDER_TERMS_VERSION = '2026-12-28';
+export const RIDER_TERMS_VERSION = '2026-12-30';
 
 /** 0XXXXXXXXX, whatever way the number was typed. */
 export const phoneKey = (p: string) => {
   const d = p.replace(/\D/g, '');
-  if (d.startsWith('233')) return `0${d.slice(3)}`;
-  if (d.length === 9) return `0${d}`;
-  return d;
+  // 0531234567, 531234567, 233531234567, +233 0531234567 and 00233531234567 are all one number.
+  const local = /^(?:00)?(?:233)?0?(\d{9})$/.exec(d)?.[1];
+  return local ? `0${local}` : d;
 };
+
+/** A full Ghana number, once written as 0XXXXXXXXX. */
+export const isGhanaPhone = (p: string) => /^0\d{9}$/.test(phoneKey(p));
 
 export const DATE = /^\d{4}-\d{2}-\d{2}$/;
 

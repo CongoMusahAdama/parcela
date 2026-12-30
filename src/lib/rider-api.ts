@@ -57,6 +57,8 @@ export type RiderMe = {
   /** True when the rider accepted the current version of the rider terms. */
   termsAccepted: boolean;
   termsVersion: string;
+  /** When they accepted the terms. */
+  termsAcceptedAt?: string | null;
   reviewNote: string | null;
   policeDueAt: string | null;
   /** Switched on with Go online on the home screen. */

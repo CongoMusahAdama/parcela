@@ -10,6 +10,7 @@ import {
   ArrowLeft,
   ChevronRight,
   Crosshair,
+  FileText,
   House,
   ListChecks,
   Loader2,
@@ -37,8 +38,9 @@ import { announce, metresBetween, type LatLng, type Route } from "@/components/r
 import { whatsappLink } from "@/components/ride/support";
 import { riderApi, type RiderJob, type RiderMe, type RiderOffer, type RiderWallet } from "@/lib/rider-api";
 import { cn } from "@/lib/utils";
+import { agreementSeen } from "./AgreementPanel";
 import { LiveNavigate } from "./LiveNavigate";
-import { LiveProfile } from "./LiveProfile";
+import { LiveProfile, type ProfilePage } from "./LiveProfile";
 import { LiveWallet } from "./LiveWallet";
 import { enableRiderPush, riderPushState, type RiderPushState } from "./rider-push";
 
@@ -1037,6 +1039,13 @@ export function LiveJobs({ me, onLogOut, onMe }: { me: RiderMe; onLogOut: () => 
   const due = papersDue(me);
   const canGoOnline = me.status === "active";
   const goHome = () => setTab("home");
+  // Newly approved riders (and everyone after the terms change) are pointed to their agreement once.
+  const [profilePage, setProfilePage] = useState<ProfilePage>("main");
+  const [newAgreement, setNewAgreement] = useState(false);
+  useEffect(() => {
+    if (tab !== "me") setProfilePage("main");
+    setNewAgreement(!agreementSeen(me));
+  }, [tab, me]);
   const waiting = offers.filter((o) => dismissed.has(o.id));
   const popup = offers.find((o) => o.id === chosen) ?? offers.find((o) => !dismissed.has(o.id)) ?? null;
   const dismiss = useCallback((o: RiderOffer) => {
@@ -1075,7 +1084,7 @@ export function LiveJobs({ me, onLogOut, onMe }: { me: RiderMe; onLogOut: () => 
         onBack={goHome}
       />
     );
-  else if (tab === "me") page = <LiveProfile me={me} onBack={goHome} onMe={(m) => onMe?.(m)} onLogOut={onLogOut} />;
+  else if (tab === "me") page = <LiveProfile me={me} start={profilePage} onBack={goHome} onMe={(m) => onMe?.(m)} onLogOut={onLogOut} />;
   else if (tab === "orders")
     page = (
       <div className="px-4 pb-8 pt-[max(0.9rem,env(safe-area-inset-top))]">
@@ -1172,6 +1181,23 @@ export function LiveJobs({ me, onLogOut, onMe }: { me: RiderMe; onLogOut: () => 
           />
         </label>
 
+        {newAgreement && (
+          <button
+            type="button"
+            onClick={() => {
+              setProfilePage("agreement");
+              setTab("me");
+            }}
+            className="mt-3 flex w-full items-center gap-3 rounded-[22px] bg-r-card p-4 text-left ring-1 ring-leaf/40"
+          >
+            <FileText className="size-6 shrink-0 text-leaf" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-[15px] font-semibold">Your rider agreement is ready</span>
+              <span className="block text-[13px] text-r-fg/55">Read it, download it and sign it with your guarantor.</span>
+            </span>
+            <ChevronRight className="size-5 text-r-fg/40" />
+          </button>
+        )}
         {(alerts === "off" || alerts === "busy") && (
           <button
             type="button"

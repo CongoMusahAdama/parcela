@@ -96,6 +96,18 @@ export class DeliveryOrder {
   @Prop()
   packedAt?: Date;
 
+  /**
+   * An order from the business's own website or store that it hasn't sent to Parcela yet.
+   * The team isn't alerted and doesn't see it in Deliveries until the business packs it
+   * and presses "Send to Parcela".
+   */
+  @Prop()
+  withBusiness?: boolean;
+
+  /** When the business sent it to Parcela. */
+  @Prop()
+  sentAt?: Date;
+
   /** What riders wait for: the business packing, or the parcel arriving at Parcela's pickup point. */
   @Prop({ enum: ['packed', 'at-pickup'] })
   holdFor?: 'packed' | 'at-pickup';
@@ -231,6 +243,18 @@ export class DeliveryOrder {
   /** Payment links that split the money in Paystack (goods straight to the business). */
   @Prop({ type: [String], default: undefined })
   paySplitRefs?: string[];
+
+  /** Paystack's fee on an online "one payment" order, taken out of the business's goods money. */
+  @Prop()
+  goodsFee?: number;
+
+  /** Where the shop wants its customer back after paying (https). Otherwise the tracking page. */
+  @Prop()
+  returnUrl?: string;
+
+  /** The shop's own address that Parcela tells when the order is paid (https). */
+  @Prop()
+  notifyUrl?: string;
 
   /** Secret part of the customer's rating link (/rate/TOKEN), made when the parcel is delivered. */
   @Prop()

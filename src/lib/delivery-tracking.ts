@@ -6,6 +6,8 @@ export const DELIVERY_TRACK_PATH = "/d";
 export type PublicDeliveryTrack = {
   reference: string;
   status: DeliveryStatus;
+  /** false: the shop hasn't packed the order and sent it to Parcela yet. */
+  sentToParcela?: boolean;
   city: string;
   businessName: string;
   customerFirstName: string;
