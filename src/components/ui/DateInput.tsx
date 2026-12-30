@@ -10,18 +10,34 @@ const toText = (iso: string) => {
   return m ? `${m[3]}/${m[2]}/${m[1]}` : "";
 };
 
-/** "25/12/2026" -> "2026-12-25", or null when it isn't a real date yet. */
+/**
+ * "25/12/2026" -> "2026-12-25", or null when it isn't a real date yet. A short year
+ * counts too, as printed on many papers: 25/12/26 is 2026 and 25/12/98 is 1998.
+ * (19 and 20 may be the start of 1998 or 2026, so they wait for the rest.)
+ */
 const toIso = (text: string) => {
-  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(text);
+  const m = /^(\d{2})\/(\d{2})\/(\d{4}|\d{2})$/.exec(text);
   if (!m) return null;
-  const [, d, mo, y] = m;
+  const [, d, mo, year] = m;
+  if (year === "19" || year === "20") return null;
+  const y = year!.length === 4 ? year! : `${Number(year) > (new Date().getFullYear() % 100) + 20 ? "19" : "20"}${year}`;
   const date = new Date(Number(y), Number(mo) - 1, Number(d));
   if (date.getFullYear() !== Number(y) || date.getMonth() !== Number(mo) - 1 || date.getDate() !== Number(d)) return null;
   return `${y}-${mo}-${d}`;
 };
 
-/** Adds the slashes while typing: 2512 -> 25/12 */
-const shape = (raw: string) => {
+const two = (n: string) => n.padStart(2, "0");
+
+/** Adds the slashes while typing: 2512 -> 25/12, and the zeros for 5/8/2026 -> 05/08/2026 */
+const shape = (raw: string, before = "") => {
+  // Pasted or filled in as one piece.
+  const whole = /^\s*(\d{1,2})\D(\d{1,2})\D(\d{4}|\d{2})\s*$/.exec(raw);
+  if (whole && raw.length > before.length + 1) return `${two(whole[1]!)}/${two(whole[2]!)}/${whole[3]}`;
+  // A slash, dot, dash or space typed after a single digit.
+  const day = /^(\d)\D$/.exec(raw);
+  if (day) return `0${day[1]}`;
+  const month = /^(\d{2})\D?(\d)\D$/.exec(raw);
+  if (month) return `${month[1]}/0${month[2]}`;
   const digits = raw.replace(/\D/g, "").slice(0, 8);
   return [digits.slice(0, 2), digits.slice(2, 4), digits.slice(4)].filter(Boolean).join("/");
 };
@@ -48,6 +64,7 @@ export function DateInput({
   iconClassName?: string;
 }) {
   const [text, setText] = useState(toText(value));
+  const [left, setLeft] = useState(false);
   const picker = useRef<HTMLInputElement>(null);
 
   // A date chosen from the calendar (or set by the page) shows in the box.
@@ -57,13 +74,18 @@ export function DateInput({
   }, [value]);
 
   function type(raw: string) {
-    const next = shape(raw);
+    const next = shape(raw, text);
     setText(next);
-    if (next === "") onChange({ target: { value: "" } });
-    else {
-      const iso = toIso(next);
-      if (iso) onChange({ target: { value: iso } });
-    }
+    // Not a full date (yet): empty, so an older date is never kept by mistake.
+    const iso = toIso(next) ?? "";
+    if (iso !== (value ?? "")) onChange({ target: { value: iso } });
+  }
+
+  /** Leaving the box: show the full year, and turn red when the date isn't complete. */
+  function leave() {
+    setLeft(true);
+    const iso = toIso(text);
+    if (iso) setText(toText(iso));
   }
 
   function openCalendar() {
@@ -77,7 +99,7 @@ export function DateInput({
     }
   }
 
-  const bad = text.length === 10 && !toIso(text);
+  const bad = text !== "" && !toIso(text) && (left || text.length === 10);
   return (
     <span className="relative flex w-full min-w-0 items-center">
       <input
@@ -88,6 +110,8 @@ export function DateInput({
         placeholder="DD/MM/YYYY"
         value={text}
         onChange={(e) => type(e.target.value)}
+        onFocus={() => setLeft(false)}
+        onBlur={leave}
         aria-invalid={bad || undefined}
         className={cn(className, "pr-11", bad && "text-rose-600")}
       />

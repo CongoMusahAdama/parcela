@@ -28,7 +28,7 @@ import {
   type RiderDocKind,
 } from './rider-account.schema';
 import { RidersService } from './riders.service';
-import { FIELD_RULES, isGhanaPhone, phoneKey, STEP_SPEC, RIDER_TERMS_VERSION } from './rider-steps';
+import { FIELD_RULES, isGhanaPhone, phoneKey, stillNeeded, STEP_SPEC, RIDER_TERMS_VERSION } from './rider-steps';
 import { findRiderByPhone } from './rider-lookup';
 
 type RiderSource = DeliveryRider & { createdAt?: Date; updatedAt?: Date };
@@ -336,12 +336,11 @@ export class RiderAppService {
     }
     const spec = STEP_SPEC[step];
     const set: Record<string, string> = {};
+    const empty = spec.fields.filter((key) => !String(raw[key] ?? '').trim());
+    if (empty.length) throw new BadRequestException(stillNeeded(empty));
     for (const key of [...spec.fields, ...(spec.optional ?? [])]) {
       const value = String(raw[key] ?? '').trim();
-      if (!value) {
-        if (spec.fields.includes(key)) throw new BadRequestException('Fill in every box on this step.');
-        continue;
-      }
+      if (!value) continue;
       const problem = FIELD_RULES[key]?.(value);
       if (problem) throw new BadRequestException(problem);
       set[key] =
@@ -356,7 +355,7 @@ export class RiderAppService {
         (await this.docs.find({ riderId: rider.riderId }).lean<RiderDocumentRecord[]>()).map((d) => d.kind),
       );
       const missing = spec.docs.filter((k) => !have.has(k));
-      if (missing.length) throw new BadRequestException('Add every photo on this step first.');
+      if (missing.length) throw new BadRequestException(stillNeeded(missing));
     }
     const steps = Array.from(new Set([...(rider.steps ?? []), step]));
     await this.riders.updateOne({ riderId: rider.riderId }, { $set: { ...set, steps } });

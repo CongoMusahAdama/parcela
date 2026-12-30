@@ -2,7 +2,7 @@
 /* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/require-await */
 import { RidersService } from './riders.service';
 import { RiderAppService } from './rider-app.service';
-import { phoneKey } from './rider-steps';
+import { MISSING_LABEL, STEP_SPEC, phoneKey } from './rider-steps';
 
 jest.mock('@nestjs/mongoose', () => {
   const noop = () => () => undefined;
@@ -85,5 +85,18 @@ describe('one phone number, one rider account', () => {
     await expect(service.create({ name: 'B', phone: '531234567', area: 'X' } as any, 'team')).rejects.toThrow('already exists');
     await expect(service.update(rows[1].riderId, { phone: '531234567' } as any, 'team')).rejects.toThrow('already exists');
     expect(rows[1].phoneKey).toBe('0240000001');
+  });
+});
+
+describe('saving an application step', () => {
+  it('says exactly which boxes are missing', async () => {
+    const app = new (RiderAppService as any)({}, {}, {}, {}, {}, {}, {}, {}) as RiderAppService;
+    const rider = { riderId: 'r1', status: 'applicant' } as any;
+    const save = app.saveStep(rider, 'bike', { bikePlate: 'M-26-GR 1', insuranceExpiry: '2027-03-15', roadworthyExpiry: '' });
+    await expect(save).rejects.toThrow('Still needed: roadworthy expiry date (type it like 15/03/2027).');
+  });
+
+  it('has a plain name for every box and photo', () => {
+    for (const s of Object.values(STEP_SPEC)) for (const k of [...s.fields, ...s.docs]) expect(MISSING_LABEL[k]).toBeTruthy();
   });
 });

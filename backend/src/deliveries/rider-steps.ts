@@ -39,6 +39,32 @@ export const FIELD_RULES: Record<string, (v: string) => string | null> = {
   guarantorPhone: (v) => (phoneKey(v).length === 10 ? null : "Enter your guarantor's phone number."),
 };
 
+/** What to call each box and photo when it is missing. */
+const DATE_HINT = '(type it like 15/03/2027)';
+export const MISSING_LABEL: Record<string, string> = {
+  ghanaCard: 'Ghana Card number',
+  licenceNumber: 'licence number',
+  licenceExpiry: `licence expiry date ${DATE_HINT}`,
+  bikePlate: 'number plate',
+  insuranceExpiry: `insurance expiry date ${DATE_HINT}`,
+  roadworthyExpiry: `roadworthy expiry date ${DATE_HINT}`,
+  momoNetwork: 'MoMo network',
+  momoNumber: 'MoMo number',
+  guarantorName: "guarantor's name",
+  guarantorPhone: "guarantor's phone number",
+  guarantorRelation: 'how you know your guarantor',
+  'ghana-card-front': 'photo of the front of your Ghana Card',
+  'ghana-card-back': 'photo of the back of your Ghana Card',
+  licence: 'photo of your licence',
+  'bike-registration': 'photo of the registration document',
+  insurance: 'photo of the insurance certificate',
+  roadworthy: 'photo of the roadworthy certificate',
+  'guarantor-form': 'photo of the signed guarantor form',
+  selfie: 'face photo',
+};
+
+/** "Still needed: number plate, insurance expiry date (…)." */
+export const stillNeeded = (keys: string[]) => `Still needed: ${keys.map((k) => MISSING_LABEL[k] ?? k).join(', ')}.`;
 
 /** Steps a rider has fully done, from what is saved: typed answers and photos. */
 export function completedSteps(rider: Record<string, unknown>, docKinds: Iterable<string>): RiderStep[] {
