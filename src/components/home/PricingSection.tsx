@@ -52,17 +52,16 @@ export function cityOf(place: string): string | null {
 export const isCity = (place: string) => cityOf(place) !== null;
 
 /** "Kumasi", or "Anaji, Sekondi-Takoradi" for an area of our home city. */
-export const placeLabel = (place: string) => (isCity(place) ? place : `${place}, ${SERVICE_CITY}`);
+export const placeLabel = (place: string) => (isCity(place) || place.endsWith(`, ${SERVICE_CITY}`) ? place : `${place}, ${SERVICE_CITY}`);
 
 /** Options for a place picker: areas of Sekondi-Takoradi, then the other cities. */
-export function PlaceOptions({ otherArea }: { otherArea?: string }) {
+export function PlaceOptions() {
   return (
     <>
       <optgroup label={SERVICE_CITY}>
         {AREAS.map((a) => (
           <option key={a.name}>{a.name}</option>
         ))}
-        {otherArea && <option>{otherArea}</option>}
       </optgroup>
       <optgroup label="Accra">
         {ACCRA_AREAS.map((name) => (
@@ -99,6 +98,12 @@ export const AREAS = [
   { name: "Sekondi", lat: 4.934, lng: -1.709 },
   { name: "Essikado", lat: 4.95, lng: -1.715 },
   { name: "Kojokrom", lat: 4.952, lng: -1.728 },
+  { name: "European Town", lat: 4.892, lng: -1.752 },
+  { name: "New Takoradi", lat: 4.886, lng: -1.738 },
+  { name: "East Tanokrom", lat: 4.905, lng: -1.76 },
+  { name: "West Tanokrom", lat: 4.907, lng: -1.77 },
+  { name: "Ntankoful", lat: 4.906, lng: -1.806 },
+  { name: "Apollo", lat: 4.899, lng: -1.768 },
 ] as const;
 
 export const SIZES = [

@@ -121,7 +121,9 @@ function zonePlaceOf(z: PublicZones, text: string): string | undefined {
   const first = text.split(",")[0]?.trim() ?? "";
   if (/^(tema\s*)?comm(unity|unities)?\.?\s*\d+/i.test(first)) return "Tema Communities 1–25";
   const key = squash(first);
-  return key ? Object.keys(z.coords).find((p) => squash(p) === key) : undefined;
+  const known = key ? Object.keys(z.coords).find((p) => squash(p) === key) : undefined;
+  // "New Market, Kasoa": the town's own price.
+  return known ?? /, *(Tema|Kasoa)$/.exec(text.trim())?.[1];
 }
 
 /** Ghana is on GMT all year, so UTC time is Ghana time. */

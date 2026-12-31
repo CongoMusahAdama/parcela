@@ -235,7 +235,8 @@ export function zonePlaceOf(text: string): string | undefined {
   if (BY_KEY.has(key)) return BY_KEY.get(key);
   if (key === 'ashalebotwe') return 'Ashaley Botwe';
   if (key === 'korlebuteachinghospital') return 'Korle-Bu';
-  return undefined;
+  // "New Market, Kasoa": the town's own price.
+  return /, *(Tema|Kasoa)$/.exec(text.trim())?.[1];
 }
 
 function amount(v: unknown): number | null {

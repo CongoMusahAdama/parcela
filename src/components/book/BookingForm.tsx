@@ -16,8 +16,9 @@ import {
   Store,
   UserRound,
 } from "lucide-react";
-import { AREAS, CITIES, PlaceOptions, SIZES, estimate, isCity, placeLabel, type SizeId } from "@/components/home/PricingSection";
+import { AREAS, CITIES, SIZES, estimate, isCity, placeLabel, type SizeId } from "@/components/home/PricingSection";
 import { apiFetch } from "@/lib/api-client";
+import { hasTown, TownPicker } from "@/components/book/TownPicker";
 import { ACCRA_AREAS } from "@/lib/accra-zones";
 import { usePricing } from "@/lib/delivery-pricing";
 import { WHATSAPP_DISPLAY, whatsappLink } from "@/lib/landing-contact";
@@ -25,11 +26,10 @@ import { cn } from "@/lib/utils";
 
 type SavedOrder = { reference: string; pickupCode: string; trackUrl: string };
 
-const OTHER_AREA = "Other area (tell us in the address)";
-const AREA_OPTIONS: string[] = [...AREAS.map((a) => a.name), OTHER_AREA, ...CITIES.map((c) => c.name), ...ACCRA_AREAS.map((a) => `${a}, Accra`)];
+const AREA_OPTIONS: string[] = [...AREAS.map((a) => a.name), ...CITIES.map((c) => c.name), ...ACCRA_AREAS.map((a) => `${a}, Accra`)];
 
 const STEPS = [
-  { title: "Pick up", hint: "Where should the rider collect the parcel?", icon: Store },
+  { title: "Deliver from", hint: "Where should the rider collect the parcel?", icon: Store },
   { title: "Deliver to", hint: "Who is receiving it, and where?", icon: UserRound },
   { title: "Parcel", hint: "What are we delivering?", icon: Package },
   { title: "Review", hint: "Check the details, then send.", icon: ClipboardCheck },
@@ -53,13 +53,14 @@ type FieldKey = Exclude<keyof Values, "size">;
 
 /** Required fields per step (steps 0–2); review has none. */
 const REQUIRED: FieldKey[][] = [
-  ["business", "contactPhone", "pickupAddress"],
-  ["customerName", "customerPhone", "deliveryAddress"],
+  ["business", "contactPhone", "fromArea", "pickupAddress"],
+  ["customerName", "customerPhone", "toArea", "deliveryAddress"],
   ["item"],
   [],
 ];
 
 const PHONE_FIELDS: FieldKey[] = ["contactPhone", "customerPhone"];
+const AREA_FIELDS: FieldKey[] = ["fromArea", "toArea"];
 const isPhone = (v: string) => /^[+0-9 ]{9,16}$/.test(v.trim());
 
 const inputClass =
@@ -94,16 +95,15 @@ export function BookingForm() {
   const params = useSearchParams();
   const pick = (key: string, fallback: string) =>
     AREA_OPTIONS.includes(params.get(key) ?? "") ? params.get(key)! : fallback;
-  const initialFrom = pick("from", AREAS[0].name);
 
   const [values, setValues] = useState<Values>({
     business: "",
     contactPhone: "",
-    fromArea: initialFrom,
+    fromArea: pick("from", ""),
     pickupAddress: "",
     customerName: "",
     customerPhone: "",
-    toArea: pick("to", initialFrom),
+    toArea: pick("to", ""),
     deliveryAddress: "",
     item: "",
     size: SIZES.some((s) => s.id === params.get("size")) ? (params.get("size") as SizeId) : "small",
@@ -119,7 +119,7 @@ export function BookingForm() {
 
   const pricing = usePricing();
   const quote = useMemo(
-    () => estimate(values.fromArea, values.toArea, values.size, pricing),
+    () => (hasTown(values.fromArea) && hasTown(values.toArea) ? estimate(values.fromArea, values.toArea, values.size, pricing) : null),
     [values.fromArea, values.toArea, values.size, pricing],
   );
   const sizeLabel = SIZES.find((s) => s.id === values.size)?.label ?? values.size;
@@ -130,6 +130,7 @@ export function BookingForm() {
   function errorFor(key: FieldKey): string | undefined {
     if (!showErrors || !REQUIRED[step].includes(key)) return undefined;
     const value = values[key].trim();
+    if (AREA_FIELDS.includes(key)) return hasTown(value) ? undefined : "Choose the city and the town. If it is not listed, choose Other and type it.";
     if (!value) return "Please fill this in.";
     if (PHONE_FIELDS.includes(key) && !isPhone(value)) return "Enter a phone number, e.g. 024 123 4567.";
     return undefined;
@@ -138,6 +139,7 @@ export function BookingForm() {
   const stepIsValid = (index: number) =>
     REQUIRED[index].every((key) => {
       const value = values[key].trim();
+      if (AREA_FIELDS.includes(key)) return hasTown(value);
       return value && (!PHONE_FIELDS.includes(key) || isPhone(value));
     });
 
@@ -178,11 +180,11 @@ export function BookingForm() {
       body: JSON.stringify({
         businessName: v.business.trim(),
         businessPhone: v.contactPhone.trim(),
-        pickupArea: v.fromArea,
+        pickupArea: v.fromArea.trim(),
         pickupAddress: v.pickupAddress.trim(),
         customerName: v.customerName.trim(),
         customerPhone: v.customerPhone.trim(),
-        dropoffArea: v.toArea,
+        dropoffArea: v.toArea.trim(),
         dropoffAddress: v.deliveryAddress.trim(),
         item: v.item.trim(),
         size: v.size,
@@ -206,9 +208,9 @@ export function BookingForm() {
       "*New delivery booking*",
       ref ? `Order ${ref}` : "",
       "",
-      `*Business:* ${v.business.trim()}, ${v.contactPhone.trim()}`,
+      `*From:* ${v.business.trim()}, ${v.contactPhone.trim()}`,
       "",
-      `*Pick up:* ${placeLabel(v.fromArea)}`,
+      `*Deliver from:* ${placeLabel(v.fromArea)}`,
       v.pickupAddress.trim(),
       "",
       `*Deliver to:* ${v.customerName.trim()}, ${v.customerPhone.trim()}`,
@@ -228,7 +230,7 @@ export function BookingForm() {
   }
 
   function reset() {
-    setValues((v) => ({ ...v, customerName: "", customerPhone: "", deliveryAddress: "", item: "", notes: "" }));
+    setValues((v) => ({ ...v, customerName: "", customerPhone: "", toArea: "", deliveryAddress: "", item: "", notes: "" }));
     setSentLink(null);
     setSaved(null);
     goTo(1); // business and pickup are usually the same next time
@@ -379,21 +381,21 @@ export function BookingForm() {
           <div className="mt-7 grid gap-4 sm:grid-cols-2">
             {step === 0 && (
               <>
-                <Field label="Business name" error={errorFor("business")} className="sm:col-span-2">
-                  <input {...input("business")} autoComplete="organization" placeholder="e.g. Ama's Boutique" />
+                <Field label="Name" error={errorFor("business")} className="sm:col-span-2">
+                  <input {...input("business")} autoComplete="name" placeholder="Your name" />
                 </Field>
-                <Field label="Your phone" error={errorFor("contactPhone")}>
+                <Field label="Your phone" error={errorFor("contactPhone")} className="sm:col-span-2">
                   <input {...input("contactPhone")} type="tel" inputMode="tel" autoComplete="tel" placeholder="024 123 4567" />
                 </Field>
-                <Field label="Area or city">
-                  <select
-                    value={values.fromArea}
-                    onChange={(e) => set("fromArea", e.target.value)}
-                    className={cn(inputClass, "border-slate-900/12")}
-                  >
-                    <PlaceOptions otherArea={OTHER_AREA} />
-                  </select>
-                </Field>
+                <TownPicker
+                  label="Deliver from"
+                  value={values.fromArea}
+                  onChange={(v) => set("fromArea", v)}
+                  size={values.size}
+                  pricing={pricing}
+                  error={errorFor("fromArea")}
+                  fieldClass={cn(inputClass, "border-slate-900/12")}
+                />
                 <Field label="Pickup address or landmark" error={errorFor("pickupAddress")} className="sm:col-span-2">
                   <input {...input("pickupAddress")} placeholder="Shop, street, area" />
                 </Field>
@@ -408,16 +410,17 @@ export function BookingForm() {
                 <Field label="Customer's phone" error={errorFor("customerPhone")}>
                   <input {...input("customerPhone")} type="tel" inputMode="tel" placeholder="024 123 4567" />
                 </Field>
-                <Field label="Area or city">
-                  <select
-                    value={values.toArea}
-                    onChange={(e) => set("toArea", e.target.value)}
-                    className={cn(inputClass, "border-slate-900/12")}
-                  >
-                    <PlaceOptions otherArea={OTHER_AREA} />
-                  </select>
-                </Field>
-                <Field label="Delivery address or landmark" error={errorFor("deliveryAddress")}>
+                <TownPicker
+                  label="Deliver to"
+                  value={values.toArea}
+                  onChange={(v) => set("toArea", v)}
+                  from={values.fromArea}
+                  size={values.size}
+                  pricing={pricing}
+                  error={errorFor("toArea")}
+                  fieldClass={cn(inputClass, "border-slate-900/12")}
+                />
+                <Field label="Delivery address or landmark" error={errorFor("deliveryAddress")} className="sm:col-span-2">
                   <input {...input("deliveryAddress")} placeholder="House, street, area" />
                 </Field>
               </>
@@ -482,7 +485,7 @@ export function BookingForm() {
                 </div>
                 {[
                   {
-                    title: "Pick up",
+                    title: "Deliver from",
                     goto: 0,
                     lines: [`${values.business} · ${values.contactPhone}`, `${values.pickupAddress}, ${values.fromArea}`],
                   },
@@ -591,7 +594,11 @@ export function BookingForm() {
               </p>
             </>
           ) : (
-            <p className="font-body mt-2 text-sm text-white/75">We&apos;ll quote your route on WhatsApp.</p>
+            <p className="font-body mt-2 text-sm text-white/75">
+              {hasTown(values.fromArea) && hasTown(values.toArea)
+                ? "We'll quote your route on WhatsApp."
+                : "Choose where it goes from and to."}
+            </p>
           )}
           <p className="font-body mt-4 border-t border-white/10 pt-4 text-xs leading-relaxed text-white/50">
             Estimate only. We confirm the exact price before pickup.

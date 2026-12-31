@@ -5,7 +5,8 @@ import Link from "next/link";
 import { ArrowRight, Bike, CheckCircle2, Loader2, MapPin, Store } from "lucide-react";
 import { LandingFooter } from "@/components/home/LandingFooter";
 import { LandingNavbar } from "@/components/home/LandingNavbar";
-import { estimate, isCity, PlaceOptions, SIZES, type SizeId } from "@/components/home/PricingSection";
+import { estimate, isCity, SIZES, type SizeId } from "@/components/home/PricingSection";
+import { hasTown, TownPicker } from "@/components/book/TownPicker";
 import { HOME_RANGE, usePricing } from "@/lib/delivery-pricing";
 import { apiFetch, ApiError } from "@/lib/api-client";
 import { BOOKING_PATH, WHATSAPP_DISPLAY, whatsappLink } from "@/lib/landing-contact";
@@ -65,7 +66,7 @@ export function ShopBookingPage({ slug }: { slug: string }) {
 
   const pricing = usePricing();
   const price = useMemo(
-    () => (from && form.dropoffArea ? estimate(from, form.dropoffArea, form.size, pricing) : null),
+    () => (from && hasTown(form.dropoffArea) ? estimate(from, form.dropoffArea, form.size, pricing) : null),
     [from, form.dropoffArea, form.size, pricing],
   );
 
@@ -78,8 +79,8 @@ export function ShopBookingPage({ slug }: { slug: string }) {
           ? "Add your phone number. We text you the tracking link."
           : !from
             ? "Choose the branch you bought from."
-            : !form.dropoffArea
-            ? "Choose your area."
+            : !hasTown(form.dropoffArea)
+            ? "Choose your city and town. If it is not listed, choose Other and type it."
             : form.dropoffAddress.trim().length < 2
               ? "Add your address or a landmark, so the rider finds you."
               : form.item.trim().length < 2
@@ -96,7 +97,7 @@ export function ShopBookingPage({ slug }: { slug: string }) {
         body: JSON.stringify({
           customerName: form.customerName.trim(),
           customerPhone: form.customerPhone.trim(),
-          dropoffArea: form.dropoffArea,
+          dropoffArea: form.dropoffArea.trim(),
           dropoffAddress: form.dropoffAddress.trim(),
           item: form.item.trim(),
           size: form.size,
@@ -219,17 +220,15 @@ export function ShopBookingPage({ slug }: { slug: string }) {
                     className={field}
                   />
                 </label>
-                <label className="block">
-                  <span className={label}>Your area or city</span>
-                  <select
-                    value={form.dropoffArea}
-                    onChange={(e) => set("dropoffArea", e.target.value)}
-                    className={cn(field, "appearance-none")}
-                  >
-                    <option value="">Choose your area…</option>
-                    <PlaceOptions />
-                  </select>
-                </label>
+                <TownPicker
+                  label="Deliver to"
+                  value={form.dropoffArea}
+                  onChange={(v) => set("dropoffArea", v)}
+                  from={from ?? undefined}
+                  size={form.size}
+                  pricing={pricing}
+                  fieldClass={field}
+                />
                 <label className="block">
                   <span className={label}>Address or landmark</span>
                   <input
@@ -321,7 +320,7 @@ export function ShopBookingPage({ slug }: { slug: string }) {
                   <Bike className="size-4 text-leaf" />
                   {price
                     ? `${from ?? shop.name} → ${form.dropoffArea}${price.km !== null && price.km >= 1 ? ` · about ${Math.round(price.km)} km` : ""}`
-                    : form.dropoffArea
+                    : hasTown(form.dropoffArea)
                       ? `${from ?? shop.name} → ${form.dropoffArea}`
                       : "Choose your area to see the price"}
                 </p>
@@ -334,7 +333,7 @@ export function ShopBookingPage({ slug }: { slug: string }) {
                   ) : (
                     <span className="flex items-center gap-1.5 text-base text-white/50">
                       <MapPin className="size-4" />
-                      {form.dropoffArea || branches.some(isCity)
+                      {hasTown(form.dropoffArea) || branches.some(isCity)
                         ? "We'll confirm the price before pickup"
                         : `GH₵ ${HOME_RANGE[0]} to ${HOME_RANGE[1]} in the city`}
                     </span>
