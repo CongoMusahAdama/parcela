@@ -10,9 +10,9 @@ import type { DeliveryBusinessRow, PickupPoint, RiderCall } from "@/lib/platform
 import { cn } from "@/lib/utils";
 
 const OPTIONS: { id: RiderCall; title: string; text: string }[] = [
-  { id: "at-pickup", title: "Our pickup point", text: "They bring packed parcels to us. Riders are called when your team ticks Arrived." },
-  { id: "packed", title: "At their shop", text: "A rider collects from the shop once they say it's packed." },
-  { id: "now", title: "At their shop, straight away", text: "Riders are called when the order comes in. Website and store orders still wait until they send them." },
+  { id: "at-pickup", title: "Our pickup point", text: "For online sellers. They bring packed parcels to us. Riders are called when your team ticks Arrived." },
+  { id: "packed", title: "At their place", text: "For food and businesses with a fixed shop. A rider collects from the shop once they say it's packed." },
+  { id: "now", title: "At their place, straight away", text: "Riders are called when the order comes in. Website and store orders still wait until they send them." },
 ];
 
 const townAndCity = (area: string) => {
@@ -50,7 +50,7 @@ export function BusinessPickupCard({
         </span>
         <div className="min-w-0">
           <p className="font-display text-sm font-bold text-stone-900">
-            {hub ? pickupName(hub) : "Collected from their shop"}
+            {hub ? pickupName(hub) : "Collected from their place"}
           </p>
           <p className="font-body mt-0.5 text-xs text-stone-500">
             {hub

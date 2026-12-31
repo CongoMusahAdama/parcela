@@ -61,7 +61,7 @@ export class PublicDeliveriesController {
   @Throttle({ default: { limit: 60, ttl: 60_000 } })
   @SkipThrottle({ auth: true })
   pricing() {
-    return this.deliveries.getPricing();
+    return this.deliveries.publicPricing();
   }
 
   /** Parcela's pickup points, for "Our locations" on the website. */
@@ -213,7 +213,7 @@ export class PlatformDeliveriesController {
     return hub;
   }
 
-  /** Accra zone prices (admin only, never on the website). */
+  /** Zone prices for admin: the draft and what is live. */
   @Get('accra-zones')
   accraZones() {
     return this.deliveries.getAccraZones();

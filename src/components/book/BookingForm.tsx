@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { AREAS, CITIES, PlaceOptions, SIZES, estimate, isCity, placeLabel, type SizeId } from "@/components/home/PricingSection";
 import { apiFetch } from "@/lib/api-client";
+import { ACCRA_AREAS } from "@/lib/accra-zones";
 import { usePricing } from "@/lib/delivery-pricing";
 import { WHATSAPP_DISPLAY, whatsappLink } from "@/lib/landing-contact";
 import { cn } from "@/lib/utils";
@@ -25,7 +26,7 @@ import { cn } from "@/lib/utils";
 type SavedOrder = { reference: string; pickupCode: string; trackUrl: string };
 
 const OTHER_AREA = "Other area (tell us in the address)";
-const AREA_OPTIONS: string[] = [...AREAS.map((a) => a.name), OTHER_AREA, ...CITIES.map((c) => c.name)];
+const AREA_OPTIONS: string[] = [...AREAS.map((a) => a.name), OTHER_AREA, ...CITIES.map((c) => c.name), ...ACCRA_AREAS.map((a) => `${a}, Accra`)];
 
 const STEPS = [
   { title: "Pick up", hint: "Where should the rider collect the parcel?", icon: Store },

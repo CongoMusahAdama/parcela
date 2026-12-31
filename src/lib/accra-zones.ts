@@ -1,5 +1,5 @@
 /**
- * Accra zone price maths for the admin page: road distances and the rule that
+ * Accra zone price maths for the website and the admin page: road distances and the rule that
  * prices another pickup by distance. Keep in step with
  * backend/src/deliveries/accra-zones.ts (the server uses that one for orders).
  */
@@ -93,4 +93,57 @@ export function busyText(b: {
       ? `${times.slice(0, -1).join(", ")} and ${times[times.length - 1]}`
       : (times[0] ?? "");
   return `${b.weekdaysOnly ? "Mon–Fri" : "Every day"} ${list}`;
+}
+
+export type BusyWindow = { on: boolean; weekdaysOnly: boolean; windows: { from: string; to: string }[]; extra: Range };
+
+/** The published Accra prices, sent with the public price list. */
+export type PublicZones = {
+  pickup: string;
+  groups: { name: string; places: string[] }[];
+  prices: Record<string, Range>;
+  coords: Coords;
+  busy: BusyWindow;
+};
+
+/** Accra places customers choose from. Tema and Kasoa are listed as cities. Same names as the server. */
+export const ACCRA_AREAS = [
+  "Osu", "Labone", "Cantonments", "Airport Residential", "Dzorwulu", "Adabraka", "East Legon", "Okponglo", "American House",
+  "Adjiringanor", "Kanda Estate", "Kokomlemle", "Kaneshie", "Korle Gonno", "Korle-Bu", "Madina", "Legon", "Haatso", "Achimota",
+  "Adenta", "Dome", "Kwabenya", "Oyarifa", "Ashaley Botwe", "Spintex", "Baatsona", "Teshie", "Nungua", "Sakumono",
+  "Tema Communities 1–25", "Ashaiman", "Dansoman", "Darkuman", "Gbawe", "Weija", "Bortianor", "Amasaman", "Pokuase",
+].sort((a, b) => a.localeCompare(b));
+
+const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
+
+/** "Spintex, Accra" -> "Spintex"; "Community 5, Tema" -> "Tema Communities 1–25". */
+function zonePlaceOf(z: PublicZones, text: string): string | undefined {
+  const first = text.split(",")[0]?.trim() ?? "";
+  if (/^(tema\s*)?comm(unity|unities)?\.?\s*\d+/i.test(first)) return "Tema Communities 1–25";
+  const key = squash(first);
+  return key ? Object.keys(z.coords).find((p) => squash(p) === key) : undefined;
+}
+
+/** Ghana is on GMT all year, so UTC time is Ghana time. */
+export function isBusyNow(b: BusyWindow, now = new Date()) {
+  if (!b.on || (b.weekdaysOnly && [0, 6].includes(now.getUTCDay()))) return false;
+  const hhmm = now.toISOString().slice(11, 16);
+  return b.windows.some((w) => hhmm >= w.from && hhmm < w.to);
+}
+
+/** The price an order in Accra gets right now, worked out as the server does it. Null when no zone price fits. */
+export function zonePrice(z: PublicZones, from: string, to: string, now = new Date()): { range: Range; km: number | null; busy: boolean } | null {
+  const drop = zonePlaceOf(z, to);
+  const pickup = zonePlaceOf(z, from);
+  if (!drop || !(pickup || /(^|[\s,])accra$/i.test(from.trim()))) return null;
+  const km = roadKmBetween(z.coords, pickup ?? z.pickup, drop);
+  let range: Range | null | undefined;
+  if (!pickup || pickup === z.pickup) range = z.prices[drop];
+  else {
+    const rule = distanceRule(z.coords, z.pickup, z.prices);
+    range = rule && km != null ? rangeForKm(rule, km) : null;
+  }
+  if (!range) return null;
+  const busy = isBusyNow(z.busy, now);
+  return { range: busy ? [range[0] + z.busy.extra[0], range[1] + z.busy.extra[1]] : range, km: pickup ? km : null, busy };
 }

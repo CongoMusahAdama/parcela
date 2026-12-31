@@ -21,7 +21,7 @@ import { DeliveryBusiness, DeliveryBusinessDocument } from './delivery-business.
 import { amountDue, businessFee, goodsToCollect } from './order-money';
 import { postJson } from './website-check';
 import { cleanPricing, priceFor, type DeliveryPricing } from './delivery-pricing';
-import { ACCRA_COORDS, ACCRA_PICKUP, ACCRA_ZONES, CITY_PICKUP, ZONE_CITIES, zoneCityOfText, cleanBusy, cleanZonePrices, cleanZonesState, zonePriceFor, type AccraZonesState } from './accra-zones';
+import { ACCRA_COORDS, ACCRA_PICKUP, ACCRA_ZONES, CITY_PICKUP, ZONE_CITIES, zoneCityOfText, cleanBusy, cleanZonePrices, cleanZonesState, publicAccraZones, zonePriceFor, type AccraZonesState } from './accra-zones';
 import {
   DeliveryOrder,
   DeliveryOrderDocument,
@@ -761,6 +761,12 @@ export class DeliveriesService {
   async getSettings() {
     const row = await this.settings.findOne({ key: 'default' }).lean<DeliverySettings | null>();
     return { commissionPercent: row?.commissionPercent ?? DEFAULT_COMMISSION };
+  }
+
+  /** What the website shows: the price list, plus the published Accra zone prices. */
+  async publicPricing() {
+    const [pricing, zones] = await Promise.all([this.getPricing(), this.zonesState()]);
+    return { ...pricing, zones: publicAccraZones(zones) };
   }
 
   /** Delivery prices: what admin set, or the defaults. */

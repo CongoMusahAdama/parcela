@@ -564,12 +564,33 @@ function AddBusinessModal({
           </label>
           <div className="sm:col-span-2">
             <span className={label}>Where is their shop? *</span>
-            <p className="font-body mb-2 text-xs text-stone-500">
-              In Accra and Sekondi-Takoradi they bring packed parcels to Parcela&apos;s pickup point. In other cities a
-              rider collects from this address.
-            </p>
             <PickupPlacesEditor points={points} onChange={setPoints} />
           </div>
+          <fieldset className="sm:col-span-2">
+            <legend className={label}>Where do riders collect?</legend>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {(
+                [
+                  ["packed", "At their place", "Food, and businesses with a fixed shop. A rider goes there once it's packed."],
+                  ["at-pickup", "Our pickup point", "Online sellers. They bring packed parcels to us in Accra or Sekondi-Takoradi."],
+                ] as const
+              ).map(([id, title, text]) => {
+                const on = (form.riderCall ?? "at-pickup") === id;
+                return (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => set("riderCall", id)}
+                    className={cn("rounded-xl border p-3 text-left", on ? "border-[#1f7a6c] bg-emerald-50" : "border-stone-200 bg-white hover:border-stone-300")}
+                  >
+                    <span className="font-display block text-sm font-bold text-stone-900">{title}</span>
+                    <span className="font-body mt-0.5 block text-xs text-stone-600">{text}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </fieldset>
           {linkHint[form.setupType] && (
             <div className="sm:col-span-2">
               <span className={label}>{linkHint[form.setupType]}</span>
@@ -720,6 +741,7 @@ export function PlatformBusinessesView() {
         storeLink: input.storeLink ?? null,
         notes: input.notes ?? null,
         paymentMode: input.paymentMode ?? "fee-only",
+        riderCall: input.riderCall,
         payoutMethod: input.payoutMethod ?? null,
         payoutNetwork: input.payoutNetwork ?? null,
         payoutBankName: input.payoutBankName ?? null,

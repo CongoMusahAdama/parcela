@@ -231,7 +231,7 @@ export function PlatformPricesView() {
           <section className={card}>
             <h2 className="font-display text-sm font-bold text-stone-900">Accra (standard parcel)</h2>
             <p className="font-body mt-1 text-xs text-stone-500">
-              A price range. Inside Accra is for pickup and drop-off both in Accra, any size. Leave a city empty to quote it on WhatsApp.
+              A price range. Places on the Zone prices page use those prices. Inside Accra is only for places not listed there. Leave a city empty to quote it on WhatsApp.
             </p>
             <ul className="mt-3 grid gap-2 sm:grid-cols-2">
               {[

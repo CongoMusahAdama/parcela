@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { apiFetch } from "@/lib/api-client";
+import type { PublicZones } from "@/lib/accra-zones";
 
 /** Delivery prices set by the team in admin. Keep in step with the API's delivery-pricing.ts. */
 export type RoutePrice = { from: string; to: string; small: number | null; medium: number | null; large: number | null };
@@ -19,6 +20,8 @@ export type DeliveryPricing = {
   withinAccra?: [number, number];
   /** Accra to another city, for a standard parcel. */
   fromAccra: Record<string, [number, number]>;
+  /** The published Accra zone prices. They come before `withinAccra`. */
+  zones?: PublicZones | null;
 };
 
 /**
@@ -63,13 +66,14 @@ export const currentPricing = () => current;
 
 /** Use new prices everywhere on the page (after admin saves, or once they load). */
 export function setPricing(p: DeliveryPricing) {
-  current = p;
+  // Prices saved in admin come back without the zones: keep the ones we have.
+  current = p.zones === undefined ? { ...p, zones: current.zones } : p;
   try {
-    sessionStorage.setItem(KEY, JSON.stringify(p));
+    sessionStorage.setItem(KEY, JSON.stringify(current));
   } catch {
     /* private mode */
   }
-  listeners.forEach((fn) => fn(p));
+  listeners.forEach((fn) => fn(current));
 }
 
 function load() {

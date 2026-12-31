@@ -6,6 +6,7 @@ import Link from "next/link";
 import { BOOKING_PATH, whatsappLink } from "@/lib/landing-contact";
 import { Reveal } from "@/components/home/Reveal";
 import { cn } from "@/lib/utils";
+import { ACCRA_AREAS, isBusyNow, zonePrice } from "@/lib/accra-zones";
 import { currentPricing, HOME_RANGE, routePrice, usePricing, withinAccraOf, type DeliveryPricing } from "@/lib/delivery-pricing";
 
 /* ------------------------------------------------------------------------ */
@@ -63,8 +64,16 @@ export function PlaceOptions({ otherArea }: { otherArea?: string }) {
         ))}
         {otherArea && <option>{otherArea}</option>}
       </optgroup>
+      <optgroup label="Accra">
+        {ACCRA_AREAS.map((name) => (
+          <option key={name} value={`${name}, Accra`}>
+            {name}
+          </option>
+        ))}
+        <option value="Accra">Other area in Accra</option>
+      </optgroup>
       <optgroup label="Other cities">
-        {CITIES.map((c) => (
+        {CITIES.filter((c) => c.name !== "Accra").map((c) => (
           <option key={c.name}>{c.name}</option>
         ))}
       </optgroup>
@@ -124,7 +133,7 @@ export function estimate(
   toArea: string,
   size: SizeId,
   p: DeliveryPricing = currentPricing(),
-): { km: number | null; low: number; high: number } | null {
+): { km: number | null; low: number; high: number; busy?: boolean } | null {
   const fromCity = cityOf(fromArea);
   const toCity = cityOf(toArea);
   const from = AREAS.find((a) => a.name === fromArea);
@@ -133,6 +142,9 @@ export function estimate(
   // A price the team set for this exact route comes first.
   const fixed = routePrice(p, fromArea, toArea, size);
   if (fixed !== null) return { km, low: fixed, high: fixed };
+  // Accra, Tema and Kasoa: the published zone prices.
+  const zone = p.zones ? zonePrice(p.zones, fromArea, toArea) : null;
+  if (zone) return { km: zone.km, low: zone.range[0], high: zone.range[1], busy: zone.busy };
   if (fromCity === "Accra" && toCity === "Accra") {
     const [low, high] = withinAccraOf(p);
     return { km: null, low, high };
@@ -144,7 +156,8 @@ export function estimate(
     return range ? { km: null, low: range[0], high: range[1] } : null;
   }
   if (km === null) return null;
-  return { km, low: HOME_RANGE[0], high: HOME_RANGE[1] };
+  const busy = p.zones && isBusyNow(p.zones.busy) ? p.zones.busy.extra : null;
+  return { km, low: HOME_RANGE[0] + (busy?.[0] ?? 0), high: HOME_RANGE[1] + (busy?.[1] ?? 0), busy: busy !== null };
 }
 
 /* ------------------------------------------------------------------------ */
@@ -177,15 +190,16 @@ export function PricingSection() {
 
   const bookHref = `${BOOKING_PATH}?${new URLSearchParams({ from, to, size }).toString()}`;
 
+  const zones = pricing.zones ?? null;
   // Prices from Accra: inside the city, to our home city, then everywhere else.
   const fromAccra: { label: string; to: string; range?: readonly [number, number] }[] = [
-    { label: "Within Accra", to: "Accra", range: withinAccraOf(pricing) },
+    ...(zones ? [] : [{ label: "Within Accra", to: "Accra", range: withinAccraOf(pricing) }]),
     { label: SERVICE_CITY, to: "Market Circle", range: pricing.accraToHome },
-    ...CITIES.filter((c) => c.name !== "Accra").map((c) => ({ label: c.name, to: c.name, range: pricing.fromAccra[c.name] })),
+    ...CITIES.filter((c) => c.name !== "Accra").map((c) => ({ label: c.name, to: c.name, range: zones?.prices[c.name] ?? pricing.fromAccra[c.name] })),
   ];
 
-  function pickFromAccra(place: string) {
-    setFrom("Accra");
+  function pickFromAccra(place: string, pickup = "Accra") {
+    setFrom(pickup);
     setTo(place);
     const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
     calculator.current?.scrollIntoView({ behavior: still ? "auto" : "smooth", block: "center" });
@@ -267,7 +281,7 @@ export function PricingSection() {
                       <span className="mr-1.5 text-[0.45em] tracking-normal">GH₵</span>
                       {priceText([result.low, result.high])}
                     </p>
-                    <p className="font-body mt-4 text-sm text-ink/80">{tripText(from, to, result.km)}</p>
+                    <p className="font-body mt-4 text-sm text-ink/80">{tripText(from, to, result.km)}{result.busy ? ". Busy-hours price" : ""}</p>
                   </>
                 ) : (
                   <p className="font-display mt-4 text-2xl font-medium leading-snug">We&apos;ll send you the price on WhatsApp</p>
@@ -344,6 +358,39 @@ export function PricingSection() {
             </p>
           </Reveal>
         </div>
+
+        {zones && (
+          <Reveal className="mt-14 sm:mt-20">
+            <h3 className="font-display text-xl font-medium sm:text-2xl">Within Accra</h3>
+            <p className="font-body mt-1.5 max-w-xl text-sm text-white/70">
+              For any parcel size, in GH₵, picked up in {zones.pickup}. For another pickup area, use the calculator above.
+              {zones.busy.on && ` Busy hours cost GH₵ ${zones.busy.extra[0]} to ${zones.busy.extra[1]} more.`}
+            </p>
+            <div className="mt-5 grid gap-x-12 gap-y-8 border-t border-white/25 pt-5 sm:grid-cols-2 lg:grid-cols-3">
+              {zones.groups.map((g) => (
+                <div key={g.name}>
+                  <h4 className="font-display text-sm font-medium text-leaf">{g.name}</h4>
+                  <ul className="mt-1">
+                    {g.places
+                      .filter((place) => zones.prices[place])
+                      .map((place) => (
+                        <li key={place} className="border-b border-white/12">
+                          <button
+                            type="button"
+                            onClick={() => pickFromAccra(isCity(place) ? place : `${place}, Accra`, `${zones.pickup}, Accra`)}
+                            className="flex min-h-11 w-full items-center justify-between gap-3 py-2 text-left transition-colors hover:text-leaf focus-visible:outline-2 focus-visible:outline-leaf"
+                          >
+                            <span className="font-body text-[15px]">{place}</span>
+                            <span className="font-display whitespace-nowrap text-base font-medium tabular-nums">{priceText(zones.prices[place]!)}</span>
+                          </button>
+                        </li>
+                      ))}
+                  </ul>
+                </div>
+              ))}
+            </div>
+          </Reveal>
+        )}
       </div>
     </section>
   );

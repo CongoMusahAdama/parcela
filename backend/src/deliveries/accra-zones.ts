@@ -1,8 +1,7 @@
 /**
  * Zone prices per city: a price range per place, from the city's pickup point
  * (Kaneshie in Accra, Anaji in Sekondi-Takoradi). Set in admin as a draft and
- * used for orders only once published. They are kept out of the public price
- * list, so the website never shows them.
+ * used for orders once published. The website shows the published Accra prices too.
  *
  * Another pickup in the same city is priced by road distance, with a rule
  * worked out from that city's prices. Keep in step with src/lib/accra-zones.ts.
@@ -312,6 +311,20 @@ export function cleanZonesState(input: unknown): AccraZonesState {
     publishedBy: str(s.publishedBy),
     draftAt: str(s.draftAt),
     draftBy: str(s.draftBy),
+  };
+}
+
+/** The published Accra prices for the website, or null when there are none. */
+export function publicAccraZones(state: AccraZonesState) {
+  const inAccra = <T>(all: Record<string, T>) => Object.fromEntries(Object.entries(all).filter(([place]) => zoneCityOf(place) === 'Accra'));
+  const prices = inAccra(state.live);
+  if (!Object.keys(prices).length) return null;
+  return {
+    pickup: ACCRA_PICKUP,
+    groups: ACCRA_ZONES.filter((z) => z.city === 'Accra').map((z) => ({ name: z.name, places: z.places })),
+    prices,
+    coords: inAccra(ACCRA_COORDS),
+    busy: state.busyLive,
   };
 }
 

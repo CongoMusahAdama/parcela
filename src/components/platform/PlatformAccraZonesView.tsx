@@ -111,7 +111,7 @@ const select =
 
 /**
  * Accra zone prices: a price range per place, picked up in Kaneshie, with its
- * distance. A draft until published; never shown on the website.
+ * distance. A draft until published; then orders and the website use them.
  */
 export function PlatformAccraZonesView() {
   const [data, setData] = useState<AccraZonesState | null>(null);
@@ -266,7 +266,7 @@ export function PlatformAccraZonesView() {
       const off = allPlaces.length - pricedAll;
       const ok = await showConfirmDialog({
         title: `Publish ${pricedAll} zone prices?`,
-        text: `New orders in Accra and Sekondi-Takoradi use them at once. Other pickups in each city are priced by distance from these.${off ? ` ${off} places have no price yet: they keep today’s prices.` : ""} The website price list doesn't show them.`,
+        text: `New orders in Accra and Sekondi-Takoradi use them at once. Other pickups in each city are priced by distance from these.${off ? ` ${off} places have no price yet: they keep today’s prices.` : ""} The website shows the new prices too.`,
         confirmText: "Yes, publish",
         cancelText: "Not yet",
       });
@@ -348,8 +348,8 @@ export function PlatformAccraZonesView() {
           <p className="font-body mt-1.5 max-w-2xl text-sm text-stone-600">
             A price range per place, for any parcel size. {cityName} is picked
             up in <b className="font-semibold text-stone-800">{pickup}</b>.
-            Change them any time and publish again. Only the team sees these:
-            the website keeps showing its own prices.
+            Change them any time and publish again. The website and new orders
+            use the published prices.
           </p>
         </div>
         <div className="flex shrink-0 flex-wrap items-center gap-2">
