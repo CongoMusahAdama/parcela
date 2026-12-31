@@ -30,7 +30,7 @@ import { checkWebsite, secureUrl } from './website-check';
 import { CheckWebsiteDto, CreateBusinessDto, UpdateBusinessDto } from './delivery-business.dto';
 import { BusinessesService, pickupFor, pickupPointsOf } from './businesses.service';
 import { CreateRiderDto, UpdateRiderDto } from './delivery-rider.dto';
-import { OfficeHandInDto, RiderDocumentDto, RiderMomoDecisionDto, RiderReviewDto, SettleWithdrawalDto } from './rider-app.dto';
+import { OfficeHandInDto, RiderDocumentDto, RiderMomoDecisionDto, RiderPhotoDecisionDto, RiderReviewDto, SettleWithdrawalDto } from './rider-app.dto';
 import { WalletService } from './wallet.service';
 import { PaystackService } from './paystack.service';
 import { BusinessPayoutsService } from './business-payouts.service';
@@ -788,6 +788,11 @@ export class PlatformRidersController {
   @Post(':id/momo')
   decideMomo(@Param('id') id: string, @Body() dto: RiderMomoDecisionDto, @Req() req: PlatformRequest) {
     return this.riders.decideMomo(id, dto.decision, req.platform.admin.email);
+  }
+
+  @Post(':id/photo')
+  decidePhoto(@Param('id') id: string, @Body() dto: RiderPhotoDecisionDto, @Req() req: PlatformRequest) {
+    return this.riders.decidePhoto(id, dto.decision, dto.requestedAt, req.platform.admin.email);
   }
 
   /** Upload a document photo collected in person. */

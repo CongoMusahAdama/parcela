@@ -262,6 +262,7 @@ function summarise(orders: DeliveryOrderRow[], riders: DeliveryRiderRow[], busin
     if (r.status === "pending") rider("Review", `Rider application: ${r.name}`, `${r.code} · ${r.area}`, r.submittedAt ?? null, "sky");
     if (r.passwordResetRequestedAt) rider("Reset password", `Password reset: ${r.name}`, r.code, r.passwordResetRequestedAt, "violet");
     if (r.momoChangeRequestedAt) rider("Check MoMo", `New MoMo number: ${r.name}`, r.code, r.momoChangeRequestedAt, "violet");
+    if (r.photoChangeRequestedAt) rider("Check picture", `New profile picture: ${r.name}`, r.code, r.photoChangeRequestedAt, "violet");
   }
   const smsFailed = smsToday.filter((m) => m.status === "failed").length;
   if (smsFailed) {

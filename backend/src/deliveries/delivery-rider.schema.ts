@@ -224,6 +224,13 @@ export class DeliveryRider {
 
   @Prop()
   momoChangeRequestedAt?: Date;
+
+  /** A new profile picture the rider sent. It goes on the ID card only when the team approves it. */
+  @Prop()
+  pendingPhoto?: string;
+
+  @Prop()
+  photoChangeRequestedAt?: Date;
 }
 
 export const DeliveryRiderSchema = SchemaFactory.createForClass(DeliveryRider);

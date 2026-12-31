@@ -2,12 +2,14 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toPng } from "html-to-image";
-import { ArrowLeft, Bike, ChevronRight, Download, FileText, Loader2, LogOut, MessageCircle, Moon, Phone, Smartphone, Star, Sun, Tag, UserRound, Wallet } from "lucide-react";
+import { ArrowLeft, Bike, Camera, ChevronRight, Download, FileText, Loader2, LogOut, MessageCircle, Moon, Phone, Smartphone, Star, Sun, Tag, UserRound, Wallet } from "lucide-react";
 import { RiderCardBack, RiderCardFront } from "@/components/platform/RiderIdCard";
 import { WHATSAPP_DISPLAY, WHATSAPP_NUMBER, whatsappLink } from "@/components/ride/support";
 import { getTheme, setTheme, type RideTheme } from "@/components/ride/theme";
 import type { DeliveryRiderRow } from "@/lib/platform-api";
 import { RIDER_LABELS_PDF } from "@/lib/empty-labels";
+import { resizePhoto } from "@/lib/rider-card";
+import { choosePhoto } from "@/components/ride/confirm";
 import { riderApi, type RiderMe } from "@/lib/rider-api";
 import { cn } from "@/lib/utils";
 import { missingBikePhotos } from "@/lib/bike-photos";
@@ -270,6 +272,62 @@ function MomoChange({ me, onSaved }: { me: RiderMe; onSaved: (m: RiderMe) => voi
   );
 }
 
+/** The rider's picture, with a button to send a new one for the team to check. */
+function ProfilePhoto({ me, onMe }: { me: RiderMe; onMe: (m: RiderMe) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const initials = me.name
+    .split(" ")
+    .map((w) => w[0])
+    .join("")
+    .slice(0, 2);
+  const waiting = Boolean(me.pendingPhoto);
+  const shown = me.pendingPhoto ?? me.photo;
+
+  async function change() {
+    const file = await choosePhoto({ title: "New profile picture", camera: "user" });
+    if (!file) return;
+    setBusy(true);
+    setError("");
+    try {
+      onMe(await riderApi.requestPhotoChange(await resizePhoto(file, 480)));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't send. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col items-center">
+      <button type="button" onClick={() => void change()} disabled={busy} aria-label="Change profile picture" className="relative">
+        {shown ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img src={shown} alt="" className={cn("size-24 rounded-full object-cover ring-2", waiting ? "ring-amber-400" : "ring-leaf/40")} />
+        ) : (
+          <span className="flex size-24 items-center justify-center rounded-full bg-leaf/15 text-[28px] font-semibold text-leaf">{initials}</span>
+        )}
+        <span className="absolute -bottom-0.5 -right-0.5 flex size-9 items-center justify-center rounded-full bg-leaf text-r-onleaf ring-4 ring-r-app">
+          {busy ? <Loader2 className="size-4 animate-spin" /> : <Camera className="size-4" />}
+        </span>
+      </button>
+      <button type="button" onClick={() => void change()} disabled={busy} className="mt-2 min-h-10 px-3 text-[14px] font-semibold text-leaf disabled:opacity-60">
+        {busy ? "Sending…" : waiting ? "Send another picture" : "Change picture"}
+      </button>
+      {waiting && !busy && (
+        <p className="max-w-[18rem] text-[13px] text-r-fg/65">
+          Parcela is checking your new picture. Your old one stays on your ID card until then. We&apos;ll text you.
+        </p>
+      )}
+      {error && (
+        <p role="alert" className="max-w-[18rem] text-[13px] text-rose-300">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+}
+
 export type ProfilePage = "main" | "card" | "momo" | "agreement" | "labels" | "bike";
 
 export function LiveProfile({
@@ -287,12 +345,6 @@ export function LiveProfile({
   onLogOut: () => void;
 }) {
   const [page, setPage] = useState<ProfilePage>(start);
-  const initials = me.name
-    .split(" ")
-    .map((w) => w[0])
-    .join("")
-    .slice(0, 2);
-
   const title = page === "card" ? "My ID card" : page === "momo" ? "MoMo number" : page === "agreement" ? "My agreement" : page === "labels" ? "Empty labels" : page === "bike" ? "Motorbike photos" : "Profile";
 
   return (
@@ -320,14 +372,7 @@ export function LiveProfile({
         {page === "main" && (
           <>
             <div className="mt-5 flex flex-col items-center text-center">
-              <div className="relative">
-                {me.photo ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={me.photo} alt="" className="size-24 rounded-full object-cover ring-2 ring-leaf/40" />
-                ) : (
-                  <span className="flex size-24 items-center justify-center rounded-full bg-leaf/15 text-[28px] font-semibold text-leaf">{initials}</span>
-                )}
-              </div>
+              <ProfilePhoto me={me} onMe={onMe} />
               <p className="mt-3 text-[19px] font-semibold">{me.name}</p>
               <p className="text-[13px] text-r-fg/50">
                 {me.code} · {prettyPhone(me.phone)}
@@ -346,7 +391,7 @@ export function LiveProfile({
                 )}
               </p>
               <p className="mt-2 max-w-[17rem] text-[12px] text-r-fg/45">
-                This photo is from your face scan and goes on your ID card. Call Parcela to change it.
+                Your picture is on your ID card. Show your face clearly, with no cap or sunglasses.
               </p>
             </div>
 

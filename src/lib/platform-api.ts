@@ -753,6 +753,8 @@ export type DeliveryRiderRow = {
   pendingMomoNetwork?: string | null;
   pendingMomoNumber?: string | null;
   momoChangeRequestedAt?: string | null;
+  pendingPhoto?: string | null;
+  photoChangeRequestedAt?: string | null;
   passwordResetRequestedAt?: string | null;
   guarantorName?: string | null;
   guarantorPhone?: string | null;
@@ -813,6 +815,13 @@ export async function saveRiderDocumentApi(id: string, kind: string, image: stri
 }
 
 /** Approve or decline a rider's request to be paid on a new MoMo number. */
+export async function decideRiderPhotoApi(id: string, decision: "approve" | "decline", requestedAt: string): Promise<DeliveryRiderRow> {
+  return apiFetch(`/platform/riders/${encodeURIComponent(id)}/photo`, {
+    method: "POST",
+    body: JSON.stringify({ decision, requestedAt }),
+  });
+}
+
 export async function decideRiderMomoApi(id: string, decision: "approve" | "decline"): Promise<DeliveryRiderRow> {
   return apiFetch(`/platform/riders/${encodeURIComponent(id)}/momo`, {
     method: "POST",

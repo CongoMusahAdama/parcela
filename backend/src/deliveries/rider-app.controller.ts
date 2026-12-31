@@ -27,6 +27,7 @@ import {
   RiderStepDto,
   RiderVerifyDto,
   RiderMomoChangeDto,
+  RiderPhotoDto,
   RiderOnlineDto,
   OptionalAmountDto,
   WalletAmountDto,
@@ -190,6 +191,11 @@ export class RiderMeController {
   @Post('momo')
   requestMomoChange(@Req() req: RiderRequest, @Body() dto: RiderMomoChangeDto) {
     return this.app.requestMomoChange(req.rider, dto.network, dto.number);
+  }
+
+  @Post('photo')
+  requestPhotoChange(@Req() req: RiderRequest, @Body() dto: RiderPhotoDto) {
+    return this.app.requestPhotoChange(req.rider, dto.image);
   }
 
 

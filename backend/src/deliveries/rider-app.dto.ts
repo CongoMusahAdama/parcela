@@ -90,20 +90,26 @@ export class RiderMomoChangeDto {
   number!: string;
 }
 
-/** A new profile photo (small JPEG data URL). */
 export class RiderOnlineDto {
   @IsBoolean()
   online!: boolean;
 }
 
+/** A new profile picture (small JPEG data URL). */
 export class RiderPhotoDto {
-  @IsString() @Matches(/^data:image\/(jpeg|png|webp);base64,/, { message: 'Choose a photo.' }) @MaxLength(300_000)
+  @IsString() @MaxLength(280_000) @Matches(/^data:image\/(jpeg|png|webp);base64,[A-Za-z0-9+/=]+$/, { message: 'Choose a photo.' })
   image!: string;
 }
 
 export class RiderMomoDecisionDto {
   @IsIn(['approve', 'decline'])
   decision!: 'approve' | 'decline';
+}
+
+export class RiderPhotoDecisionDto extends RiderMomoDecisionDto {
+  /** When the picture on the team's screen was sent, so a newer one is never approved unseen. */
+  @IsString() @MaxLength(40)
+  requestedAt!: string;
 }
 
 export class WalletAmountDto {

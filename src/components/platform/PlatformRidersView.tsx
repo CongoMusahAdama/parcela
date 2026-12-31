@@ -36,6 +36,7 @@ import {
   type RiderStatus,
   reviewRiderApi,
   decideRiderMomoApi,
+  decideRiderPhotoApi,
   sendRiderLoginApi,
   saveRiderDocumentApi,
   askBikePhotosApi,
@@ -144,6 +145,7 @@ function ProfileModal({
   onDecision,
   onSendLogin,
   onMomo,
+  onPhoto,
   onDownload,
   onAgreement,
   onDelete,
@@ -157,6 +159,7 @@ function ProfileModal({
   onDecision: (decision: RiderDecision) => void;
   onSendLogin: () => void;
   onMomo: (decision: "approve" | "decline") => void;
+  onPhoto: (decision: "approve" | "decline") => void;
   onDownload: () => void;
   onAgreement: () => void;
   onDelete: () => void;
@@ -309,6 +312,37 @@ function ProfileModal({
           <button type="button" disabled={saving} onClick={onSendLogin} className={good}>
             Reset password
           </button>
+        </div>
+      )}
+      {rider.pendingPhoto && (
+        <div className="font-body mb-4 rounded-xl bg-amber-50 p-3 text-xs text-amber-900 ring-1 ring-amber-200">
+          <p>
+            <b className="font-display">New profile picture:</b> check it is the same person, with the face clear. It goes on the ID card.
+          </p>
+          <div className="mt-3 flex flex-wrap items-end gap-4">
+            {[
+              { src: rider.photo, text: "Now" },
+              { src: rider.pendingPhoto, text: "New" },
+            ].map(({ src, text }) => (
+              <figure key={text}>
+                {src ? (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img src={src} alt={`${text}: ${rider.name}`} className="size-28 rounded-xl object-cover ring-1 ring-amber-200" />
+                ) : (
+                  <span className="flex size-28 items-center justify-center rounded-xl bg-white">No picture</span>
+                )}
+                <figcaption className="font-display mt-1 text-center font-bold">{text}</figcaption>
+              </figure>
+            ))}
+            <span className="ml-auto flex gap-2">
+              <button type="button" disabled={saving} onClick={() => onPhoto("decline")} className={plain}>
+                Decline
+              </button>
+              <button type="button" disabled={saving} onClick={() => onPhoto("approve")} className={good}>
+                Approve
+              </button>
+            </span>
+          </div>
         </div>
       )}
       {rider.pendingMomoNumber && (
@@ -709,6 +743,23 @@ export function PlatformRidersView() {
       await showSuccessAlert({
         title: decision === "approve" ? "MoMo number changed" : "Request declined",
         text: "We texted the rider (if SMS is on).",
+      });
+    } catch (err) {
+      await showValidationAlert({ title: "Could not save", text: err instanceof Error ? err.message : "Try again." });
+    } finally {
+      setSavingId(null);
+    }
+  }
+
+  async function decidePhoto(r: DeliveryRiderRow, decision: "approve" | "decline") {
+    if (sample || !r.photoChangeRequestedAt) return;
+    setSavingId(r.id);
+    try {
+      const row = await decideRiderPhotoApi(r.id, decision, r.photoChangeRequestedAt);
+      replace({ ...r, ...row });
+      await showSuccessAlert({
+        title: decision === "approve" ? "Picture changed" : "Picture declined",
+        text: decision === "approve" ? "We texted the rider (if SMS is on). Print a new ID card for them." : "We texted the rider (if SMS is on). The old picture stays.",
       });
     } catch (err) {
       await showValidationAlert({ title: "Could not save", text: err instanceof Error ? err.message : "Try again." });
@@ -1128,6 +1179,7 @@ export function PlatformRidersView() {
           onDecision={(d) => void decide(viewing, d)}
           onSendLogin={() => void sendLogin(viewing)}
           onMomo={(d) => void decideMomo(viewing, d)}
+          onPhoto={(d) => void decidePhoto(viewing, d)}
           onDownload={() => void downloadCard(viewing)}
           onAgreement={() => setAgreementFor(viewing)}
           onDelete={() => void removeRider(viewing)}

@@ -50,6 +50,8 @@ export type RiderMe = {
   momoNumber: string | null;
   pendingMomoNetwork?: string | null;
   pendingMomoNumber?: string | null;
+  /** A new picture waiting for the team. */
+  pendingPhoto?: string | null;
   guarantorName: string | null;
   guarantorPhone: string | null;
   guarantorRelation: string | null;
@@ -186,6 +188,7 @@ export const riderApi = {
   collectCash: (orderId: string) => authed<{ ok: boolean; amount: number }>(`/rider-app/me/orders/${encodeURIComponent(orderId)}/cash`, post({})),
   sendPayLink: (orderId: string) => authed<{ sent: boolean; link: string | null }>(`/rider-app/me/orders/${encodeURIComponent(orderId)}/pay-link`, post({})),
   requestMomoChange: (network: string, number: string) => authed<RiderMe>("/rider-app/me/momo", post({ network, number })),
+  requestPhotoChange: (image: string) => authed<RiderMe>("/rider-app/me/photo", post({ image })),
   moveJob: (id: string, status: "picked_up" | "delivered") =>
     authed<RiderJob>(`/rider-app/me/orders/${encodeURIComponent(id)}/status`, { method: "PATCH", body: JSON.stringify({ status }) }),
 };

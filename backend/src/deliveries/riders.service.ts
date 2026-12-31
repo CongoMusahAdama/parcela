@@ -440,6 +440,25 @@ export class RidersService {
     return { ...this.toRow(await this.findRaw(riderId)) };
   }
 
+  /** Puts the rider's new picture on the profile and ID card, or keeps the old one. The face scan is never changed. */
+  async decidePhoto(riderId: string, decision: 'approve' | 'decline', requestedAt: string, actorEmail: string) {
+    const row = await this.findRaw(riderId);
+    if (!row.pendingPhoto || !row.photoChangeRequestedAt) throw new BadRequestException('This rider has no new picture waiting.');
+    if (iso(row.photoChangeRequestedAt) !== requestedAt) {
+      throw new BadRequestException('The rider sent a newer picture. Refresh the page and check that one.');
+    }
+    const set: Record<string, unknown> = { pendingPhoto: null, photoChangeRequestedAt: null };
+    if (decision === 'approve') set.photo = row.pendingPhoto;
+    await this.riders.updateOne({ riderId }, { $set: set });
+    this.logger.log(`Picture change for ${row.code} ${decision}d by ${actorEmail}`);
+    const message =
+      decision === 'approve'
+        ? 'Parcela: your new profile picture is approved. It is now in the app and on your ID card.'
+        : 'Parcela: we could not use your new picture. Send one that shows your face clearly, with no cap or sunglasses. Help: 0536353665.';
+    keepAlive(this.sms.sendSms(row.phone, message)).catch(() => undefined);
+    return { ...this.toRow(await this.findRaw(riderId)) };
+  }
+
   private toRow(row: RiderSource) {
     return {
       id: row.riderId,
@@ -469,6 +488,8 @@ export class RidersService {
       pendingMomoNetwork: row.pendingMomoNetwork ?? null,
       pendingMomoNumber: row.pendingMomoNumber ?? null,
       momoChangeRequestedAt: row.momoChangeRequestedAt ? iso(row.momoChangeRequestedAt) : null,
+      pendingPhoto: row.pendingPhoto ?? null,
+      photoChangeRequestedAt: row.photoChangeRequestedAt ? iso(row.photoChangeRequestedAt) : null,
       passwordResetRequestedAt: row.passwordResetRequestedAt ? iso(row.passwordResetRequestedAt) : null,
       guarantorName: row.guarantorName ?? null,
       guarantorPhone: row.guarantorPhone ?? null,

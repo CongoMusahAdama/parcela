@@ -297,6 +297,7 @@ export class RiderAppService {
       momoNumber: rider.momoNumber ?? null,
       pendingMomoNetwork: rider.pendingMomoNetwork ?? null,
       pendingMomoNumber: rider.pendingMomoNumber ?? null,
+      pendingPhoto: rider.pendingPhoto ?? null,
       guarantorName: rider.guarantorName ?? null,
       guarantorPhone: rider.guarantorPhone ?? null,
       guarantorRelation: rider.guarantorRelation ?? null,
@@ -331,14 +332,31 @@ export class RiderAppService {
     return this.me(await this.reload(rider.riderId));
   }
 
-  /** A new profile photo, shown on the ID card and to the team. */
+  /** A new profile picture. The old one stays on the ID card until the team approves the new one. */
+  async requestPhotoChange(rider: RiderSource, image: string) {
+    if (rider.status !== 'active' && rider.status !== 'paused') {
+      throw new ForbiddenException('You can change your picture once your account is approved.');
+    }
+    await this.riders.updateOne({ riderId: rider.riderId }, { $set: { pendingPhoto: image, photoChangeRequestedAt: new Date() } });
+    keepAlive(
+      this.push.sendToAll({
+        title: `New profile picture: ${rider.name}`,
+        body: `${rider.code} wants to change their picture. Open Riders to check it.`,
+        url: `/platform/riders?rider=${rider.riderId}`,
+        tag: `photo-${rider.riderId}`,
+      }),
+    ).catch(() => undefined);
+    return this.me(await this.reload(rider.riderId));
+  }
+
+  /** A photo for the application or the motorbike. The selfie is also the picture on the ID card. */
   async uploadDocument(rider: RiderSource, kind: RiderDocKind, image: string) {
     if (rider.status === 'rejected' || rider.status === 'suspended') {
       throw new ForbiddenException('Your account cannot be changed. Call Parcela for help.');
     }
     // The face scan is the photo on the ID card, so only an applicant can redo it.
     if (kind === 'selfie' && rider.status !== 'applicant') {
-      throw new ForbiddenException('Your face photo is on your ID card. Call Parcela to change it.');
+      throw new ForbiddenException('To change your picture, open your profile in the app.');
     }
     const current = await this.docs.findOne({ riderId: rider.riderId, kind }).lean<RiderDocumentRecord | null>();
     const sealed = sealDocument(image);
