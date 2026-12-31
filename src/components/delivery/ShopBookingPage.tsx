@@ -6,7 +6,7 @@ import { ArrowRight, Bike, CheckCircle2, Loader2, MapPin, Store } from "lucide-r
 import { LandingFooter } from "@/components/home/LandingFooter";
 import { LandingNavbar } from "@/components/home/LandingNavbar";
 import { estimate, isCity, SIZES, type SizeId } from "@/components/home/PricingSection";
-import { hasTown, TownPicker } from "@/components/book/TownPicker";
+import { hasTown, isListedTown, TownPicker } from "@/components/book/TownPicker";
 import { HOME_RANGE, usePricing } from "@/lib/delivery-pricing";
 import { apiFetch, ApiError } from "@/lib/api-client";
 import { BOOKING_PATH, WHATSAPP_DISPLAY, whatsappLink } from "@/lib/landing-contact";
@@ -66,7 +66,7 @@ export function ShopBookingPage({ slug }: { slug: string }) {
 
   const pricing = usePricing();
   const price = useMemo(
-    () => (from && hasTown(form.dropoffArea) ? estimate(from, form.dropoffArea, form.size, pricing) : null),
+    () => (from && isListedTown(form.dropoffArea) ? estimate(from, form.dropoffArea, form.size, pricing) : null),
     [from, form.dropoffArea, form.size, pricing],
   );
 

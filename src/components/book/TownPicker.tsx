@@ -20,6 +20,12 @@ const toValue = (city: string, town: string) =>
 /** Has both a city and a town. */
 export const hasTown = (value: string) => splitPlace(value).place.trim().length >= 2;
 
+/** The town is on our list, not typed in. Typed towns show no price: the team gives it. */
+export const isListedTown = (value: string) => {
+  const { city, place } = splitPlace(value);
+  return townsIn(city).some((t) => t.toLowerCase() === place.trim().toLowerCase());
+};
+
 /**
  * City first, then the towns in it with their delivery price. A town that is not
  * listed is typed in, and goes to the team like any other.
@@ -30,6 +36,7 @@ export function TownPicker({
   value,
   onChange,
   from,
+  noPrices,
   size,
   pricing,
   error,
@@ -39,6 +46,8 @@ export function TownPicker({
   value: string;
   onChange: (value: string) => void;
   from?: string;
+  /** The pickup town was typed in, so no price can be shown. */
+  noPrices?: boolean;
   size: SizeId;
   pricing: DeliveryPricing;
   error?: string;
@@ -50,6 +59,7 @@ export function TownPicker({
   const other = typing || (place !== "" && !towns.includes(place));
 
   const priceOf = (town: string) => {
+    if (noPrices) return "";
     const to = toValue(city, town);
     // Inside Sekondi-Takoradi the price is the same whichever town it leaves from.
     const start = from ?? (city === SERVICE_CITY ? to : null);
@@ -121,6 +131,7 @@ export function TownPicker({
             aria-invalid={Boolean(error) || undefined}
             className={cn(fieldClass, "mt-1.5", error && "border-danger")}
           />
+          <span className="font-body mt-1.5 block text-xs text-muted">We&apos;ll send you the price for this town before pickup.</span>
         </label>
       )}
       {!error && !from && city !== "" && city !== SERVICE_CITY && (

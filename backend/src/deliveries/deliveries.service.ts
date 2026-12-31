@@ -180,7 +180,9 @@ export class DeliveriesService {
     const holdFor = this.holdFor(business, clean(dto.pickupArea), clean(dto.dropoffArea), fromShop);
     // The fee from Parcela's price list (route price or city grid), for every order:
     // website bookings, shop pages and orders from a business's own store.
-    const listed = await this.listedPrice(clean(dto.pickupArea), clean(dto.dropoffArea), dto.size);
+    // A town typed in by hand on our booking pages shows no price: the team gives it.
+    const noPriceShown = isPublic && dto.estimateLow === undefined;
+    const listed = noPriceShown ? null : await this.listedPrice(clean(dto.pickupArea), clean(dto.dropoffArea), dto.size);
     const doc = await this.orders.create({
       orderId: randomUUID(),
       reference: await this.newReference(),

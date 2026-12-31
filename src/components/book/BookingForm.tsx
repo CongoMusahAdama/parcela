@@ -18,7 +18,7 @@ import {
 } from "lucide-react";
 import { AREAS, CITIES, SIZES, estimate, isCity, placeLabel, type SizeId } from "@/components/home/PricingSection";
 import { apiFetch } from "@/lib/api-client";
-import { hasTown, TownPicker } from "@/components/book/TownPicker";
+import { hasTown, isListedTown, TownPicker } from "@/components/book/TownPicker";
 import { ACCRA_AREAS } from "@/lib/accra-zones";
 import { usePricing } from "@/lib/delivery-pricing";
 import { WHATSAPP_DISPLAY, whatsappLink } from "@/lib/landing-contact";
@@ -119,7 +119,7 @@ export function BookingForm() {
 
   const pricing = usePricing();
   const quote = useMemo(
-    () => (hasTown(values.fromArea) && hasTown(values.toArea) ? estimate(values.fromArea, values.toArea, values.size, pricing) : null),
+    () => (isListedTown(values.fromArea) && isListedTown(values.toArea) ? estimate(values.fromArea, values.toArea, values.size, pricing) : null),
     [values.fromArea, values.toArea, values.size, pricing],
   );
   const sizeLabel = SIZES.find((s) => s.id === values.size)?.label ?? values.size;
@@ -415,6 +415,7 @@ export function BookingForm() {
                   value={values.toArea}
                   onChange={(v) => set("toArea", v)}
                   from={values.fromArea}
+                  noPrices={!isListedTown(values.fromArea)}
                   size={values.size}
                   pricing={pricing}
                   error={errorFor("toArea")}

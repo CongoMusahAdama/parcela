@@ -191,7 +191,11 @@ export function PricingSection() {
   const calculator = useRef<HTMLDivElement>(null);
 
   const pricing = usePricing();
-  const result = useMemo(() => estimate(from, to, size, pricing), [from, to, size, pricing]);
+  const result = useMemo(
+    // "Other area in Accra" has no price of its own: we send it.
+    () => (to === "Accra" && pricing.zones ? null : estimate(from, to, size, pricing)),
+    [from, to, size, pricing],
+  );
 
   const bookHref = `${BOOKING_PATH}?${new URLSearchParams({ from, to, size }).toString()}`;
 

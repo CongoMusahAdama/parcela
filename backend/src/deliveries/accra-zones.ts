@@ -221,6 +221,14 @@ export type AccraZonesState = {
 };
 
 const squash = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, '');
+/** Sekondi-Takoradi areas customers can choose that are not zone places: they cost the same as the one beside them. */
+const PRICED_LIKE: Record<string, string> = {
+  takoradiharbour: 'New Takoradi',
+  tanokrom: 'West Tanokrom',
+  mpintsin: 'Effiakuma',
+  ketan: 'Sekondi',
+  essikado: 'Sekondi',
+};
 const BY_KEY = new Map(ACCRA_PLACES.map((p) => [squash(p), p]));
 
 /**
@@ -233,6 +241,7 @@ export function zonePlaceOf(text: string): string | undefined {
   if (/^(tema\s*)?comm(unity|unities)?\.?\s*\d+/i.test(first)) return 'Tema Communities 1–25';
   const key = squash(first);
   if (BY_KEY.has(key)) return BY_KEY.get(key);
+  if (Object.hasOwn(PRICED_LIKE, key)) return PRICED_LIKE[key];
   if (key === 'ashalebotwe') return 'Ashaley Botwe';
   if (key === 'korlebuteachinghospital') return 'Korle-Bu';
   // "New Market, Kasoa": the town's own price.
