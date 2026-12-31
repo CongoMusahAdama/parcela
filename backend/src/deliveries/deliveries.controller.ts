@@ -300,6 +300,14 @@ export class PlatformDeliveriesController {
   }
 
   /** The team presses "Packed, call rider" for the business. */
+  /** The team called the customer: the parcel arrived, so the rider is paid. */
+  @Post(':id/confirm-delivery')
+  async confirmDelivery(@Param('id') id: string, @Req() req: PlatformRequest) {
+    const row = await this.deliveries.confirmDelivery(id, req.platform.admin.email);
+    await this.note(req, 'Delivery confirmed', `${row.reference}: rider ${row.riderName ?? ''} released for payment`);
+    return row;
+  }
+
   @Post(':id/packed')
   async markPacked(@Param('id') id: string, @Req() req: PlatformRequest) {
     const { row } = await this.deliveries.markPacked(id, req.platform.admin.email);

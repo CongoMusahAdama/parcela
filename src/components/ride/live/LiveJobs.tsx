@@ -859,7 +859,7 @@ function OrderRow({ job, onOpen }: { job: RiderJob; onOpen?: () => void }) {
         <span className="shrink-0 text-right">
           {job.status === "delivered" && job.riderShare != null && <span className="block text-sm font-semibold text-leaf">{money(job.riderShare)}</span>}
           <span className={cn("block text-[12px] font-medium", live ? "text-amber-300" : job.status === "delivered" ? "text-r-fg/45" : "text-rose-300")}>
-            {STATUS_LABEL[job.status]}
+            {job.status === "delivered" && job.confirmed === false ? "Parcela is checking" : STATUS_LABEL[job.status]}
           </span>
         </span>
       </button>
@@ -989,7 +989,7 @@ export function LiveJobs({ me, onLogOut, onMe }: { me: RiderMe; onLogOut: () => 
   async function move(job: RiderJob, status: "picked_up" | "delivered") {
     try {
       await riderApi.moveJob(job.id, status);
-      announce(status === "picked_up" ? `Picked up. Now deliver to ${job.customerName} in ${job.dropoffArea}.` : "Delivered. Well done.");
+      announce(status === "picked_up" ? `Picked up. Now deliver to ${job.customerName} in ${job.dropoffArea}.` : "Delivered. Well done. Parcela will check with the customer, then send your money.");
       await load();
     } catch (e) {
       window.alert(e instanceof Error ? e.message : "Couldn't update the order.");

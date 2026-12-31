@@ -3,7 +3,7 @@ import { BIKE_PHOTOS } from './bike-photos';
 import { RIDER_STEPS, type RiderStep } from './delivery-rider.schema';
 
 /** The rider terms riders must accept. Keep in step with src/lib/rider-terms.ts. */
-export const RIDER_TERMS_VERSION = '2026-12-31';
+export const RIDER_TERMS_VERSION = '2027-01-01';
 
 /** 0XXXXXXXXX, whatever way the number was typed. */
 export const phoneKey = (p: string) => {

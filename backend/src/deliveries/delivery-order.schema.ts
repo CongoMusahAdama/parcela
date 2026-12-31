@@ -206,6 +206,13 @@ export class DeliveryOrder {
   @Prop()
   riderShare?: number;
 
+  /** The team called the customer and confirmed the parcel arrived. The rider is paid only after this. */
+  @Prop()
+  deliveryConfirmedAt?: Date | null;
+
+  @Prop()
+  deliveryConfirmedBy?: string | null;
+
   /** When Parcela paid the rider their share. */
   @Prop()
   riderPaidAt?: Date;

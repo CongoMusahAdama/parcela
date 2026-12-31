@@ -582,3 +582,45 @@ describe('customers pay online unless Parcela agreed otherwise', () => {
     expect(collected).toEqual(['o2']);
   });
 });
+
+describe('the team confirms a delivery before the rider is paid', () => {
+  async function delivered() {
+    const s = setup('fee-only');
+    await s.service.create(order, { source: 'team', businessId: 'b1' });
+    await settle();
+    const row = s.orders.rows[0];
+    Object.assign(row, { status: 'picked_up', riderName: 'Kofi Sample', riderPhone: '0240000001', price: 30, paymentStatus: 'paid' });
+    const credited: string[] = [];
+    const team: Doc[] = [];
+    const svc = s.service as any;
+    svc.wallet = {
+      cashAtDelivery: async () => undefined,
+      creditDelivery: async (id: string) => void (row.deliveryConfirmedAt && credited.push(id)),
+      payoutState: async () => 'sent',
+    };
+    svc.push.sendToAll = async (p: Doc) => (team.push(p), 1);
+    s.sms.length = 0;
+    await s.service.updateStatus(row.orderId, 'delivered', 'rider PR-0001');
+    await settle();
+    return { ...s, row, credited, team };
+  }
+
+  it('alerts the team with the rider, the customer and their number, and pays only after Confirm', async () => {
+    const { service, row, credited, team } = await delivered();
+    expect(team).toHaveLength(1);
+    for (const text of ['Kofi Sample', 'Esi Mensah', '0559031124']) expect(team[0]!.body).toContain(text);
+    expect(credited).toHaveLength(0);
+    const out = await service.confirmDelivery(row.orderId, 'team');
+    expect(out.deliveryConfirmedAt).toBeTruthy();
+    expect(credited).toEqual([row.orderId]);
+  });
+
+  it('puts it back on the way and texts the rider when the customer did not get it', async () => {
+    const { service, row, credited, sms } = await delivered();
+    await service.updateStatus(row.orderId, 'picked_up', 'team');
+    await settle();
+    expect(sms.some((t) => t.includes('has not arrived'))).toBe(true);
+    await expect(service.confirmDelivery(row.orderId, 'team')).rejects.toThrow('not marked delivered');
+    expect(credited).toHaveLength(0);
+  });
+});

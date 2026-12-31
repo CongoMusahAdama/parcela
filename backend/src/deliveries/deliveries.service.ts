@@ -416,7 +416,8 @@ export class DeliveriesService {
 
   async updateStatus(orderId: string, status: DeliveryStatus, actorEmail: string) {
     const current = await this.findRaw(orderId);
-    if (current.status === status) return this.toRow(current);
+    const was = current.status;
+    if (was === status) return this.toRow(current);
     // updateOne + findOne works the same on MongoDB and the Postgres adapter.
     await this.orders.updateOne(
       { orderId },
@@ -424,6 +425,9 @@ export class DeliveriesService {
         $set: {
           status,
           updatedBy: actorEmail,
+          // Every new "delivered" is checked with the customer again.
+          deliveryConfirmedAt: null,
+          deliveryConfirmedBy: null,
           timeline: [
             ...this.timelineOf(current).map((t) => ({ status: t.status, at: new Date(t.at) })),
             { status, at: new Date() },
@@ -432,15 +436,63 @@ export class DeliveriesService {
       },
     );
     const row = this.toRow(await this.findRaw(orderId));
-    // Delivered: 90% of the fee into the rider's wallet (and any cash they hold out).
+    // Delivered: any cash the rider holds is recorded. Their 90% waits for confirmDelivery.
     if (status === 'delivered') {
       await this.wallet.cashAtDelivery(orderId).catch((err) => this.logger.error(`Cash at delivery failed for ${row.reference}: ${String(err)}`));
       await this.wallet.creditDelivery(orderId).catch((err) => this.logger.error(`Wallet credit failed for ${row.reference}: ${String(err)}`));
+    }
+    if (status === 'delivered' && actorEmail.startsWith('rider ')) {
+      keepAlive(this.askTeamToConfirm(row)).catch((err) => this.logger.error(`Confirm alert failed for ${row.reference}: ${String(err)}`));
+    }
+    // The customer told the team it never came: the rider hears about it straight away.
+    if (was === 'delivered' && status === 'picked_up' && row.riderPhone) {
+      const text = `${row.customerName} says parcel ${row.reference} has not arrived. Call Parcela now on 0536353665.`;
+      keepAlive(
+        Promise.all([
+          this.sms.sendSms(row.riderPhone, `Parcela: ${text}`),
+          this.push.sendToRider(phoneKey(row.riderPhone), { title: 'Parcel not received', body: text, url: '/ride' }),
+        ]),
+      ).catch(() => undefined);
     }
     keepAlive(this.notifyCustomerOfStatus(row)).catch((err) =>
       this.logger.error(`Status SMS failed for ${row.reference}: ${String(err)}`),
     );
     return row;
+  }
+
+  /** The rider tapped Delivered: the team calls the customer to check. SMS if no device has alerts on. */
+  private async askTeamToConfirm(row: DeliveryRow) {
+    const pushed = await this.push
+      .sendToAll({
+        title: `Delivered? Call ${row.customerName}`,
+        body: `${row.riderName ?? 'The rider'} says ${row.reference} was delivered to ${row.customerName}, ${row.customerPhone}. Call to check, then confirm to pay the rider.`,
+        url: `/platform/deliveries?order=${encodeURIComponent(row.id)}`,
+        orderId: row.id,
+        tag: `confirm-${row.reference}`,
+      })
+      .catch(() => 0);
+    if (pushed) return;
+    for (const phone of this.teamPhones()) {
+      await this.sms.sendSms(
+        phone,
+        `Parcela: ${row.riderName ?? 'the rider'} says ${row.reference} was delivered to ${row.customerName}, ${row.customerPhone}. Call to check, then confirm it on the dashboard to pay the rider.`,
+      );
+    }
+  }
+
+  /** The team called the customer and the parcel arrived: the rider's 90% is released now. */
+  async confirmDelivery(orderId: string, actorEmail: string) {
+    const current = await this.findRaw(orderId);
+    if (current.status !== 'delivered') throw new BadRequestException('This order is not marked delivered.');
+    if (!current.deliveryConfirmedAt) {
+      await this.orders.updateOne(
+        { orderId, status: 'delivered' },
+        { $set: { deliveryConfirmedAt: new Date(), deliveryConfirmedBy: actorEmail, updatedBy: actorEmail } },
+      );
+    }
+    // Safe to run twice: the wallet keeps one earning per order.
+    await this.wallet.creditDelivery(orderId);
+    return { ...this.toRow(await this.findRaw(orderId)), payout: await this.wallet.payoutState(orderId) };
   }
 
   /** Saves the rider and texts them the pickup details and pickup code. */
@@ -1326,6 +1378,8 @@ export class DeliveriesService {
       parcelaShare: row.parcelaShare ?? null,
       riderShare: row.riderShare ?? null,
       riderPaidAt: row.riderPaidAt ? iso(row.riderPaidAt) : null,
+      deliveryConfirmedAt: row.deliveryConfirmedAt ? iso(row.deliveryConfirmedAt) : null,
+      deliveryConfirmedBy: row.deliveryConfirmedBy ?? null,
       source: row.source ?? 'book',
       businessId: row.businessId ?? null,
       externalRef: row.externalRef ?? null,

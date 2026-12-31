@@ -1283,7 +1283,7 @@ export function Pending({ onApproved }: { onApproved: () => void }) {
     { icon: CheckCircle2, title: "Application sent", text: "Today, 09:14", state: "done" },
     { icon: ShieldCheck, title: "Documents and face check", text: "The team is checking them now", state: "now" },
     { icon: PhoneCall, title: "We call your guarantor", text: `${RIDER.guarantor.name} · ${RIDER.guarantor.phone}`, state: "next" },
-    { icon: GraduationCap, title: "Short training", text: "Using the app, delivery codes, cash rules. We'll call you to book it.", state: "next" },
+    { icon: GraduationCap, title: "Short training", text: "Using the app, handing over parcels, payment rules. We'll call you to book it.", state: "next" },
     { icon: Bike, title: "Start delivering", text: "You get your Parcela bag and go online", state: "next" },
   ] as const;
   return (

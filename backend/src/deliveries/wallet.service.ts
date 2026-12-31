@@ -196,8 +196,8 @@ export class WalletService {
   /* ------------------------------ deliveries ------------------------------ */
 
   /**
-   * When a delivery is done: 90% of the fee into the rider's wallet, and any
-   * cash they collected out. Safe to call more than once.
+   * When a delivery is paid and the team confirmed it: 90% of the fee into the rider's
+   * wallet. Cash they collected comes out straight away. Safe to call more than once.
    */
   /** Removes every wallet line tied to an order (used when a test order is deleted). Returns the total removed. */
   async forgetOrder(orderId: string) {
@@ -224,6 +224,23 @@ export class WalletService {
       this.logger.log(`Delivered ${order.reference}: not paid yet, rider credited when it is`);
       return;
     }
+    if (order.cashWithRider) {
+      await this.add({
+        key: `cash:${orderId}`,
+        riderId: rider.riderId,
+        type: 'cash_held',
+        amount: -amountDue(order),
+        orderId,
+        reference: order.reference,
+        note: goodsToCollect(order) ? 'Cash collected: goods + delivery' : 'Cash collected from the customer',
+        by: 'system',
+      });
+    }
+    // A rider's tap on Delivered is not enough: the team calls the customer and confirms first.
+    if (!order.deliveryConfirmedAt) {
+      this.logger.log(`Delivered ${order.reference}: rider credited when the team confirms it`);
+      return;
+    }
     let riderShare = order.riderShare;
     if (riderShare == null) {
       const split = WalletService.split(price, order.commissionPercent ?? (await this.commissionPercent()));
@@ -240,20 +257,16 @@ export class WalletService {
       note: `${order.pickupArea} → ${order.dropoffArea}`,
       by: 'system',
     });
-    if (order.cashWithRider) {
-      await this.add({
-        key: `cash:${orderId}`,
-        riderId: rider.riderId,
-        type: 'cash_held',
-        amount: -amountDue(order),
-        orderId,
-        reference: order.reference,
-        note: goodsToCollect(order) ? 'Cash collected: goods + delivery' : 'Cash collected from the customer',
-        by: 'system',
-      });
-    }
-    // Paid and delivered: the rider's share goes to their MoMo now.
+    // Paid, delivered and confirmed: the rider's share goes to their MoMo now.
     await this.autoPayout(rider.riderId);
+  }
+
+  /** After the team confirmed a delivery: where the rider's share is now. */
+  async payoutState(orderId: string): Promise<'waiting-payment' | 'owes-cash' | 'wallet' | 'sent'> {
+    const line = await this.entries.findOne({ key: `earning:${orderId}` }).lean<EntrySource | null>();
+    if (!line) return 'waiting-payment';
+    const t = this.totals(await this.linesOf(line.riderId));
+    return t.cashOwed > 0 ? 'owes-cash' : t.balance > 0 ? 'wallet' : 'sent';
   }
 
   /** The rider collected the fee in cash at the door. */
@@ -327,7 +340,7 @@ export class WalletService {
 
   /**
    * Sends a rider everything in their wallet to their MoMo, by Paystack, with no one
-   * pressing a button. Runs after each paid delivery, after a cash hand-in and once a
+   * pressing a button. Runs after each confirmed delivery, after a cash hand-in and once a
    * day. Nothing happens if Paystack is off, they have no MoMo, owe cash, or a payout
    * is already on its way (the next run picks it up).
    */

@@ -40,6 +40,7 @@ import {
   recordDeliveryPaymentApi,
   setOrderGoodsApi,
   setDeliveryPayChoiceApi,
+  confirmDeliveryApi,
   setDeliveryPriceApi,
   sendDeliveryPayLinkApi,
   markDeliveryPackedApi,
@@ -106,6 +107,10 @@ const NEXT_TONE: Partial<Record<DeliveryStatus, string>> = {
 /** Waiting for the parcel to reach the pickup point (riders not alerted yet). */
 const awaitingArrival = (row: DeliveryOrderRow) =>
   row.holdFor === "at-pickup" && !row.arrivedAt && row.status !== "cancelled" && row.status !== "delivered";
+
+/** The rider tapped Delivered and nobody has checked with the customer yet. */
+const awaitingConfirm = (row: DeliveryOrderRow) =>
+  row.status === "delivered" && Boolean(row.riderPhone) && !row.deliveryConfirmedAt && !row.riderPaidAt;
 
 const FILTERS: { id: "open" | DeliveryStatus | "unpaid" | "arriving" | "all"; label: string }[] = [
   { id: "open", label: "Open" },
@@ -864,6 +869,96 @@ function PackingPanel({
  * Orders customers placed on a business's website that the business hasn't packed and
  * sent yet. Nothing for the team to do: it is here so a paid order is never forgotten.
  */
+/** One delivery to check: call the customer, then release the rider's money. */
+function ConfirmDelivery({ row, sample, onSaved }: { row: DeliveryOrderRow; sample: boolean; onSaved: (row: DeliveryOrderRow) => void }) {
+  const [busy, setBusy] = useState(false);
+  const rider = row.riderName ?? "The rider";
+  const share = row.riderShare != null ? money(row.riderShare) : "their share";
+
+  async function confirm() {
+    const ok = await showConfirmDialog({
+      title: `Did ${row.customerName} get the parcel?`,
+      text: `Confirm only after you called ${row.customerPhone}. ${row.paymentStatus === "paid" ? `${rider} gets ${share}.` : `The customer has not paid yet, so ${rider} is paid when the payment comes in.`} This can't be undone.`,
+      confirmText: "Yes, confirm",
+      cancelText: "Not yet",
+    });
+    if (!ok) return;
+    if (sample) return onSaved({ ...row, deliveryConfirmedAt: new Date().toISOString() });
+    setBusy(true);
+    try {
+      const { payout, ...updated } = await confirmDeliveryApi(row.id);
+      onSaved(updated);
+      const amount = updated.riderShare != null ? money(updated.riderShare) : "The money";
+      await showSuccessAlert({
+        title: "Delivery confirmed",
+        text: {
+          sent: `${amount} is on its way to ${rider}'s MoMo.`,
+          wallet: `${amount} is in ${rider}'s wallet but not sent yet. Paystack sends GH₵ 10 or more. Check their wallet on the Riders page.`,
+          "owes-cash": `${amount} was taken off the cash ${rider} owes Parcela.`,
+          "waiting-payment": `${rider} is paid as soon as this order is paid.`,
+        }[payout],
+      });
+    } catch (err) {
+      await showValidationAlert({ title: "Could not confirm", text: err instanceof Error ? err.message : "Try again." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function notReceived() {
+    const ok = await showConfirmDialog({
+      title: `${row.customerName} did not get it?`,
+      text: `The order goes back to "On the way" and ${rider} is not paid. We text ${rider} to call Parcela, and the customer gets the "on the way" SMS again.`,
+      confirmText: "Not received",
+      cancelText: "Cancel",
+      icon: "warning",
+      confirmButtonColor: "#e11d48",
+    });
+    if (!ok) return;
+    if (sample) return onSaved({ ...row, status: "picked_up" });
+    setBusy(true);
+    try {
+      onSaved(await updateDeliveryStatusApi(row.id, "picked_up"));
+    } catch (err) {
+      await showValidationAlert({ title: "Could not save", text: err instanceof Error ? err.message : "Try again." });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
+      <div className="min-w-0">
+        <p className="font-display text-sm font-bold text-stone-900">
+          {rider} says {row.customerName} got the parcel
+        </p>
+        <p className="font-body text-xs text-stone-600">
+          {row.reference} · {row.item} · {row.dropoffArea} · {row.paymentStatus === "paid" ? `rider gets ${share}` : "not paid yet"}
+        </p>
+      </div>
+      <div className="flex shrink-0 flex-wrap items-center gap-2">
+        <a
+          href={`tel:${row.customerPhone.replace(/\s/g, "")}`}
+          className="font-display inline-flex items-center gap-1.5 rounded-lg border border-stone-300 bg-white px-3 py-2 text-xs font-bold text-stone-800"
+        >
+          <Phone className="size-3.5" /> Call {row.customerPhone}
+        </a>
+        <button
+          type="button"
+          disabled={busy}
+          onClick={() => void confirm()}
+          className="font-display inline-flex items-center gap-1.5 rounded-lg bg-emerald-700 px-3 py-2 text-xs font-bold text-white hover:bg-emerald-800 disabled:opacity-60"
+        >
+          {busy ? <Loader2 className="size-3.5 animate-spin" /> : <CheckCircle2 className="size-3.5" />} Confirm, pay rider
+        </button>
+        <button type="button" disabled={busy} onClick={() => void notReceived()} className="font-body px-1 text-xs font-semibold text-rose-700 hover:underline disabled:opacity-60">
+          Not received
+        </button>
+      </div>
+    </div>
+  );
+}
+
 function WithBusinessPanel({ rows, onSent }: { rows: DeliveryOrderRow[]; onSent: () => void }) {
   const [busyId, setBusyId] = useState<string | null>(null);
   if (rows.length === 0) return null;
@@ -983,6 +1078,17 @@ function OrderDetails({
 
   return (
     <div className="space-y-3">
+      {awaitingConfirm(row) && (
+        <div className="rounded-xl bg-amber-50 px-3 py-3 ring-1 ring-amber-300">
+          <ConfirmDelivery row={row} sample={sample} onSaved={onSaved} />
+        </div>
+      )}
+      {row.status === "delivered" && row.deliveryConfirmedAt && (
+        <p className="font-body flex items-center gap-1.5 text-xs text-emerald-800">
+          <CheckCircle2 className="size-3.5" /> Confirmed with the customer {formatPlatformWhen(row.deliveryConfirmedAt)}
+          {row.deliveryConfirmedBy ? ` by ${row.deliveryConfirmedBy}` : ""}
+        </p>
+      )}
       <PackingPanel row={row} sample={sample} riders={riders} onSaved={onSaved} />
       <div className="rounded-xl bg-white px-3 py-3 ring-1 ring-stone-200">
         <ol className="relative before:absolute before:bottom-6 before:left-[4px] before:top-2 before:w-px before:bg-stone-200">
@@ -1632,6 +1738,22 @@ export function PlatformDeliveriesView() {
           </div>
         ))}
       </div>
+
+      {rows.some(awaitingConfirm) && (
+        <section className="rounded-2xl border border-amber-300 bg-amber-50 shadow-sm">
+          <h2 className="font-display flex items-center gap-2 px-4 py-3 text-sm font-bold text-amber-950">
+            <Phone className="size-4" /> Call to confirm ({rows.filter(awaitingConfirm).length})
+            <span className="font-body hidden text-xs font-normal text-amber-900 sm:inline">The rider is paid only after you confirm.</span>
+          </h2>
+          <ul className="max-h-96 divide-y divide-amber-200 overflow-y-auto border-t border-amber-200">
+            {rows.filter(awaitingConfirm).map((r) => (
+              <li key={r.id} className="px-4 py-3">
+                <ConfirmDelivery row={r} sample={sample} onSaved={saveRow} />
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {!sample && <WithBusinessPanel rows={withBusiness} onSent={() => void load(true)} />}
 

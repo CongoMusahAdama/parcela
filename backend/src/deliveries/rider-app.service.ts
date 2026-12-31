@@ -475,6 +475,7 @@ export class RiderAppService {
         // The customer paid the business: the rider collects nothing.
         businessCollects: o.businessCollects,
         riderShare: o.riderShare,
+        confirmed: Boolean(o.deliveryConfirmedAt),
         riderAssignedAt: o.riderAssignedAt,
         timeline: o.timeline,
         createdAt: o.createdAt,

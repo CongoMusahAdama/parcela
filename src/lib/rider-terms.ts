@@ -3,7 +3,7 @@
  * every rider is then asked to accept the new version before their next order.
  * Keep it in step with RIDER_TERMS_VERSION in backend/src/deliveries/rider-steps.ts.
  */
-export const RIDER_TERMS_VERSION = "2026-12-31";
+export const RIDER_TERMS_VERSION = "2027-01-01";
 export const RIDER_TERMS_DATE = "31 December 2026";
 
 export type TermsSection = { title: string; points: string[] };
@@ -31,7 +31,7 @@ export const RIDER_TERMS: TermsSection[] = [
     points: [
       "For every completed delivery you get 90% of the delivery fee in your Parcela wallet. Parcela keeps 10%.",
       "If Parcela changes its share, we tell you in the app at least 14 days before. The change only applies to new deliveries.",
-      "Parcela sends your share to your MoMo number right after the parcel is delivered and the customer's payment is confirmed. You don't have to ask for it, and sending it is free.",
+      "After you tap Delivered, Parcela calls the customer to check that the parcel arrived. When that is confirmed and the customer has paid, Parcela sends your share to your MoMo number. You don't have to ask for it, and sending it is free.",
       "The smallest amount we can send is GHS 10. Anything less stays in your wallet until you reach GHS 10. You can also withdraw GHS 10 or more yourself at any time.",
       "If the MoMo network or our payment company is slow or down, the money stays in your wallet and we send it as soon as we can.",
       "Money is only sent to the MoMo number registered in your own name. Changing it needs Parcela's approval.",
@@ -51,7 +51,7 @@ export const RIDER_TERMS: TermsSection[] = [
   {
     title: "5. Doing deliveries",
     points: [
-      "Only collect a parcel when the shop confirms the pickup code, and only hand it over after the customer gives you their delivery code.",
+      "Only collect a parcel when the shop confirms the pickup code, and only hand it to the customer or the person they name. Tap Delivered only after you have handed it over.",
       "Keep parcels closed, clean, dry and safe. Never open a customer's parcel.",
       "Carry parcels in your delivery box or bag, closed and tied down. Never carry a parcel in your hand, on your lap or on the handlebars.",
       "Don't take a parcel that is too big or too heavy to ride safely with, or that is leaking or badly packed. Call Parcela first.",

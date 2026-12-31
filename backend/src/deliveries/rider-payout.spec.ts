@@ -1,4 +1,4 @@
-/** Paid + delivered = the rider's 90% goes to their MoMo by itself, once. */
+/** Paid + delivered + confirmed by the team = the rider's 90% goes to their MoMo by itself, once. */
 /* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/require-await */
 import { WalletService } from './wallet.service';
 
@@ -32,7 +32,7 @@ function table(rows: Doc[], unique?: string) {
 
 function setup(order: Doc, transferFails = false) {
   const sent: Doc[] = [];
-  const orders = table([{ orderId: 'o1', reference: 'PD-SAMPLE', status: 'delivered', riderPhone: '0240000001', price: 30, payChoice: 'online', pickupArea: 'A', dropoffArea: 'B', ...order }]);
+  const orders = table([{ orderId: 'o1', reference: 'PD-SAMPLE', status: 'delivered', riderPhone: '0240000001', price: 30, payChoice: 'online', deliveryConfirmedAt: new Date(), pickupArea: 'A', dropoffArea: 'B', ...order }]);
   const entries = table([], 'key');
   const riders = table([{ riderId: 'r1', code: 'PR-0001', name: 'Kofi', phone: '0240000001', phoneKey: '0240000001', status: 'active', momoNetwork: 'MTN', momoNumber: '0240000001' }]);
   const paystack = {
@@ -73,6 +73,26 @@ describe('automatic rider payout', () => {
   it('sends nothing before the parcel is delivered', async () => {
     const { wallet, sent } = setup({ paymentStatus: 'paid', status: 'picked_up' });
     await wallet.creditDelivery('o1');
+    expect(sent).toHaveLength(0);
+  });
+
+  it('pays nothing on the rider\'s tap alone: the team confirms with the customer first', async () => {
+    const { wallet, orders, sent } = setup({ paymentStatus: 'paid', deliveryConfirmedAt: null });
+    await wallet.creditDelivery('o1');
+    await wallet.autoPayoutAll();
+    expect(sent).toHaveLength(0);
+    expect((await wallet.summary('r1')).balance).toBe(0);
+    expect(await wallet.payoutState('o1')).toBe('waiting-payment');
+    orders.rows[0]!.deliveryConfirmedAt = new Date();
+    await wallet.creditDelivery('o1');
+    expect(sent.map((t) => t.amount)).toEqual([27]);
+    expect(await wallet.payoutState('o1')).toBe('sent');
+  });
+
+  it('records cash the rider holds before the team confirms', async () => {
+    const { wallet, sent } = setup({ paymentStatus: 'paid', cashWithRider: true, deliveryConfirmedAt: null });
+    await wallet.creditDelivery('o1');
+    expect((await wallet.summary('r1')).cashOwed).toBe(30);
     expect(sent).toHaveLength(0);
   });
 

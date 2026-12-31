@@ -111,6 +111,8 @@ export type RiderJob = {
   /** The customer already paid the business for everything: collect nothing. */
   businessCollects?: boolean;
   riderShare: number | null;
+  /** Parcela checked with the customer that it arrived. */
+  confirmed?: boolean;
   riderAssignedAt: string | null;
   createdAt: string;
   updatedAt: string;

@@ -384,6 +384,9 @@ export type DeliveryOrderRow = {
   parcelaShare: number | null;
   riderShare: number | null;
   riderPaidAt: string | null;
+  /** The team checked with the customer that it arrived; the rider is paid only after this. */
+  deliveryConfirmedAt?: string | null;
+  deliveryConfirmedBy?: string | null;
   city: string;
   businessName: string;
   businessPhone: string;
@@ -489,6 +492,13 @@ export async function unsubscribeDeliveryPushApi(endpoint: string): Promise<{ ok
 
 export async function sendTestDeliveryPushApi(): Promise<{ sent: number }> {
   return apiFetch("/platform/deliveries/push/test", { method: "POST" });
+}
+
+/** The customer said the parcel arrived: release the rider's money. */
+export async function confirmDeliveryApi(
+  id: string,
+): Promise<DeliveryOrderRow & { payout: "waiting-payment" | "owes-cash" | "wallet" | "sent" }> {
+  return apiFetch(`/platform/deliveries/${encodeURIComponent(id)}/confirm-delivery`, { method: "POST" });
 }
 
 /** "on-delivery": Parcela agreed that the rider collects the money for this order. */
