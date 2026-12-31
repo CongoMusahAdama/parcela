@@ -1,9 +1,10 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Download, Eye, FileSignature, Loader2, MessageCircle, Printer } from "lucide-react";
+import { Download, Loader2, MessageCircle, Printer } from "lucide-react";
 import { PlatformModalShell } from "@/components/platform/PlatformModalShell";
 import { buildBusinessContract, downloadFile } from "@/lib/business-contract";
+import { fetchLocations } from "@/lib/locations";
 import { renderPdfPages } from "@/lib/pdf-pages";
 import type { DeliveryBusinessRow } from "@/lib/platform-api";
 import { showInfoAlert, showValidationAlert } from "@/lib/sweetalert";
@@ -29,9 +30,9 @@ export function ContractPreview({
   return (
     <LetterPreview
       title={business.name}
-      build={() => buildBusinessContract(business)}
+      build={() => fetchLocations().then((l) => buildBusinessContract(business, new Date(), l))}
       whatsapp={whatsapp}
-      message={`Hello ${business.contactName ?? business.name}, here is your Parcela delivery agreement. Please read it, sign the last page and send it back to us.`}
+      message={`Hello ${business.contactName ?? business.name}, here is your Parcela delivery agreement. Please read it. There is nothing to sign: to agree, send us the I AGREE message on the last page, with your full name.`}
       onClose={onClose}
     />
   );
@@ -147,21 +148,5 @@ export function LetterPreview({
         </p>
       )}
     </PlatformModalShell>
-  );
-}
-
-export function BusinessContractCard({ onPreview }: { onPreview: () => void }) {
-  return (
-    <div className="rounded-xl border border-stone-200 bg-white p-4">
-      <h3 className="font-display flex items-center gap-2 text-sm font-bold text-stone-900">
-        <FileSignature className="size-4 text-[#1f7a6c]" /> Contract
-      </h3>
-      <p className="font-body mb-3 mt-0.5 text-xs text-stone-500">
-        Filled in with this business&apos;s saved details. Read it first, then download or send it.
-      </p>
-      <button type="button" onClick={onPreview} className={`${button} bg-[#1f7a6c] text-white hover:bg-[#133f3e]`}>
-        <Eye className="size-3.5" /> Preview contract
-      </button>
-    </div>
   );
 }

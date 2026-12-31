@@ -18,7 +18,7 @@ export function agreementSeen(me: RiderMe) {
   }
 }
 
-/** The approved rider's own agreement: to read here, download, print and sign. */
+/** The approved rider's own agreement: to read here and download. */
 export function AgreementPanel({ me }: { me: RiderMe }) {
   const [file, setFile] = useState<File | null>(null);
   const [pages, setPages] = useState<string[] | null>(null);
@@ -57,7 +57,7 @@ export function AgreementPanel({ me }: { me: RiderMe }) {
   return (
     <>
       <p className="mt-4 text-[14px] leading-relaxed text-r-fg/65">
-        This is your agreement with Parcela. Download and print it. You, your guarantor and a witness sign the last page, then bring it to Parcela. Keep a copy.
+        This is your agreement with Parcela. There is nothing to sign: you accepted it in this app. Your guarantor sends us the I AGREE message on the last page. Keep a copy.
       </p>
       <button
         type="button"

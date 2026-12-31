@@ -303,7 +303,7 @@ export function LiveProfile({
 
             <Group title="Account">
               <Row first icon={<UserRound className="size-4" />} label="My ID card" value="View and download" onClick={() => setPage("card")} />
-              <Row icon={<FileText className="size-4" />} label="My agreement" value="Read, download and sign" onClick={() => setPage("agreement")} />
+              <Row icon={<FileText className="size-4" />} label="My agreement" value="Read and download" onClick={() => setPage("agreement")} />
               <Row
                 icon={<Wallet className="size-4" />}
                 label="MoMo number"

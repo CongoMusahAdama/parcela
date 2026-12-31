@@ -59,7 +59,7 @@ export const MISSING_LABEL: Record<string, string> = {
   'bike-registration': 'photo of the registration document',
   insurance: 'photo of the insurance certificate',
   roadworthy: 'photo of the roadworthy certificate',
-  'guarantor-form': 'photo of the signed guarantor form',
+  'guarantor-form': 'screenshot of your guarantor’s I AGREE message',
   selfie: 'face photo',
 };
 

@@ -10,6 +10,8 @@ import { riderApi, shrinkDocument, type RiderMe } from "@/lib/rider-api";
 import { resizePhoto } from "@/lib/rider-card";
 import { choosePhoto } from "@/components/ride/confirm";
 import { cn } from "@/lib/utils";
+import { guarantorMessage } from "@/lib/guarantor-message";
+import { WHATSAPP_DISPLAY } from "@/lib/landing-contact";
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong. Try again.");
 
@@ -279,10 +281,12 @@ export function LiveStepForm({
               value={v.guarantorRelation}
               onChange={set("guarantorRelation")}
             />
-            {photo("guarantor-form", "Signed guarantor form", "Get the form from the Parcela office")}
-            <p className="rounded-2xl bg-amber-400/10 p-3 text-[15px] leading-relaxed text-amber-100">
-              Your guarantor agrees to pay back any cash you collect for Parcela and do not hand in.
-            </p>
+            <div className="rounded-2xl bg-amber-400/10 p-3 text-[15px] leading-relaxed text-amber-100">
+              <p>Your guarantor sends this to Parcela on WhatsApp, {WHATSAPP_DISPLAY}, from their own phone:</p>
+              <p className="mt-2 font-semibold">{guarantorMessage(me.name)} …</p>
+              <p className="mt-2">Then add a screenshot of it below.</p>
+            </div>
+            {photo("guarantor-form", "Screenshot of their message", "Or a photo of a signed guarantor form")}
             <PrivacyNote />
           </>
         )}

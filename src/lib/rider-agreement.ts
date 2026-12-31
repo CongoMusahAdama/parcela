@@ -1,4 +1,6 @@
-import { buildLetter, letterDate, printable, SIGNATORY } from "@/lib/business-contract";
+import { buildLetter, letterDate, printable } from "@/lib/business-contract";
+import { guarantorMessage } from "@/lib/guarantor-message";
+import { WHATSAPP_DISPLAY } from "@/lib/landing-contact";
 import type { DeliveryRiderRow } from "@/lib/platform-api";
 import type { RiderMe } from "@/lib/rider-api";
 import { RIDER_TERMS, RIDER_TERMS_DATE, RIDER_TERMS_VERSION } from "@/lib/rider-terms";
@@ -16,7 +18,7 @@ const day = (v?: string | null) => {
 };
 
 /**
- * The rider terms as an agreement to print and sign: the same words the rider
+ * The rider terms as a letter: the same words the rider
  * accepts in the app. With no rider it is a blank form to fill in by hand.
  */
 export function buildRiderAgreement(person?: AgreementRider, date = new Date()): Promise<File> {
@@ -63,13 +65,18 @@ export function buildRiderAgreement(person?: AgreementRider, date = new Date()):
         blocks: [{ bullets: s.points }],
       })),
     ],
-    closing:
-      "**Rider:** I have read this agreement, or it was read to me in a language I understand, and I accept it. I will wear my protective gear, ride safely, keep my licence and insurance valid, and report any accident. **Guarantor:** I know the Rider, and I agree to pay any cash they collect for Parcela and do not hand in.",
-    signers: [
-      { heading: "The rider", name: name || "Name: ______________________", role: "Signature above" },
-      { heading: "For Parcela", name: SIGNATORY, role: "Signature above" },
-      { heading: "Guarantor", name: printable(rider?.guarantorName ?? "") || "Name: ______________________", role: "Signature above" },
-      { heading: "Witness", name: "Name: ______________________", role: "Signature above" },
+    agree: [
+      {
+        heading: "The rider",
+        text: accepted
+          ? `**${name}** accepted these terms in the Parcela Rider app on **${accepted}.** That counts as the Rider’s signature.`
+          : "The Rider reads these terms in the Parcela Rider app and accepts them there. That counts as the Rider’s signature. No deliveries can be taken before this.",
+      },
+      {
+        heading: "The guarantor",
+        text: `The Guarantor sends this message to Parcela on WhatsApp, **${WHATSAPP_DISPLAY},** from their own number${rider?.guarantorPhone ? `, **${rider.guarantorPhone}.**` : "."} It counts as the Guarantor’s signature.`,
+        message: guarantorMessage(name),
+      },
     ],
     maxPages: 6,
     documentTitle: name ? `Rider Agreement – ${name}` : "Rider Agreement",

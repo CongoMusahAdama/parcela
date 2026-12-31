@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Loader2, MapPin, Plus, Trash2 } from "lucide-react";
+import { MapPin, Plus, Trash2 } from "lucide-react";
 import { CITY_NAMES, cleanPlace, joinPlace, placesIn, splitPlace } from "@/lib/city-places";
 import type { DeliveryBusinessRow, PickupPoint } from "@/lib/platform-api";
 
@@ -187,48 +187,6 @@ export function PickupPlacesEditor({
         >
           <Plus className="size-3.5" /> Add another pickup place
         </button>
-      )}
-    </div>
-  );
-}
-
-/** Edit the pickup places of a business already added. */
-export function PickupPlacesCard({
-  business,
-  saving,
-  onSave,
-}: {
-  business: DeliveryBusinessRow;
-  saving: boolean;
-  onSave: (points: PickupPoint[]) => void;
-}) {
-  const [points, setPoints] = useState<PickupPoint[]>(() => pickupPointsOf(business));
-  const key = (list: PickupPoint[]) => JSON.stringify(checkPickupPoints(list).points);
-  const changed = key(points) !== key(pickupPointsOf(business));
-  const checked = checkPickupPoints(points);
-
-  return (
-    <div className="rounded-xl border border-stone-200 bg-white p-4">
-      <h3 className="font-display text-sm font-bold text-stone-900">Pickup places</h3>
-      <p className="font-body mb-3 mt-0.5 text-xs text-stone-500">
-        Everywhere riders can collect from. The main place is used when an order doesn&apos;t say which one.
-      </p>
-      <PickupPlacesEditor points={points} onChange={setPoints} />
-      {changed && (
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            disabled={saving || Boolean(checked.problem)}
-            onClick={() => {
-              setPoints(checked.points);
-              onSave(checked.points);
-            }}
-            className="font-display inline-flex items-center gap-1.5 rounded-xl bg-[#1f7a6c] px-3.5 py-2 text-xs font-bold text-white hover:bg-[#133f3e] disabled:opacity-60"
-          >
-            {saving && <Loader2 className="size-3.5 animate-spin" />} Save pickup places
-          </button>
-          {checked.problem && <span className="font-body text-xs text-rose-700">{checked.problem}</span>}
-        </div>
       )}
     </div>
   );

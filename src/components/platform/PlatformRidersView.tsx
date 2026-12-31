@@ -251,7 +251,7 @@ function ProfileModal({
           ? `accepted ${formatPlatformWhen(rider.termsAcceptedAt)} (version ${rider.termsVersion ?? "?"})`
           : "not accepted yet. The app asks them to accept before their first order."}{" "}
         <button type="button" onClick={onAgreement} className="font-display inline-flex items-center gap-1 font-bold text-[#1f7a6c] underline">
-          <FileSignature className="size-3.5" /> Agreement to print and sign
+          <FileSignature className="size-3.5" /> View agreement
         </button>
       </p>
       {canApprove && (
@@ -1031,7 +1031,7 @@ export function PlatformRidersView() {
           message={
             agreementFor === "blank"
               ? undefined
-              : `Hello ${agreementFor.name}, here is your Parcela rider agreement. Please read it. You and your guarantor sign the last page, then bring it back to us.`
+              : `Hello ${agreementFor.name}, here is your Parcela rider agreement. Please read it. There is nothing to sign: you accept in the Parcela Rider app, and your guarantor sends us the I AGREE message on the last page.`
           }
           onClose={() => setAgreementFor(null)}
         />

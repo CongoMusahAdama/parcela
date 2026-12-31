@@ -1961,7 +1961,7 @@ function GuarantorPage({ onBack }: { onBack: () => void }) {
         </span>
         <Chip tone="mint">Confirmed</Chip>
       </div>
-      <InfoList rows={[["Phone", g.phone], ["Ghana Card", "Uploaded"], ["Signed form", "Uploaded"]]} />
+      <InfoList rows={[["Phone", g.phone], ["Ghana Card", "Uploaded"], ["Agreement", "Uploaded"]]} />
       <a
         href={`tel:${g.phone.replace(/\s/g, "")}`}
         className="mt-5 flex h-12 w-full items-center justify-center gap-2 rounded-full bg-r-card text-[15px] font-medium ring-1 ring-white/[0.08]"

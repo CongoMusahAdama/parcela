@@ -1193,7 +1193,7 @@ export function LiveJobs({ me, onLogOut, onMe }: { me: RiderMe; onLogOut: () => 
             <FileText className="size-6 shrink-0 text-leaf" />
             <span className="min-w-0 flex-1">
               <span className="block text-[15px] font-semibold">Your rider agreement is ready</span>
-              <span className="block text-[13px] text-r-fg/55">Read it, download it and sign it with your guarantor.</span>
+              <span className="block text-[13px] text-r-fg/55">Read it and keep a copy. Nothing to sign.</span>
             </span>
             <ChevronRight className="size-5 text-r-fg/40" />
           </button>

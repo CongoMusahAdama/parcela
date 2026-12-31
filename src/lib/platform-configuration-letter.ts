@@ -514,7 +514,7 @@ export async function downloadConfigurationLetterPdf(data: ConfigurationLetterDa
 
   y = addWrappedBlock(
     doc,
-    `This letter confirms that your transport service has been successfully configured on the ${BRAND_NAME} platform, in accordance with the platform agreement signed on ${data.agreementDateLabel}.`,
+    `This letter confirms that your transport service has been successfully configured on the ${BRAND_NAME} platform, in accordance with the platform agreement made on ${data.agreementDateLabel}.`,
     PDF_LAYOUT.margin,
     y,
     contentWidth,

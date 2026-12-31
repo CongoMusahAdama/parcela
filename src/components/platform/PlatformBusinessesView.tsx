@@ -2,13 +2,12 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import {
-  Bike,
   BookOpenText,
   Building2,
   CheckCircle2,
   ChevronDown,
   Circle,
-  ExternalLink,
+  FileSignature,
   Loader2,
   MessageCircle,
   Phone,
@@ -23,7 +22,6 @@ import {
 import { BrandMark } from "@/components/home/BrandMark";
 import {
   checkPickupPoints,
-  PickupPlacesCard,
   PickupPlacesEditor,
   pickupPointsOf,
   pickupSummary,
@@ -31,7 +29,8 @@ import {
 import { useWebsiteCheck, WebsiteCheckField } from "@/components/platform/WebsiteCheck";
 import { PlatformModalShell } from "@/components/platform/PlatformModalShell";
 import { DeveloperGuideModal } from "@/components/platform/DeveloperGuideModal";
-import { BusinessContractCard, ContractPreview } from "@/components/platform/BusinessContract";
+import { BusinessPickupCard } from "@/components/platform/BusinessPickupCard";
+import { ContractPreview } from "@/components/platform/BusinessContract";
 import { BusinessPaymentCard, PaymentSetupFields, payoutProblem, type PaymentSetup } from "@/components/platform/BusinessPaymentCard";
 import { BusinessOrderConnection } from "@/components/platform/BusinessOrderConnection";
 import {
@@ -58,7 +57,7 @@ import {
   type RiderCall,
 } from "@/lib/platform-api";
 import { formatPlatformWhen } from "@/lib/platform-demo";
-import { WAYS_IN, wayInHref } from "@/lib/ways-in";
+import { WAYS_IN } from "@/lib/ways-in";
 import { showConfirmDialog, showValidationAlert } from "@/lib/sweetalert";
 import { cn } from "@/lib/utils";
 
@@ -149,60 +148,6 @@ type BusinessPatch = {
   riderCall?: RiderCall;
 } & PaymentSetup;
 
-const RIDER_CALL_OPTIONS: { id: RiderCall; title: string; text: string }[] = [
-  {
-    id: "at-pickup",
-    title: "At the pickup point",
-    text: "The business packs and brings it to Kaneshie. Riders are alerted when your team ticks Arrived. (Outside Accra: when it's packed.)",
-  },
-  { id: "packed", title: "When it's packed", text: "Riders collect from the business after it says the parcel is packed." },
-  { id: "now", title: "Straight away", text: "Riders are alerted as soon as the order comes in. Orders from a website or store still wait until the business packs and sends them." },
-];
-
-/** When riders are alerted about this business's orders. Saves on tap. */
-function RiderCallCard({ business, saving, onSave }: { business: DeliveryBusinessRow; saving: boolean; onSave: (patch: BusinessPatch) => void }) {
-  const current = business.riderCall ?? "at-pickup";
-  return (
-    <div className="rounded-xl border border-stone-200 bg-white p-4">
-      <h3 className="font-display flex items-center gap-1.5 text-sm font-bold text-stone-900">
-        <Bike className="size-4 text-stone-400" /> When riders are called
-      </h3>
-      <div className="mt-3 space-y-2" role="radiogroup" aria-label="When riders are called">
-        {RIDER_CALL_OPTIONS.map((o) => {
-          const on = current === o.id;
-          return (
-            <button
-              key={o.id}
-              type="button"
-              role="radio"
-              aria-checked={on}
-              disabled={saving}
-              onClick={() => !on && onSave({ riderCall: o.id })}
-              className={cn(
-                "flex w-full items-start gap-2.5 rounded-lg border p-3 text-left transition-colors disabled:opacity-60",
-                on ? "border-emerald-600 bg-emerald-50" : "border-stone-200 hover:border-stone-300",
-              )}
-            >
-              <span
-                className={cn(
-                  "mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-full border-2",
-                  on ? "border-emerald-600" : "border-stone-300",
-                )}
-              >
-                {on && <span className="size-2 rounded-full bg-emerald-600" />}
-              </span>
-              <span className="min-w-0">
-                <span className="font-display block text-sm font-bold text-stone-900">{o.title}</span>
-                <span className="font-body block text-xs text-stone-600">{o.text}</span>
-              </span>
-            </button>
-          );
-        })}
-      </div>
-    </div>
-  );
-}
-
 /** Name, contact person, phone, email and website of a business, editable. */
 function BusinessInfoCard({ business, saving, onSave }: { business: DeliveryBusinessRow; saving: boolean; onSave: (patch: BusinessPatch) => void }) {
   const pick = () => ({
@@ -286,7 +231,11 @@ function BusinessInfoCard({ business, saving, onSave }: { business: DeliveryBusi
   );
 }
 
-/** Checklist, pickup places, status and setup guide for one business. */
+const RED_BUTTON = "font-display inline-flex items-center gap-2 rounded-xl bg-red-600 px-3.5 py-2.5 text-xs font-bold text-white hover:bg-red-700";
+
+type DetailTab = "overview" | "setup" | "payment" | "orders";
+
+/** One business: status and guide on top, the rest in four short tabs. */
 function BusinessDetails({
   business,
   orders,
@@ -303,10 +252,12 @@ function BusinessDetails({
   saving: boolean;
 }) {
   const tasks = setupTasks(business.setupType);
-  const way = wayFor(business.setupType);
+  const progress = setupProgress(business.setupType, business.checklist);
+  const [tab, setTab] = useState<DetailTab>("overview");
   const [notes, setNotes] = useState(business.notes ?? "");
   const [reading, setReading] = useState(false);
-  const guideUrl = typeof window === "undefined" ? wayInHref(way.slug) : `${window.location.origin}${wayInHref(way.slug)}`;
+  const [guideOpen, setGuideOpen] = useState(false);
+  const forDeveloper = business.setupType === "your-website" || business.setupType === "shopify-woocommerce";
 
   const toggleTask = (id: string) => {
     const next = business.checklist.includes(id)
@@ -315,15 +266,82 @@ function BusinessDetails({
     onSave({ checklist: next });
   };
 
+  const tabs: { id: DetailTab; label: string }[] = [
+    { id: "overview", label: "Overview" },
+    { id: "setup", label: `Setup ${progress.done}/${progress.total}` },
+    { id: "payment", label: "Payment" },
+    { id: "orders", label: "Orders" },
+  ];
+
   return (
-    <div className="grid min-w-0 grid-cols-1 gap-4 lg:grid-cols-[1.2fr_1fr] [&>*]:min-w-0">
-      <div className="space-y-3">
-      <div className="rounded-xl border border-stone-200 bg-white p-4">
-        <div className="flex items-center justify-between gap-2">
-          <h3 className="font-display text-sm font-bold text-stone-900">Setup checklist</h3>
-          <ProgressBar type={business.setupType} checklist={business.checklist} />
+    <div className="min-w-0 space-y-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <label className="flex items-center gap-2">
+          <span className="font-body text-xs text-stone-500">Status</span>
+          <select
+            value={business.status}
+            disabled={saving}
+            onChange={(e) => onSave({ status: e.target.value as BusinessStatus })}
+            className="font-display h-10 rounded-xl border border-stone-200 bg-white px-3 text-xs font-bold text-stone-800 outline-none focus:border-stone-400 disabled:opacity-60"
+          >
+            {(Object.keys(BUSINESS_STATUS_META) as BusinessStatus[]).map((s) => (
+              <option key={s} value={s}>
+                {BUSINESS_STATUS_META[s].label}
+              </option>
+            ))}
+          </select>
+        </label>
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setReading(true)}
+            className="font-display inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-xs font-bold text-stone-700 hover:border-stone-300"
+          >
+            <FileSignature className="size-4" /> Agreement
+          </button>
+          <button type="button" onClick={() => setGuideOpen(true)} className={RED_BUTTON}>
+            <BookOpenText className="size-4" /> {forDeveloper ? "Developer guide" : "Setup guide"}
+          </button>
         </div>
-        <ul className="mt-3 space-y-1">
+      </div>
+
+      <div role="tablist" aria-label={`${business.name} details`} className="flex gap-5 overflow-x-auto overflow-y-hidden border-b border-stone-200">
+        {tabs.map((t) => (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={tab === t.id}
+            onClick={() => setTab(t.id)}
+            className={cn(
+              "font-display shrink-0 border-b-2 pb-2.5 text-sm font-bold transition-colors",
+              tab === t.id ? "border-[#1f7a6c] text-stone-900" : "border-transparent text-stone-500 hover:text-stone-800",
+            )}
+          >
+            {t.label}
+          </button>
+        ))}
+      </div>
+
+      {tab === "overview" && (
+        <div className="grid items-start gap-4 lg:grid-cols-2 [&>*]:min-w-0">
+          <BusinessInfoCard business={business} saving={saving} onSave={onSave} />
+          <BusinessPickupCard business={business} saving={saving} onSave={onSave} />
+          <label className="block lg:col-span-2">
+            <span className="font-body text-xs text-stone-500">Notes for the team</span>
+            <textarea
+              value={notes}
+              onChange={(e) => setNotes(e.target.value)}
+              onBlur={() => notes !== (business.notes ?? "") && onSave({ notes })}
+              rows={2}
+              className="font-body mt-1 w-full resize-y rounded-xl border border-stone-200 bg-white px-3 py-2 text-sm outline-none focus:border-stone-400"
+            />
+          </label>
+        </div>
+      )}
+
+      {tab === "setup" && (
+        <ul className="max-w-2xl divide-y divide-stone-100 rounded-xl border border-stone-200 bg-white px-2">
           {tasks.map((task) => {
             const done = business.checklist.includes(task.id);
             return (
@@ -331,130 +349,38 @@ function BusinessDetails({
                 <button
                   type="button"
                   disabled={saving}
+                  aria-pressed={done}
                   onClick={() => toggleTask(task.id)}
-                  className={cn(
-                    "flex w-full items-start gap-2.5 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-stone-50 disabled:opacity-60",
-                    done && "bg-emerald-50/60",
-                  )}
+                  className="flex w-full items-center gap-3 px-2 py-3 text-left disabled:opacity-60"
                 >
-                  {done ? (
-                    <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-emerald-600" />
-                  ) : (
-                    <Circle className="mt-0.5 size-4 shrink-0 text-stone-300" />
-                  )}
-                  <span className={cn("font-body flex-1 text-sm", done ? "text-stone-500 line-through" : "text-stone-800")}>
-                    {task.label}
-                  </span>
-                  <span
-                    className={cn(
-                      "font-display shrink-0 rounded px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide",
-                      task.who === "Business" ? "bg-sky-50 text-sky-800" : "bg-stone-100 text-stone-600",
-                    )}
-                  >
-                    {task.who}
-                  </span>
+                  {done ? <CheckCircle2 className="size-5 shrink-0 text-emerald-600" /> : <Circle className="size-5 shrink-0 text-stone-300" />}
+                  <span className={cn("font-body flex-1 text-sm", done ? "text-stone-400" : "text-stone-800")}>{task.label}</span>
+                  {task.who === "Business" && <span className="font-body shrink-0 text-xs text-sky-700">The business does this</span>}
                 </button>
               </li>
             );
           })}
         </ul>
-      </div>
-        <PickupPlacesCard
-          business={business}
-          saving={saving}
-          onSave={(points) => onSave({ pickupPoints: points, area: points[0]!.area, address: points[0]!.address ?? "" })}
-        />
-      </div>
+      )}
 
-      <div className="space-y-3">
-        <BusinessInfoCard business={business} saving={saving} onSave={onSave} />
-        <BusinessPaymentCard business={business} sample={sample} saving={saving} onSave={onSave} />
-        <RiderCallCard business={business} saving={saving} onSave={onSave} />
-        <BusinessContractCard onPreview={() => setReading(true)} />
-        {reading && (
-          <ContractPreview business={business} whatsapp={waNumber(business.phone)} onClose={() => setReading(false)} />
-        )}
-        <BusinessOrderConnection business={business} sample={sample} onChange={onReplace} />
-        <div className={cn("rounded-xl p-4 ring-1", SETUP_TONE[business.setupType])}>
-          <div className="flex items-center gap-2.5">
-            <SetupMark type={business.setupType} size="lg" />
-            <div className="min-w-0">
-              <p className="font-display text-sm font-bold">{way.title}</p>
-              <p className="font-body text-xs opacity-80">
-                Setup: {way.setup} · Orders: {way.onOurSide.toLowerCase()}
-              </p>
-            </div>
-          </div>
-          <ol className="mt-3 space-y-1.5">
-            {way.steps.map(([title, text], i) => (
-              <li key={title} className="font-body flex gap-2 text-xs">
-                <span className="font-display flex size-4 shrink-0 items-center justify-center rounded-full bg-white text-[10px] font-bold">
-                  {i + 1}
-                </span>
-                <span>
-                  <b className="font-semibold">{title}.</b> {text}
-                </span>
-              </li>
-            ))}
-          </ol>
-          <div className="mt-3 flex flex-wrap gap-1.5">
-            <a
-              href={`https://wa.me/${waNumber(business.phone)}?text=${encodeURIComponent(
-                `Hello ${business.contactName ?? business.name}, here's how Parcela delivery works with your setup: ${guideUrl}`,
-              )}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-display inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-bold text-emerald-800 ring-1 ring-emerald-200"
-            >
-              <MessageCircle className="size-3" /> Send guide on WhatsApp
-            </a>
-            <a
-              href={wayInHref(way.slug)}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="font-display inline-flex items-center gap-1 rounded-lg bg-white px-2.5 py-1.5 text-[11px] font-bold text-stone-700 ring-1 ring-stone-200"
-            >
-              <ExternalLink className="size-3" /> Open guide
-            </a>
-          </div>
+      {tab === "payment" && (
+        <div className="max-w-2xl">
+          <BusinessPaymentCard business={business} sample={sample} saving={saving} onSave={onSave} />
         </div>
+      )}
 
-        <div className="rounded-xl border border-stone-200 bg-white p-4">
-          <p className="font-display text-[10px] font-bold uppercase tracking-[0.14em] text-stone-400">Status</p>
-          <div className="mt-2 grid grid-cols-4 gap-1.5">
-            {(Object.keys(BUSINESS_STATUS_META) as BusinessStatus[]).map((s) => (
-              <button
-                key={s}
-                type="button"
-                disabled={saving}
-                onClick={() => onSave({ status: s })}
-                className={cn(
-                  "font-display rounded-lg px-1.5 py-1.5 text-[11px] font-bold transition-colors disabled:opacity-60",
-                  business.status === s ? BUSINESS_STATUS_META[s].tone + " ring-2 ring-stone-900/10" : "bg-stone-50 text-stone-500 hover:bg-stone-100",
-                )}
-              >
-                {BUSINESS_STATUS_META[s].label}
-              </button>
-            ))}
-          </div>
-          <label className="mt-3 block">
-            <span className="font-display text-[10px] font-bold uppercase tracking-[0.14em] text-stone-400">Notes</span>
-            <textarea
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              onBlur={() => notes !== (business.notes ?? "") && onSave({ notes })}
-              rows={2}
-              placeholder="Anything the team should know"
-              className="font-body mt-1 w-full resize-y rounded-lg border border-stone-200 bg-stone-50 px-2.5 py-2 text-xs outline-none focus:border-stone-400 focus:bg-white"
-            />
-          </label>
-          <p className="font-body mt-2 text-[11px] text-stone-500">
-            {orders.length} order{orders.length === 1 ? "" : "s"} booked with {business.phone}
-            {business.storeLink ? ` · ${business.storeLink}` : ""}
-            {business.liveAt ? ` · live since ${formatPlatformWhen(business.liveAt)}` : ""}
+      {tab === "orders" && (
+        <div className="max-w-2xl space-y-3">
+          <BusinessOrderConnection business={business} sample={sample} onChange={onReplace} />
+          <p className="font-body text-xs text-stone-500">
+            {orders.length} order{orders.length === 1 ? "" : "s"} sent to Parcela so far
+            {business.liveAt ? `. Live since ${formatPlatformWhen(business.liveAt)}` : ""}.
           </p>
         </div>
-      </div>
+      )}
+
+      {reading && <ContractPreview business={business} whatsapp={waNumber(business.phone)} onClose={() => setReading(false)} />}
+      {guideOpen && <DeveloperGuideModal business={business} onClose={() => setGuideOpen(false)} />}
     </div>
   );
 }
@@ -487,7 +413,6 @@ function AddBusinessModal({
   const field =
     "font-body w-full rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 text-sm text-stone-900 outline-none focus:border-[var(--platform-orange)] focus:bg-white";
   const label = "font-display mb-1 block text-[11px] font-bold uppercase tracking-wide text-stone-500";
-  const way = wayFor(form.setupType);
   const website = useWebsiteCheck();
   const hasWebsite = form.setupType === "your-website" || form.setupType === "shopify-woocommerce";
   const linkHint: Partial<Record<SetupType, string>> = {
@@ -504,7 +429,7 @@ function AddBusinessModal({
     }
     const pickup = checkPickupPoints(points);
     if (pickup.problem) {
-      await showValidationAlert({ title: "Check the pickup places", text: pickup.problem });
+      await showValidationAlert({ title: "Check the shop location", text: pickup.problem });
       return;
     }
     const payout = payoutProblem(form);
@@ -605,24 +530,6 @@ function AddBusinessModal({
           </div>
         </fieldset>
 
-        <div className="rounded-xl bg-stone-50 p-3">
-          <p className="font-display text-[11px] font-bold uppercase tracking-wide text-stone-500">
-            What setting up {SETUP_LABEL[form.setupType]} involves
-          </p>
-          <ul className="mt-2 grid gap-1 sm:grid-cols-2">
-            {setupTasks(form.setupType).map((t) => (
-              <li key={t.id} className="font-body flex items-start gap-1.5 text-xs text-stone-700">
-                <Circle className="mt-0.5 size-3 shrink-0 text-stone-300" />
-                <span>
-                  {t.label}
-                  {t.who === "Business" && <span className="text-sky-700"> (business)</span>}
-                </span>
-              </li>
-            ))}
-          </ul>
-          <p className="font-body mt-2 text-[11px] text-stone-500">{way.intro}</p>
-        </div>
-
         <fieldset>
           <legend className={label}>How do their customers pay?</legend>
           <PaymentSetupFields value={form} onChange={(p) => setForm((f) => ({ ...f, ...p }))} fieldClass={field} labelClass={label} />
@@ -646,10 +553,10 @@ function AddBusinessModal({
             <input className={field} value={form.email} onChange={(e) => set("email", e.target.value)} type="email" />
           </label>
           <div className="sm:col-span-2">
-            <span className={label}>Pickup places *</span>
+            <span className={label}>Where is their shop? *</span>
             <p className="font-body mb-2 text-xs text-stone-500">
-              Choose the city, then the town. Not on the list? Type it. Add every branch riders can
-              collect from.
+              In Accra and Sekondi-Takoradi they bring packed parcels to Parcela&apos;s pickup point. In other cities a
+              rider collects from this address.
             </p>
             <PickupPlacesEditor points={points} onChange={setPoints} />
           </div>
@@ -846,11 +753,10 @@ export function PlatformBusinessesView() {
           <p className="font-display hidden text-[11px] font-bold uppercase tracking-[0.18em] text-stone-500 md:block">Delivery</p>
           <h1 className="font-display mt-1 hidden text-2xl font-bold tracking-tight text-stone-900 md:block">Businesses</h1>
           <p className="font-body mt-1.5 hidden max-w-2xl text-sm text-stone-600 md:block">
-            Businesses that send us delivery orders. Each one is set up for how they sell, the same five ways
-            shown on the website.
+            Shops that send us delivery orders.
           </p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex shrink-0 flex-wrap gap-2">
           <button
             type="button"
             onClick={() => void load()}
@@ -862,7 +768,7 @@ export function PlatformBusinessesView() {
           <button
             type="button"
             onClick={() => setGuideOpen(true)}
-            className="font-display inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-xs font-bold text-stone-700"
+            className={RED_BUTTON}
           >
             <BookOpenText className="size-4" /> Developer guide
           </button>
@@ -907,21 +813,6 @@ export function PlatformBusinessesView() {
             <p className={cn("font-display mt-0.5 text-xl font-bold sm:mt-1 sm:text-2xl", tone)}>{value}</p>
           </div>
         ))}
-      </div>
-
-      {/* Setup types at a glance */}
-      <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1">
-        {WAYS_IN.map((w) => {
-          const type = w.slug as SetupType;
-          const n = rows.filter((b) => b.setupType === type).length;
-          return (
-            <div key={w.slug} className={cn("flex shrink-0 items-center gap-2 rounded-xl px-3 py-2 ring-1", SETUP_TONE[type])}>
-              <SetupMark type={type} />
-              <span className="font-display text-xs font-bold">{SETUP_LABEL[type]}</span>
-              <span className="font-display rounded-md bg-white px-1.5 text-xs font-bold">{n}</span>
-            </div>
-          );
-        })}
       </div>
 
       <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">

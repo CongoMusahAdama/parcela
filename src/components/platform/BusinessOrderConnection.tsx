@@ -3,9 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
-  BookOpenText,
   Check,
-  Code2,
   Copy,
   ExternalLink,
   EyeOff,
@@ -26,7 +24,6 @@ import {
   type DeliveryBusinessRow,
 } from "@/lib/platform-api";
 import { formatPlatformWhenRelative } from "@/lib/platform-demo";
-import { DeveloperGuideModal } from "@/components/platform/DeveloperGuideModal";
 import { showPasswordPrompt, showSuccessAlert, showValidationAlert } from "@/lib/sweetalert";
 import { cn } from "@/lib/utils";
 
@@ -43,34 +40,6 @@ function waLink(phone: string, text: string) {
   const digits = phone.replace(/\D/g, "");
   const intl = digits.startsWith("233") ? digits : digits.startsWith("0") ? `233${digits.slice(1)}` : digits;
   return `https://wa.me/${intl}?text=${encodeURIComponent(text)}`;
-}
-
-/** Code BigM puts on the website's server, run when a customer picks Parcela delivery. */
-function websiteSnippet() {
-  return `// Run on the website's SERVER when a customer checks out with Parcela delivery.
-// Keep the key secret: put it in an environment variable, never in browser JavaScript.
-await fetch("${incomingUrl()}", {
-  method: "POST",
-  headers: {
-    "Content-Type": "application/json",
-    "X-Parcela-Key": process.env.PARCELA_ORDER_KEY,
-  },
-  body: JSON.stringify({
-    orderNumber: order.number,          // their own order number (optional)
-    customerName: order.customer.name,
-    customerPhone: order.customer.phone,
-    pickupArea: order.branch,           // optional: one of their pickup places, e.g. "Adum, Kumasi"
-    dropoffArea: order.delivery.area,   // e.g. "Anaji"
-    dropoffAddress: order.delivery.address,
-    item: order.summary,                // e.g. "2 dresses"
-    size: "small",                      // small | medium | large (optional)
-    notes: order.deliveryNote,          // optional
-    payChoice: "on-delivery",           // or "online": Parcela texts a payment link (optional)
-  }),
-});
-// Reply: { reference: "PD-7K3QX2", trackUrl: "…/d/PD-7K3QX2" }. Show the tracking link to the customer.
-// Prices for the checkout: GET ${incomingUrl()}/quote?dropoffArea=Anaji&size=small (same header).
-// The full developer guide (areas, prices, errors) is under "Developer guide".`;
 }
 
 const smallBtn =
@@ -192,28 +161,17 @@ function KeyButtons({
 function Panel({
   title,
   subtitle,
-  tone,
   business,
   children,
 }: {
   title: string;
   subtitle: string;
-  tone: "sky" | "lime" | "pink" | "emerald" | "amber";
   business: DeliveryBusinessRow;
   children: React.ReactNode;
 }) {
-  const ring = {
-    sky: "border-sky-200",
-    lime: "border-lime-200",
-    pink: "border-pink-200",
-    emerald: "border-emerald-200",
-    amber: "border-amber-200",
-  }[tone];
   const connected = Boolean(business.lastOrderAt);
-  const [guideOpen, setGuideOpen] = useState(false);
-  const forDeveloper = business.setupType === "your-website" || business.setupType === "shopify-woocommerce";
   return (
-    <div className={cn("rounded-xl border bg-white p-4", ring)}>
+    <div className="rounded-xl border border-stone-200 bg-white p-4">
       <div className="flex flex-wrap items-start justify-between gap-2">
         <div className="min-w-0">
           <p className="font-display flex items-center gap-1.5 text-sm font-bold text-stone-900">
@@ -222,9 +180,6 @@ function Panel({
           <p className="font-body mt-0.5 text-[11px] text-stone-500">{subtitle}</p>
         </div>
         <div className="flex shrink-0 items-center gap-1.5">
-          <button type="button" onClick={() => setGuideOpen(true)} className={cn(smallBtn, "text-forest ring-emerald-200")}>
-            <BookOpenText className="size-3" /> {forDeveloper ? "Developer guide" : "Setup guide"}
-          </button>
           <span
             className={cn(
               "font-display shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase tracking-wide",
@@ -236,7 +191,6 @@ function Panel({
         </div>
       </div>
       {children}
-      {guideOpen && <DeveloperGuideModal business={business} onClose={() => setGuideOpen(false)} />}
     </div>
   );
 }
@@ -293,14 +247,13 @@ type Props = { business: DeliveryBusinessRow; sample: boolean; onChange: (row: D
 function WebsitePanel(props: Props) {
   const { business } = props;
   const keyState = useOrderKey(business, props.sample, props.onChange);
-  const [showCode, setShowCode] = useState(false);
   return (
-    <Panel title="Website order connection" subtitle="Their checkout sends orders straight to Parcela." tone="sky" business={business}>
+    <Panel title="Website order connection" subtitle="They pack each order, then send it to Parcela." business={business}>
       <Steps
         items={[
           "A customer picks Parcela delivery at checkout on their website.",
-          "The website's server sends the order to Parcela with the secret key.",
-          "It lands in Deliveries with a push alert. The customer gets the tracking SMS; the business gets the pickup code.",
+          "The order stays with the business until it is packed.",
+          "The business presses Send to Parcela. Then it shows in Deliveries.",
         ]}
       />
       <div className="mt-3 space-y-2">
@@ -316,22 +269,8 @@ function WebsitePanel(props: Props) {
       </div>
       <div className="mt-3 flex flex-wrap gap-1.5">
         <KeyButtons keyState={keyState} hasKey={business.hasOrderKey} />
-        <button type="button" onClick={() => setShowCode((v) => !v)} className={smallBtn}>
-          <Code2 className="size-3" /> {showCode ? "Hide code" : "Code for BigM"}
-        </button>
         <TestOrderButton {...props} />
       </div>
-      {showCode && (
-        <div className="mt-3">
-          <div className="flex items-center justify-between gap-2">
-            <p className="font-body text-[11px] text-stone-500">Send this to the BigM developer. The key goes in PARCELA_ORDER_KEY.</p>
-            <CopyButton text={websiteSnippet()} label="Copy code" />
-          </div>
-          <pre className="mt-1.5 max-h-64 overflow-auto rounded-lg bg-stone-900 p-3 text-[10.5px] leading-relaxed text-stone-100">
-            {websiteSnippet()}
-          </pre>
-        </div>
-      )}
     </Panel>
   );
 }
@@ -349,18 +288,18 @@ function StorePanel(props: Props) {
       ? [
           <>Settings → Shipping and delivery: add a rate named <b>Parcela delivery</b> for Sekondi-Takoradi.</>,
           <>Settings → Notifications → Webhooks → <b>Create webhook</b>. Event: <b>Order creation</b>, format JSON.</>,
-          <>Paste the private link as the URL and save. New Parcela orders now come in by themselves.</>,
+          <>Paste the private link as the URL and save. The shop packs each order, then sends it from the link in our SMS.</>,
         ]
       : [
           <>WooCommerce → Settings → Shipping: add a method titled <b>Parcela delivery</b>.</>,
           <>WooCommerce → Settings → Advanced → Webhooks → <b>Add webhook</b>. Status Active, topic <b>Order created</b>.</>,
-          <>Paste the private link as the Delivery URL and save. New Parcela orders now come in by themselves.</>,
+          <>Paste the private link as the Delivery URL and save. The shop packs each order, then sends it from the link in our SMS.</>,
         ];
   return (
     <Panel
       title="Store order connection"
       subtitle="Their store sends every order; we keep the ones that chose Parcela delivery."
-      tone="lime"
+     
       business={business}
     >
       <div className="mt-3 inline-flex rounded-lg bg-stone-100 p-0.5">
@@ -460,7 +399,7 @@ function ShopLinkPanel({ business, compact }: { business: DeliveryBusinessRow; c
     );
   }
   return (
-    <Panel title="“Deliver with Parcela” link" subtitle="Their own booking page. No website needed." tone="pink" business={business}>
+    <Panel title="“Deliver with Parcela” link" subtitle="Their own booking page. No website needed." business={business}>
       {body}
     </Panel>
   );
@@ -473,7 +412,6 @@ function TeamEntryPanel({ business, kind }: { business: DeliveryBusinessRow; kin
     <Panel
       title={kind === "whatsapp" ? "Orders on WhatsApp" : "SMS order alerts"}
       subtitle="Our team enters each order. It takes about a minute."
-      tone={kind === "whatsapp" ? "emerald" : "amber"}
       business={business}
     >
       <Steps

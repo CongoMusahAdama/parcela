@@ -26,7 +26,7 @@ const DOC_LABEL: Record<string, string> = {
   roadworthy: "Roadworthy",
   ppe: "Helmet and vest",
   "guarantor-card": "Guarantor's Ghana Card",
-  "guarantor-form": "Guarantor form",
+  "guarantor-form": "Guarantor's agreement",
   police: "Police clearance",
 };
 const DOC_ORDER = Object.keys(DOC_LABEL);

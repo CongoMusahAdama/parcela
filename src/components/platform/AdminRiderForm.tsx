@@ -80,7 +80,7 @@ const STEPS: { id: StepId; title: string; hint: string; fields: (keyof Fields)[]
     hint: "Someone who vouches for them and is liable for cash not handed in.",
     fields: ["guarantorName", "guarantorPhone", "guarantorRelation"],
     docs: [
-      { kind: "guarantor-form", label: "Signed guarantor form" },
+      { kind: "guarantor-form", label: "Guarantor's I AGREE message or form" },
     ],
   },
   { id: "face", title: "Face photo", hint: "Like a passport photo. It goes on their ID card.", fields: [], docs: [{ kind: "selfie", label: "Face photo" }] },

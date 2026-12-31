@@ -5,8 +5,8 @@ export type SetupTask = { id: string; label: string; who: "Parcela" | "Business"
 
 /** Tasks every business goes through, whatever the setup type. */
 const COMMON_START: SetupTask[] = [
-  { id: "pickup", label: "Confirm the pickup location and opening hours", who: "Parcela" },
-  { id: "payment", label: "Explain payment: customers pay Parcela (MoMo), never the rider", who: "Parcela" },
+  { id: "pickup", label: "Confirm the pickup point and opening hours", who: "Parcela" },
+  { id: "payment", label: "Agree how customers pay", who: "Parcela" },
 ];
 
 const COMMON_END: SetupTask[] = [
@@ -20,10 +20,10 @@ const COMMON_END: SetupTask[] = [
  */
 const TYPE_TASKS: Record<SetupType, SetupTask[]> = {
   "your-website": [
-    { id: "site-checkout", label: "BigM adds Parcela delivery to the website checkout", who: "Parcela" },
-    { id: "site-key", label: "Put the business's order key on the website's server", who: "Parcela" },
+    { id: "site-checkout", label: "Parcela delivery added to the website checkout", who: "Parcela" },
+    { id: "site-key", label: "Order key put on the website's server", who: "Parcela" },
     { id: "site-price", label: "Delivery price shows at checkout", who: "Parcela" },
-    { id: "site-orders", label: "Send a test order: it shows up in Deliveries", who: "Parcela" },
+    { id: "site-send", label: "“Send to Parcela” button works in their dashboard", who: "Parcela" },
   ],
   "shopify-woocommerce": [
     { id: "store-link", label: "Create the store's private Parcela link", who: "Parcela" },

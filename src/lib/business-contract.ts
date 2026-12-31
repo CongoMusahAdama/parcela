@@ -1,5 +1,8 @@
 import type { DeliveryBusinessRow, PickupPoint, SetupType } from "@/lib/platform-api";
+import { parcelaPickupFor, pickupName } from "@/lib/business-pickup";
 import { splitPlace } from "@/lib/city-places";
+import { WHATSAPP_DISPLAY, whatsappLink } from "@/lib/landing-contact";
+import { DEFAULT_LOCATIONS, type ParcelaLocation } from "@/lib/locations";
 import {
   addLetterFonts,
   BODY,
@@ -24,8 +27,8 @@ import {
 } from "@/lib/letter-design";
 
 /**
- * The Delivery Service Agreement each business signs, as a PDF filled in with
- * their details. Wording approved by the owner on 16 December 2026 (payment terms on 28 and 30 December 2026): change the
+ * The Delivery Service Agreement each business agrees to, as a PDF filled in with
+ * their details. Wording approved by the owner on 16 December 2026 (payment terms on 28 and 30 December, pickup point and agreeing on WhatsApp on 31 December 2026): change the
  * terms here only with their agreement.
  */
 
@@ -55,10 +58,8 @@ export type Letter = {
   date: string;
   intro: string;
   sections: Section[];
-  /** Said just above the signatures. */
-  closing: string;
-  /** Signature boxes, two to a row. */
-  signers: { heading: string; name: string; role: string }[];
+  /** How each person agrees: nobody signs. */
+  agree: { heading: string; text: string; /** Sent to Parcela on WhatsApp; they add their name. */ message?: string }[];
   /** Text shrinks a little to fit this many pages. */
   maxPages: number;
   documentTitle: string;
@@ -76,7 +77,7 @@ const PAYMENT_TERMS: Record<NonNullable<DeliveryBusinessRow["paymentMode"]>, str
 };
 
 /** `**bold**` marks bold words. */
-function contractSections(b: DeliveryBusinessRow, pickups: PickupPoint[]): Section[] {
+function contractSections(b: DeliveryBusinessRow, pickups: PickupPoint[], hub: ParcelaLocation | null): Section[] {
   const place = ({ area, address }: PickupPoint) => {
     const { city, place: town } = splitPlace(area);
     return [address?.trim(), town.trim(), city].filter(Boolean).join(", ");
@@ -90,7 +91,8 @@ function contractSections(b: DeliveryBusinessRow, pickups: PickupPoint[]): Secti
             ...(b.contactName ? ([["Contact person", [b.contactName]]] as [string, string[]][]) : []),
             ["Phone", [b.phone]],
             ...(b.email ? ([["Email", [b.email]]] as [string, string[]][]) : []),
-            [pickups.length > 1 ? "Pickup places" : "Pickup place", pickups.map(place)],
+            ...(hub ? ([["Pickup point", [pickupName(hub)]]] as [string, string[]][]) : []),
+            [hub ? "Business address" : pickups.length > 1 ? "Pickup places" : "Pickup place", pickups.map(place)],
             ["How orders reach Parcela", [ORDERS_BY[b.setupType]]],
           ],
         },
@@ -102,7 +104,9 @@ function contractSections(b: DeliveryBusinessRow, pickups: PickupPoint[]): Secti
         {
           bullets: [
             "Receives the Business’s orders in the way shown above",
-            "Collects from the agreed pickup place and delivers to the customer’s address, in the cities Parcela covers",
+            hub
+              ? "Receives the Business’s packed parcels at the Parcela pickup point and delivers them to the customer’s address, in the cities Parcela covers"
+              : "Collects from the agreed pickup place and delivers to the customer’s address, in the cities Parcela covers",
             "Gives every delivery a tracking link and code, and sends updates to the Business and its customer",
           ],
         },
@@ -112,7 +116,12 @@ function contractSections(b: DeliveryBusinessRow, pickups: PickupPoint[]): Secti
       title: "How a Delivery Works",
       blocks: [
         {
-          steps: [
+          steps: hub ? [
+            "The Business packs the order and sends it to Parcela. It gets a tracking code.",
+            "Parcela confirms the price.",
+            "The Business brings the parcel to the Parcela pickup point shown above. **Parcela checks the tracking code and marks the parcel as arrived.**",
+            "A rider takes it to the customer, and the order is marked delivered.",
+          ] : [
             "The order reaches Parcela and gets a tracking code.",
             "Parcela confirms the price and sends the Business a pickup code.",
             "The rider arrives and says the pickup code. **The Business only hands the parcel to a rider who gives the correct code.**",
@@ -145,9 +154,11 @@ function contractSections(b: DeliveryBusinessRow, pickups: PickupPoint[]): Secti
         {
           bullets: [
             "Gives the correct customer name, phone number and address",
-            "Has the parcel packed, sealed and labelled when the rider arrives",
+            hub
+              ? "Brings each parcel to the Parcela pickup point packed, sealed and labelled"
+              : "Has the parcel packed, sealed and labelled when the rider arrives",
             "Tells Parcela before pickup if a parcel is fragile, or worth more than GHS 500",
-            "Tells Parcela when a pickup place or phone number changes",
+            hub ? "Tells Parcela when its address or phone number changes" : "Tells Parcela when a pickup place or phone number changes",
             "Deals with customers on the quality, price and return of its goods",
           ],
         },
@@ -178,7 +189,7 @@ function contractSections(b: DeliveryBusinessRow, pickups: PickupPoint[]): Secti
       title: "Lost or Damaged Parcels",
       blocks: [
         {
-          text: "Parcela is responsible for a parcel from pickup until it is delivered. If it is lost or damaged in that time, Parcela refunds the delivery fee and pays the proven cost of the item, up to **GHS 500** per parcel, unless a higher amount was agreed in writing before pickup.",
+          text: `Parcela is responsible for a parcel from ${hub ? "when it receives it at the Parcela pickup point" : "pickup"} until it is delivered. If it is lost or damaged in that time, Parcela refunds the delivery fee and pays the proven cost of the item, up to **GHS 500** per parcel, unless a higher amount was agreed in writing before pickup.`,
         },
         {
           text: "The Business reports the problem within 48 hours of delivery, or of the expected delivery date, with photos and proof of cost. Parcela replies within 5 working days. Parcela does not pay for damage caused by poor packing, or for items in section 06. These limits do not apply to theft or deliberate damage by Parcela or its riders.",
@@ -205,7 +216,7 @@ function contractSections(b: DeliveryBusinessRow, pickups: PickupPoint[]): Secti
       title: "Ending or Changing This Agreement",
       blocks: [
         {
-          text: "This agreement starts when both parties sign. Either party can end it with 7 days’ written notice, and WhatsApp counts as writing. Orders already picked up are completed, and money owed is paid. Parcela can pause service at once for unpaid fees, fraud or banned items. Other changes must be agreed by both parties in writing.",
+          text: "This agreement starts when the Business sends the “I agree” message shown at the end. Either party can end it with 7 days’ written notice, and WhatsApp counts as writing. Orders already picked up are completed, and money owed is paid. Parcela can pause service at once for unpaid fees, fraud or banned items. Other changes must be agreed by both parties in writing.",
         },
       ],
     },
@@ -241,7 +252,11 @@ export function contractFileName(b: Pick<DeliveryBusinessRow, "name">) {
 export const letterDate = (date: Date) =>
   date.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 
-export function buildBusinessContract(business: DeliveryBusinessRow, date = new Date()): Promise<File> {
+export function buildBusinessContract(
+  business: DeliveryBusinessRow,
+  date = new Date(),
+  locations: ParcelaLocation[] = DEFAULT_LOCATIONS,
+): Promise<File> {
   const name = printable(business.name);
   const pickups = business.pickupPoints?.length
     ? business.pickupPoints
@@ -251,11 +266,13 @@ export function buildBusinessContract(business: DeliveryBusinessRow, date = new 
     strap: ["Pickup & Delivery", "for Businesses"],
     date: letterDate(date),
     intro: `This letter sets out the terms agreed between **Parcela** and **${name}** (the Business) for picking up and delivering the Business’s parcels to its customers.`,
-    sections: contractSections(business, pickups),
-    closing: "By signing below, both parties agree to the terms in this letter.",
-    signers: [
-      { heading: "For Parcela", name: SIGNATORY, role: "For Parcela" },
-      { heading: `For ${name}`, name: "Name: ______________________", role: "For the Business" },
+    sections: contractSections(business, pickups, parcelaPickupFor(business, locations)),
+    agree: [
+      {
+        heading: name,
+        text: `To agree, the Business sends this message to Parcela on WhatsApp, **${WHATSAPP_DISPLAY},** from its own number, **${business.phone}.** The message counts as the Business’s signature.`,
+        message: `I AGREE to the Parcela Delivery Service Agreement of ${letterDate(date)}. Business: ${name}. My full name:`,
+      },
     ],
     maxPages: 3,
     documentTitle: `Delivery Service Agreement – ${name}`,
@@ -392,29 +409,50 @@ function drawLetter(pdf: Pdf, letter: Letter, kit: LetterKit, { SIZE, LINE }: (t
     });
   });
 
-  // The closing line and all the signatures always stay together.
-  const signRow = 62;
-  room(wrap(letter.closing, WIDTH).length * LINE + 62 + signRow * (Math.ceil(letter.signers.length / 2) - 1));
-  y += gap(8);
-  paragraph(letter.closing);
-  y += 7;
-  const column = (WIDTH - 15) / 2;
-  const start = y;
-  letter.signers.forEach(({ heading, name, role }, i) => {
-    const x = LEFT + (i % 2) * (column + 15);
-    const top = start + Math.floor(i / 2) * signRow;
-    ink(8, FOREST, "semi");
-    const title = (pdf.splitTextToSize(heading.toUpperCase(), column * 0.75) as string[]).slice(0, 2);
-    title.forEach((line, l) => kicker(line, x, top + l * 4));
-    rule(x, x + column, top + 17, INK, 0.5);
-    ink(SIZE, INK, true);
-    pdf.text(name, x, top + 23);
-    ink(SIZE, MUTED);
-    pdf.text(role, x, top + 29);
-    rule(x, x + column, top + 42, "#9ca3af", 0.3);
-    ink(SIZE, MUTED);
-    pdf.text("Date", x, top + 47);
-  });
+  // How to agree stays together on one page.
+  const PAD = 5;
+  const boxLines = (message: string) => {
+    ink(SIZE, INK, "semi");
+    return pdf.splitTextToSize(`${message} (type your name)`, WIDTH - PAD * 2) as string[];
+  };
+  const agreeHeight = letter.agree.reduce(
+    (sum, a) =>
+      sum + 6 + wrap(a.text, WIDTH).length * LINE + (a.message ? boxLines(a.message).length * LINE + PAD * 2 + 9 : 0) + gap(5),
+    0,
+  );
+  room(gap(20) + agreeHeight + 18);
+  if (y > TOP) y += gap(6);
+  ink(12, FOREST, true);
+  const last = String(letter.sections.length + 1).padStart(2, "0");
+  pdf.text(last, LEFT, y);
+  const lastX = LEFT + pdf.getTextWidth(last) + 3;
+  ink(12, INK, true);
+  pdf.text("How to Agree: No Signature Needed", lastX, y);
+  y += gap(9);
+  for (const { heading, text, message } of letter.agree) {
+    kicker(heading, LEFT, y);
+    y += 6;
+    paragraph(text);
+    if (message) {
+      const lines = boxLines(message);
+      const height = lines.length * LINE + PAD * 2 + 5;
+      const top = y - 2;
+      pdf.setFillColor("#eef6f4");
+      pdf.roundedRect(LEFT, top, WIDTH, height, 2, 2, "F");
+      ink(SIZE, INK, "semi");
+      lines.forEach((line, l) => pdf.text(line, LEFT + PAD, top + PAD + 3 + l * LINE));
+      ink(8.5, FOREST, "semi");
+      pdf.text("Reading this on a phone? Tap this box to open WhatsApp.", LEFT + PAD, top + height - 3.5);
+      pdf.link(LEFT, top, WIDTH, height, { url: whatsappLink(`${message} `) });
+      y = top + height + 6;
+    }
+    y += gap(3);
+  }
+  kicker("For Parcela", LEFT, y);
+  ink(SIZE, INK, true);
+  pdf.text(SIGNATORY, LEFT, y + 6);
+  ink(SIZE, MUTED);
+  pdf.text("Parcela agrees to these terms by sending this letter.", LEFT, y + 11.5);
 
   letterFooters(pdf, kit);
   pdf.setProperties({ title: letter.documentTitle, author: "Parcela" });

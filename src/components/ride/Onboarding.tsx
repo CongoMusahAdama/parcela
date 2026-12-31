@@ -1075,7 +1075,7 @@ export function StepForm({ step, onDone, onBack }: { step: StepId; onDone: () =>
             <Field label="Guarantor's full name" value={v.gn ?? RIDER.guarantor.name} onChange={set("gn")} />
             <Field label="Their phone number" value={v.gp ?? RIDER.guarantor.phone} onChange={set("gp")} type="tel" inputMode="tel" />
             <Choice label="How do you know them?" options={["Parent", "Brother or sister", "Spouse", "Employer", "Other"]} value={v.rel ?? "Brother or sister"} onChange={set("rel")} />
-            <PhotoSlot label="Signed guarantor form" hint="Get the form from the Parcela office" />
+            <PhotoSlot label="Screenshot of their message" hint="Or a photo of a signed guarantor form" />
             <p className="rounded-2xl bg-amber-400/10 p-3 text-[15px] leading-relaxed text-amber-100">
               Your guarantor agrees to pay back any cash you collect for Parcela and do not hand in.
             </p>
