@@ -30,6 +30,7 @@ import {
 } from './rider-account.schema';
 import { RidersService } from './riders.service';
 import { FIELD_RULES, isGhanaPhone, phoneKey, stillNeeded, STEP_SPEC, RIDER_TERMS_VERSION } from './rider-steps';
+import { missingBikePhotos } from './bike-photos';
 import { findRiderByPhone } from './rider-lookup';
 
 type RiderSource = DeliveryRider & { createdAt?: Date; updatedAt?: Date };
@@ -279,7 +280,7 @@ export class RiderAppService {
       source: rider.source ?? 'admin',
       hasPassword: Boolean(rider.passwordHash),
       mustChangePassword: Boolean(rider.mustChangePassword),
-      steps: rider.steps ?? [],
+      steps: this.openSteps(rider, kinds),
       documents: kinds,
       photo: rider.photo ?? null,
       experience: rider.experience ?? null,
@@ -305,10 +306,17 @@ export class RiderAppService {
       termsAcceptedAt: rider.termsAcceptedAt ? new Date(rider.termsAcceptedAt).toISOString() : null,
       reviewNote: rider.reviewNote ?? null,
       policeDueAt: rider.policeDueAt ? new Date(rider.policeDueAt).toISOString() : null,
+      bikePhotosDueAt: rider.bikePhotosDueAt ? new Date(rider.bikePhotosDueAt).toISOString() : null,
       online: isOnline(rider),
       rating: await this.deliveries.riderRating(rider.phone),
       createdAt: new Date(rider.createdAt ?? Date.now()).toISOString(),
     };
+  }
+
+  /** Someone still applying who did the motorbike step before we asked for photos of the bike does it again. */
+  private openSteps(rider: RiderSource, kinds: string[]) {
+    const steps = rider.steps ?? [];
+    return rider.status === 'applicant' && missingBikePhotos(kinds).length ? steps.filter((s) => s !== 'bike') : steps;
   }
 
   /** Asks the team to switch payouts to a new MoMo number. Nothing changes until they approve. */
@@ -339,6 +347,20 @@ export class RiderAppService {
     // The live selfie becomes the profile photo (on the ID card) when it is small enough.
     if (kind === 'selfie' && image.length <= 280_000) {
       await this.riders.updateOne({ riderId: rider.riderId }, { $set: { photo: image } });
+    }
+    // A rider who joined before sent the last motorbike photo: the team can check them.
+    if (!current && kind.startsWith('bike-') && rider.status !== 'applicant') {
+      const kinds = (await this.docs.find({ riderId: rider.riderId }).lean<RiderDocumentRecord[]>()).map((d) => d.kind);
+      if (!missingBikePhotos(kinds).length) {
+        keepAlive(
+          this.push.sendToAll({
+            title: `Motorbike photos: ${rider.name}`,
+            body: `${rider.code} added all 4 photos. Open Riders to check them.`,
+            url: `/platform/riders?rider=${rider.riderId}`,
+            tag: `bike-${rider.riderId}`,
+          }),
+        ).catch(() => undefined);
+      }
     }
     return { kind, saved: true };
   }
@@ -390,7 +412,9 @@ export class RiderAppService {
 
   async submit(rider: RiderSource) {
     if (rider.status !== 'applicant') return this.me(rider);
-    const missing = RIDER_STEPS.filter((s) => !(rider.steps ?? []).includes(s));
+    const kinds = (await this.docs.find({ riderId: rider.riderId }).lean<RiderDocumentRecord[]>()).map((d) => d.kind);
+    const done = this.openSteps(rider, kinds);
+    const missing = RIDER_STEPS.filter((s) => !done.includes(s));
     if (missing.length) throw new BadRequestException('Finish every step before you send your application.');
     if (rider.termsVersion !== RIDER_TERMS_VERSION) {
       throw new BadRequestException('Read and accept the rider terms before you send your application.');

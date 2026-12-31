@@ -22,6 +22,7 @@ import { DeliveryOrder, DeliveryOrderDocument } from './delivery-order.schema';
 import { RiderWalletEntry, RiderWalletEntryDocument } from './wallet.schema';
 import { PushService } from './push.service';
 import { completedSteps, isGhanaPhone, phoneKey } from './rider-steps';
+import { BIKE_PHOTO_WORKING_DAYS, missingBikePhotos, workingDaysAfter } from './bike-photos';
 import { findRiderByPhone } from './rider-lookup';
 import { openDocument, sealDocument } from '../common/utils/doc-crypto.util';
 
@@ -143,6 +144,63 @@ export class RidersService {
     return rows
       .map((d) => ({ kind: d.kind, image: openDocument(d.image), updatedAt: iso(d.updatedAt) }))
       .filter((d): d is { kind: string; image: string; updatedAt: string } => Boolean(d.image));
+  }
+
+  /**
+   * Asks riders who joined before for the 4 motorbike photos: SMS and app notification,
+   * with 3 working days to do it. Riders already asked are left alone until their time
+   * is up; after that they can be reminded, at most once a day.
+   */
+  async askBikePhotos(actorEmail: string) {
+    const now = new Date();
+    const dayAgo = now.getTime() - 86_400_000;
+    const rows = await this.list();
+    const ask = rows.filter(
+      (r) =>
+        (['pending', 'active', 'paused'].includes(r.status) || (r.status === 'applicant' && r.steps.includes('bike'))) &&
+        missingBikePhotos(r.documents).length > 0 &&
+        (!r.bikePhotosDueAt || new Date(r.bikePhotosDueAt) < now) &&
+        (!r.bikePhotosAskedAt || new Date(r.bikePhotosAskedAt).getTime() < dayAgo),
+    );
+    const reached: string[] = [];
+    const notReached: string[] = [];
+    const askOne = async (r: (typeof ask)[number]) => {
+      const late = Boolean(r.bikePhotosDueAt);
+      const due = r.bikePhotosDueAt ? new Date(r.bikePhotosDueAt) : workingDaysAfter(now, BIKE_PHOTO_WORKING_DAYS);
+      const by = due.toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+      const first = r.name.trim().split(/\s+/)[0];
+      // Saved first, so pressing the button twice doesn't text anyone twice.
+      await this.riders.updateOne({ riderId: r.id }, { $set: { bikePhotosAskedAt: now, bikePhotosDueAt: due } });
+      const [sms, pushed] = await Promise.all([
+        this.sms
+          .sendSms(
+            r.phone,
+            late
+              ? `Parcela: ${first}, your motorbike photos were due on ${by}. Please add them in the rider app today: ${resolvePublicWebUrl()}/ride`
+              : `Parcela: hello ${first}, please add 4 photos of your motorbike (front, back, left and right side) in the rider app by ${by}: ${resolvePublicWebUrl()}/ride`,
+          )
+          .then((ok) => ok && this.sms.enabled)
+          .catch(() => false),
+        this.push
+          .sendToRider(phoneKey(r.phone), {
+            title: late ? 'Your motorbike photos are late' : 'Add photos of your motorbike',
+            body: late ? 'Please add them today.' : `Front, back and both sides. Do it by ${by}.`,
+            url: '/ride',
+            tag: 'bike-photos',
+          })
+          .catch(() => 0),
+      ]);
+      if (sms || pushed > 0) return void reached.push(r.name);
+      notReached.push(r.name);
+      // Nothing arrived, so their time has not started.
+      await this.riders.updateOne(
+        { riderId: r.id },
+        { $set: { bikePhotosAskedAt: r.bikePhotosAskedAt ? new Date(r.bikePhotosAskedAt) : null, bikePhotosDueAt: late ? due : null } },
+      );
+    };
+    for (let i = 0; i < ask.length; i += 5) await Promise.all(ask.slice(i, i + 5).map(askOne));
+    this.logger.log(`Motorbike photos asked from ${reached.length} rider(s) by ${actorEmail}`);
+    return { reached, notReached };
   }
 
   /** Approve, reject, pause, suspend or bring back a rider, and tell them by SMS. */
@@ -299,7 +357,9 @@ export class RidersService {
   private async refreshSteps(riderId: string) {
     const rider = await this.findRaw(riderId);
     const kinds = (await this.docs.find({ riderId }).select('kind').lean<Array<{ kind: string }>>()).map((d) => d.kind);
-    const steps = completedSteps(rider as unknown as Record<string, unknown>, kinds);
+    const now = completedSteps(rider as unknown as Record<string, unknown>, kinds);
+    // Once an application is sent, a step added later (like motorbike photos) doesn't reopen it.
+    const steps = rider.status === 'applicant' ? now : RIDER_STEPS.filter((s) => now.includes(s) || (rider.steps ?? []).includes(s));
     const set: Record<string, unknown> = { steps };
     if (rider.status === 'applicant' && rider.source === 'admin' && steps.length === RIDER_STEPS.length) {
       set.status = 'pending';
@@ -423,6 +483,8 @@ export class RidersService {
       reviewedBy: row.reviewedBy ?? null,
       reviewNote: row.reviewNote ?? null,
       policeDueAt: row.policeDueAt ? iso(row.policeDueAt) : null,
+      bikePhotosAskedAt: row.bikePhotosAskedAt ? iso(row.bikePhotosAskedAt) : null,
+      bikePhotosDueAt: row.bikePhotosDueAt ? iso(row.bikePhotosDueAt) : null,
       createdAt: iso(row.createdAt),
       updatedAt: iso(row.updatedAt),
     };

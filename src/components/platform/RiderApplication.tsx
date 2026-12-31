@@ -4,13 +4,14 @@ import { useEffect, useState } from "react";
 import { Check, Circle, Loader2, X } from "lucide-react";
 import { riderDocumentsApi, type DeliveryRiderRow, type RiderDocument } from "@/lib/platform-api";
 import { formatPlatformWhen } from "@/lib/platform-demo";
+import { BIKE_PHOTOS } from "@/lib/bike-photos";
 import { cn } from "@/lib/utils";
 
 const STEPS: { id: string; label: string }[] = [
   { id: "details", label: "Basic details" },
   { id: "ghana-card", label: "Ghana Card" },
   { id: "licence", label: "Riding licence" },
-  { id: "bike", label: "Motorbike papers" },
+  { id: "bike", label: "Motorbike" },
   { id: "momo", label: "MoMo number" },
   { id: "guarantor", label: "Guarantor" },
   { id: "face", label: "Face photo" },
@@ -24,6 +25,7 @@ const DOC_LABEL: Record<string, string> = {
   "bike-registration": "Bike registration",
   insurance: "Insurance",
   roadworthy: "Roadworthy",
+  ...Object.fromEntries(BIKE_PHOTOS.map((p) => [p.kind, `Motorbike (${p.label.toLowerCase()})`])),
   ppe: "Helmet and vest",
   "guarantor-card": "Guarantor's Ghana Card",
   "guarantor-form": "Guarantor's agreement",

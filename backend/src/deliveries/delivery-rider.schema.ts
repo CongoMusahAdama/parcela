@@ -174,6 +174,13 @@ export class DeliveryRider {
   @Prop()
   policeDueAt?: Date;
 
+  /** When we asked for the 4 motorbike photos, and the day they must be in by. */
+  @Prop()
+  bikePhotosAskedAt?: Date;
+
+  @Prop()
+  bikePhotosDueAt?: Date;
+
   /** The rider switched on "Go online" in the app: ready for orders. */
   @Prop()
   online?: boolean;

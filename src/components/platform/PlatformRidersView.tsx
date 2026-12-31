@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Bike,
+  Camera,
   Eye,
   FileSignature,
   IdCard,
@@ -37,6 +38,7 @@ import {
   decideRiderMomoApi,
   sendRiderLoginApi,
   saveRiderDocumentApi,
+  askBikePhotosApi,
   deleteRiderApi,
 } from "@/lib/platform-api";
 import { RiderFormModal, type RiderFormResult } from "@/components/platform/AdminRiderForm";
@@ -46,6 +48,7 @@ import { RiderApplication } from "@/components/platform/RiderApplication";
 import { RiderWalletPanel } from "@/components/platform/RiderWalletPanel";
 import { formatPlatformWhen } from "@/lib/platform-demo";
 import { showConfirmDialog, showNotePrompt, showSuccessAlert, showValidationAlert } from "@/lib/sweetalert";
+import { bikePhotosDay, missingBikePhotos } from "@/lib/bike-photos";
 import { cn } from "@/lib/utils";
 
 const TABLE_HEAD_BG = "linear-gradient(135deg, #12324a 0%, #1b4d66 55%, #1f7a6c 100%)";
@@ -83,6 +86,18 @@ const waNumber = (p: string) => {
   const d = p.replace(/\D/g, "");
   return d.startsWith("0") ? `233${d.slice(1)}` : d;
 };
+
+const DAY_MS = 86_400_000;
+/** Riders who joined (or finished the motorbike step) but have not added all 4 motorbike photos. */
+const needsBikePhotos = (r: DeliveryRiderRow) =>
+  (["pending", "active", "paused"].includes(r.status) || (r.status === "applicant" && (r.steps ?? []).includes("bike"))) &&
+  missingBikePhotos(r.documents).length > 0;
+const bikePhotosLate = (r: DeliveryRiderRow) => Boolean(r.bikePhotosDueAt && new Date(r.bikePhotosDueAt) < new Date());
+/** Not asked yet, or their time is up and nobody reminded them today. Same rule as the server. */
+const canAskBikePhotos = (r: DeliveryRiderRow) =>
+  needsBikePhotos(r) &&
+  (!r.bikePhotosDueAt || bikePhotosLate(r)) &&
+  (!r.bikePhotosAskedAt || Date.now() - new Date(r.bikePhotosAskedAt).getTime() > DAY_MS);
 
 type RiderStats = { done: number; active: number; week: number; owed: number; earned: number; recent: DeliveryOrderRow[]; stars: number | null; rated: DeliveryOrderRow[] };
 const EMPTY_STATS: RiderStats = { done: 0, active: 0, week: 0, owed: 0, earned: 0, recent: [], stars: null, rated: [] };
@@ -150,7 +165,7 @@ function ProfileModal({
   const meta = STATUS_META[rider.status] ?? STATUS_META.applicant;
   const [checked, setChecked] = useState(false);
   const canApprove = rider.status === "pending" || rider.status === "applicant";
-  const isApplication = rider.source === "signup" || ["applicant", "pending", "rejected"].includes(rider.status);
+  const isApplication = rider.source === "signup" || ["applicant", "pending", "rejected"].includes(rider.status) || (rider.documents ?? []).length > 0;
   const btn = "font-display inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold disabled:opacity-60";
   const good = cn(btn, "border-emerald-600 bg-emerald-600 text-white hover:bg-emerald-700");
   const bad = cn(btn, "border-rose-200 bg-white text-rose-700 hover:bg-rose-50");
@@ -266,6 +281,16 @@ function ProfileModal({
           <FileSignature className="size-3.5" /> View agreement
         </button>
       </p>
+      {needsBikePhotos(rider) && (
+        <p className="font-body mb-4 rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900 ring-1 ring-amber-200">
+          <b className="font-display">Motorbike photos:</b> missing {missingBikePhotos(rider.documents).map((p) => p.label.toLowerCase()).join(", ")}.{" "}
+          {!rider.bikePhotosDueAt
+            ? "Not asked yet."
+            : bikePhotosLate(rider)
+              ? `Late. They were due on ${bikePhotosDay(rider.bikePhotosDueAt)}.`
+              : `Asked. Due by ${bikePhotosDay(rider.bikePhotosDueAt)}.`}
+        </p>
+      )}
       {canApprove && (
         <label className="font-body mb-4 flex cursor-pointer items-start gap-2.5 rounded-xl bg-emerald-50 px-3 py-2.5 text-xs text-emerald-950 ring-1 ring-emerald-200">
           <input type="checkbox" checked={checked} onChange={(e) => setChecked(e.target.checked)} className="mt-0.5 size-4 shrink-0 accent-emerald-600" />
@@ -449,6 +474,7 @@ export function PlatformRidersView() {
   const [viewId, setViewId] = useState<string | null>(null);
   const [editing, setEditing] = useState<DeliveryRiderRow | "new" | null>(null);
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [asking, setAsking] = useState(false);
   const [printing, setPrinting] = useState<DeliveryRiderRow[]>([]);
   /** The rider agreement on screen: a rider's own, or a blank one. */
   const [agreementFor, setAgreementFor] = useState<DeliveryRiderRow | "blank" | null>(null);
@@ -582,7 +608,7 @@ export function PlatformRidersView() {
           text:
             row.status === "pending"
               ? "Everything is in. Review their application and approve them when training is done."
-              : `${(row.steps ?? []).length} of 8 steps done. ${sms === false ? "SMS is off, so give them their login yourself." : "We texted their login; they finish the rest in the rider app."}`,
+              : `${(row.steps ?? []).length} of 7 steps done. ${sms === false ? "SMS is off, so give them their login yourself." : "We texted their login; they finish the rest in the rider app."}`,
         });
       }
     } catch (err) {
@@ -745,6 +771,33 @@ export function PlatformRidersView() {
     }
   }
 
+  /** One button: SMS and app notification to every rider who still has to add their motorbike photos. */
+  async function askBikePhotos() {
+    const names = toAsk.map((r) => r.name).join(", ");
+    const ok = await showConfirmDialog({
+      title: `Ask ${toAsk.length} rider${toAsk.length === 1 ? "" : "s"} for motorbike photos?`,
+      text: `${names}. They get an SMS and an app notification, with 3 working days to add the photos. Riders who are already late get a reminder.`,
+      confirmText: "Send now",
+    });
+    if (!ok) return;
+    if (sample) return;
+    setAsking(true);
+    try {
+      const { reached, notReached } = await askBikePhotosApi();
+      await load();
+      if (notReached.length)
+        await showValidationAlert({ title: "Some riders did not get it", text: `Call or WhatsApp: ${notReached.join(", ")}. Sent to ${reached.length}.` });
+      else await showSuccessAlert({ title: `Sent to ${reached.length} rider${reached.length === 1 ? "" : "s"}`, text: "We'll alert you when each one has added all 4 photos." });
+    } catch (err) {
+      await showValidationAlert({ title: "Could not send", text: err instanceof Error ? err.message : "Try again." });
+    } finally {
+      setAsking(false);
+    }
+  }
+
+  const noBikePhotos = rows.filter(needsBikePhotos);
+  const toAsk = noBikePhotos.filter(canAskBikePhotos);
+  const lateBikePhotos = noBikePhotos.filter(bikePhotosLate);
   const activeRows = rows.filter((r) => r.status === "active");
   const pendingCount = rows.filter((r) => r.status === "pending").length;
 
@@ -823,6 +876,34 @@ export function PlatformRidersView() {
           </span>
           <span className="font-display shrink-0 rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-bold text-white">Review</span>
         </button>
+      )}
+
+      {noBikePhotos.length > 0 && (
+        <div className="flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <span className="font-body flex items-start gap-2.5 text-sm text-amber-950">
+            <Camera className="mt-0.5 size-4 shrink-0" />
+            <span>
+              <b className="font-display">
+                {noBikePhotos.length} rider{noBikePhotos.length === 1 ? " has" : "s have"} not added motorbike photos.
+              </b>{" "}
+              {lateBikePhotos.length > 0
+                ? `Late: ${lateBikePhotos.map((r) => r.name).join(", ")}.`
+                : toAsk.length > 0
+                  ? "Ask them by SMS and app notification. They get 3 working days."
+                  : "We have asked them. Waiting for the photos."}
+            </span>
+          </span>
+          {toAsk.length > 0 && (
+            <button
+              type="button"
+              disabled={asking}
+              onClick={() => void askBikePhotos()}
+              className="font-display inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-amber-600 px-3 py-2 text-xs font-bold text-white disabled:opacity-60"
+            >
+              {asking && <Loader2 className="size-3.5 animate-spin" />} Ask {toAsk.length} rider{toAsk.length === 1 ? "" : "s"}
+            </button>
+          )}
+        </div>
       )}
 
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">

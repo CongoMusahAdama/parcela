@@ -766,6 +766,12 @@ export class PlatformRidersController {
     return this.riders.documents(id, req.platform.admin.email);
   }
 
+  /** Ask riders who joined before for photos of their motorbike. */
+  @Post('bike-photos/ask')
+  askBikePhotos(@Req() req: PlatformRequest) {
+    return this.riders.askBikePhotos(req.platform.admin.email);
+  }
+
   @Post(':id/review')
   review(@Param('id') id: string, @Body() dto: RiderReviewDto, @Req() req: PlatformRequest) {
     return this.riders.review(id, dto.decision, dto.note, req.platform.admin.email);

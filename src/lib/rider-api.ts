@@ -61,6 +61,8 @@ export type RiderMe = {
   termsAcceptedAt?: string | null;
   reviewNote: string | null;
   policeDueAt: string | null;
+  /** The day the motorbike photos must be in by, when we asked for them. */
+  bikePhotosDueAt?: string | null;
   /** Switched on with Go online on the home screen. */
   online?: boolean;
   /** Stars from customers. */

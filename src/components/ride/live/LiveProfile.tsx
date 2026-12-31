@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toPng } from "html-to-image";
-import { ArrowLeft, ChevronRight, Download, FileText, Loader2, LogOut, MessageCircle, Moon, Phone, Smartphone, Star, Sun, Tag, UserRound, Wallet } from "lucide-react";
+import { ArrowLeft, Bike, ChevronRight, Download, FileText, Loader2, LogOut, MessageCircle, Moon, Phone, Smartphone, Star, Sun, Tag, UserRound, Wallet } from "lucide-react";
 import { RiderCardBack, RiderCardFront } from "@/components/platform/RiderIdCard";
 import { WHATSAPP_DISPLAY, WHATSAPP_NUMBER, whatsappLink } from "@/components/ride/support";
 import { getTheme, setTheme, type RideTheme } from "@/components/ride/theme";
@@ -10,7 +10,9 @@ import type { DeliveryRiderRow } from "@/lib/platform-api";
 import { RIDER_LABELS_PDF } from "@/lib/empty-labels";
 import { riderApi, type RiderMe } from "@/lib/rider-api";
 import { cn } from "@/lib/utils";
+import { missingBikePhotos } from "@/lib/bike-photos";
 import { AgreementPanel } from "./AgreementPanel";
+import { BikePhotosPanel } from "./LiveSteps";
 
 const NETWORKS = [
   { value: "MTN", label: "MTN MoMo" },
@@ -268,7 +270,7 @@ function MomoChange({ me, onSaved }: { me: RiderMe; onSaved: (m: RiderMe) => voi
   );
 }
 
-export type ProfilePage = "main" | "card" | "momo" | "agreement" | "labels";
+export type ProfilePage = "main" | "card" | "momo" | "agreement" | "labels" | "bike";
 
 export function LiveProfile({
   me,
@@ -291,7 +293,7 @@ export function LiveProfile({
     .join("")
     .slice(0, 2);
 
-  const title = page === "card" ? "My ID card" : page === "momo" ? "MoMo number" : page === "agreement" ? "My agreement" : page === "labels" ? "Empty labels" : "Profile";
+  const title = page === "card" ? "My ID card" : page === "momo" ? "MoMo number" : page === "agreement" ? "My agreement" : page === "labels" ? "Empty labels" : page === "bike" ? "Motorbike photos" : "Profile";
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-r-app text-r-fg">
@@ -313,6 +315,7 @@ export function LiveProfile({
 
         {page === "agreement" && <AgreementPanel me={me} />}
         {page === "labels" && <LabelsPanel />}
+        {page === "bike" && <BikePhotosPanel me={me} onMe={onMe} />}
 
         {page === "main" && (
           <>
@@ -350,6 +353,12 @@ export function LiveProfile({
             <Group title="Account">
               <Row first icon={<UserRound className="size-4" />} label="My ID card" value="View and download" onClick={() => setPage("card")} />
               <Row icon={<FileText className="size-4" />} label="My agreement" value="Read and download" onClick={() => setPage("agreement")} />
+              <Row
+                icon={<Bike className="size-4" />}
+                label="Motorbike photos"
+                value={missingBikePhotos(me.documents).length ? `${missingBikePhotos(me.documents).length} of 4 left to add` : "All 4 added"}
+                onClick={() => setPage("bike")}
+              />
               <Row icon={<Tag className="size-4" />} label="Empty labels" value="Download and print" onClick={() => setPage("labels")} />
               <Row
                 icon={<Wallet className="size-4" />}

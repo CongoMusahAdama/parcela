@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import dynamic from "next/dynamic";
 import {
+  Camera,
   AlertTriangle,
   Banknote,
   BellRing,
@@ -37,6 +38,7 @@ import { locate } from "@/components/ride/places";
 import { announce, metresBetween, type LatLng, type Route } from "@/components/ride/route";
 import { whatsappLink } from "@/components/ride/support";
 import { riderApi, type RiderJob, type RiderMe, type RiderOffer, type RiderWallet } from "@/lib/rider-api";
+import { bikePhotosDay, missingBikePhotos } from "@/lib/bike-photos";
 import { cn } from "@/lib/utils";
 import { agreementSeen } from "./AgreementPanel";
 import { LiveNavigate } from "./LiveNavigate";
@@ -1044,6 +1046,7 @@ export function LiveJobs({ me, onLogOut, onMe }: { me: RiderMe; onLogOut: () => 
   const cashLimit = wallet?.cashLimit ?? 500;
   const over = Boolean(wallet?.overCashLimit);
   const due = papersDue(me);
+  const bikeLeft = missingBikePhotos(me.documents).length;
   const canGoOnline = me.status === "active";
   const goHome = () => setTab("home");
   // Newly approved riders (and everyone after the terms change) are pointed to their agreement once.
@@ -1189,6 +1192,30 @@ export function LiveJobs({ me, onLogOut, onMe }: { me: RiderMe; onLogOut: () => 
           />
         </label>
 
+        {bikeLeft > 0 && (
+          <button
+            type="button"
+            onClick={() => {
+              setProfilePage("bike");
+              setTab("me");
+            }}
+            className="mt-3 flex w-full items-center gap-3 rounded-[22px] bg-amber-400/10 p-4 text-left ring-1 ring-amber-400/50"
+          >
+            <Camera className="size-6 shrink-0 text-amber-300" />
+            <span className="min-w-0 flex-1">
+              <span className="block text-[15px] font-semibold">Add photos of your motorbike</span>
+              <span className="block text-[13px] text-r-fg/60">
+                {bikeLeft} of 4 left.{" "}
+                {me.bikePhotosDueAt
+                  ? new Date(me.bikePhotosDueAt) < new Date()
+                    ? "They are late. Please add them today."
+                    : `Do it by ${bikePhotosDay(me.bikePhotosDueAt)}.`
+                  : "Front, back and both sides."}
+              </span>
+            </span>
+            <ChevronRight className="size-5 text-r-fg/40" />
+          </button>
+        )}
         {newAgreement && (
           <button
             type="button"

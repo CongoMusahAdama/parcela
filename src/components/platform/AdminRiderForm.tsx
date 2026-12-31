@@ -9,6 +9,7 @@ import { resizePhoto } from "@/lib/rider-card";
 import { shrinkDocument } from "@/lib/rider-api";
 import { showValidationAlert } from "@/lib/sweetalert";
 import { DateInput } from "@/components/ui/DateInput";
+import { BIKE_PHOTOS } from "@/lib/bike-photos";
 import { cn } from "@/lib/utils";
 
 /** Same questions as the rider app, in the same order. */
@@ -64,13 +65,14 @@ const STEPS: { id: StepId; title: string; hint: string; fields: (keyof Fields)[]
   },
   {
     id: "bike",
-    title: "Motorbike papers",
-    hint: "Registration, insurance and roadworthy.",
+    title: "Motorbike",
+    hint: "Registration, insurance, roadworthy and 4 photos of the motorbike.",
     fields: ["bikePlate", "insuranceExpiry", "roadworthyExpiry"],
     docs: [
       { kind: "bike-registration", label: "Registration" },
       { kind: "insurance", label: "Insurance" },
       { kind: "roadworthy", label: "Roadworthy" },
+      ...BIKE_PHOTOS.map((p) => ({ kind: p.kind, label: `Motorbike: ${p.label.toLowerCase()}` })),
     ],
   },
   { id: "momo", title: "MoMo number", hint: "Registered in the rider's own name. Earnings go here.", fields: ["momoNetwork", "momoNumber"], docs: [] },

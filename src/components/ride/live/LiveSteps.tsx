@@ -9,6 +9,7 @@ import { BigButton, Field, Screen } from "@/components/ride/ui";
 import { riderApi, shrinkDocument, type RiderMe } from "@/lib/rider-api";
 import { resizePhoto } from "@/lib/rider-card";
 import { choosePhoto } from "@/components/ride/confirm";
+import { BIKE_PHOTOS, bikePhotosDay, missingBikePhotos } from "@/lib/bike-photos";
 import { cn } from "@/lib/utils";
 import { askGuarantorLink, guarantorMessage } from "@/lib/guarantor-message";
 import { WHATSAPP_DISPLAY } from "@/lib/landing-contact";
@@ -95,6 +96,41 @@ function LivePhoto({
   );
 }
 
+const BIKE_PHOTO_HINT = "Use good light and show the whole motorbike. The number plate must be easy to read in the back photo.";
+
+/** Motorbike photos for riders who already joined. Each one is saved as soon as it is taken. */
+export function BikePhotosPanel({ me, onMe }: { me: RiderMe; onMe: (m: RiderMe) => void }) {
+  const missing = missingBikePhotos(me.documents);
+  const late = Boolean(me.bikePhotosDueAt && new Date(me.bikePhotosDueAt) < new Date());
+  return (
+    <div className="mt-4">
+      {missing.length === 0 ? (
+        <p className="flex items-center gap-2 rounded-2xl bg-leaf/10 p-3 text-[15px] font-semibold text-leaf">
+          <CheckCircle2 className="size-5 shrink-0" /> All 4 photos are in. Thank you!
+        </p>
+      ) : (
+        <p className="rounded-2xl bg-amber-400/10 p-3 text-[15px] text-amber-100">
+          {missing.length} photo{missing.length === 1 ? "" : "s"} left to add
+          {me.bikePhotosDueAt ? (late ? `. They were due on ${bikePhotosDay(me.bikePhotosDueAt)}.` : `. Add ${missing.length === 1 ? "it" : "them"} by ${bikePhotosDay(me.bikePhotosDueAt)}.`) : "."}
+        </p>
+      )}
+      <p className="my-4 text-[14px] leading-relaxed text-r-fg/65">{BIKE_PHOTO_HINT}</p>
+      <div className="grid grid-cols-2 gap-3">
+        {BIKE_PHOTOS.map((p) => (
+          <LivePhoto
+            key={p.kind}
+            kind={p.kind}
+            label={p.label}
+            compact
+            uploaded={me.documents.includes(p.kind)}
+            onUploaded={() => void riderApi.me().then(onMe).catch(() => undefined)}
+          />
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function Pick({ label, options, value, onChange }: { label: string; options: { value: string; label: string }[]; value: string; onChange: (v: string) => void }) {
   return (
     <fieldset>
@@ -123,7 +159,7 @@ const INTRO: Record<string, string> = {
   details: "Check your details. Add your date of birth as it is on your Ghana Card.",
   "ghana-card": "Your card number and a photo of each side.",
   licence: "Your DVLA licence must cover motorbikes (Class A).",
-  bike: "We need the papers for the motorbike you will deliver with.",
+  bike: "We need the papers and 4 photos of the motorbike you will deliver with.",
   momo: "Your earnings are paid only to this number, and it must be registered in your own name.",
   guarantor: "Someone who knows you well and agrees to vouch for you. We will call them.",
 };
@@ -132,7 +168,7 @@ const TITLE: Record<string, string> = {
   details: "Your details",
   "ghana-card": "Ghana Card",
   licence: "Riding licence",
-  bike: "Motorbike papers",
+  bike: "Motorbike",
   momo: "MoMo number",
   guarantor: "Guarantor",
 };
@@ -317,6 +353,15 @@ export function LiveStepForm({
             <Field label="Insurance expiry date" value={v.insuranceExpiry} onChange={set("insuranceExpiry")} type="date" />
             {photo("roadworthy", "Roadworthy certificate")}
             <Field label="Roadworthy expiry date" value={v.roadworthyExpiry} onChange={set("roadworthyExpiry")} type="date" />
+            <div>
+              <p className="text-sm font-semibold text-r-fg/80">Photos of your motorbike</p>
+              <p className="mb-3 mt-1 text-[14px] text-r-fg/60">{BIKE_PHOTO_HINT}</p>
+              <div className="grid grid-cols-2 gap-3">
+                {BIKE_PHOTOS.map((p) => (
+                  <div key={p.kind}>{photo(p.kind, p.label, undefined, true)}</div>
+                ))}
+              </div>
+            </div>
           </>
         )}
         {step === "momo" && (

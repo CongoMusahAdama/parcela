@@ -164,7 +164,7 @@ export const SIGNUP_STEPS: { id: StepId; label: string; detail: string }[] = [
   { id: "details", label: "Your details", detail: "Name, date of birth, area, riding experience" },
   { id: "ghana-card", label: "Ghana Card", detail: "Front, back and card number" },
   { id: "licence", label: "Riding licence", detail: "Class A, with expiry date" },
-  { id: "bike", label: "Motorbike papers", detail: "Registration, insurance, roadworthy, plate" },
+  { id: "bike", label: "Motorbike", detail: "Papers, number plate and 4 photos" },
   { id: "momo", label: "MoMo number", detail: "Must be in your own name" },
   { id: "guarantor", label: "Guarantor", detail: "Someone who vouches for you" },
   { id: "face", label: "Face check", detail: "A quick live selfie" },

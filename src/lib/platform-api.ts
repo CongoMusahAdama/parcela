@@ -762,6 +762,8 @@ export type DeliveryRiderRow = {
   reviewedBy?: string | null;
   reviewNote?: string | null;
   policeDueAt?: string | null;
+  bikePhotosAskedAt?: string | null;
+  bikePhotosDueAt?: string | null;
   createdAt: string;
   updatedAt: string;
 };
@@ -785,6 +787,11 @@ export async function reviewRiderApi(
     method: "POST",
     body: JSON.stringify(note ? { decision, note } : { decision }),
   });
+}
+
+/** SMS and app notification to riders who have not added their motorbike photos. */
+export async function askBikePhotosApi(): Promise<{ reached: string[]; notReached: string[] }> {
+  return apiFetch("/platform/riders/bike-photos/ask", { method: "POST" });
 }
 
 /** Save a document photo the team collected in person. Returns the rider with steps worked out again. */

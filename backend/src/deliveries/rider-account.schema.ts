@@ -14,6 +14,10 @@ export const RIDER_DOC_KINDS = [
   'guarantor-form',
   'selfie',
   'police',
+  'bike-front',
+  'bike-back',
+  'bike-left',
+  'bike-right',
 ] as const;
 export type RiderDocKind = (typeof RIDER_DOC_KINDS)[number];
 

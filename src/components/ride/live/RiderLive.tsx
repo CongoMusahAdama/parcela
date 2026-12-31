@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { Clock, Loader2, MessageCircle, PauseCircle, Phone, ShieldAlert, XCircle } from "lucide-react";
+import { ArrowLeft, Camera, Clock, Loader2, MessageCircle, PauseCircle, Phone, ShieldAlert, XCircle } from "lucide-react";
 import { ApplicantHome, CodeStep, Login, NewPassword, PhoneStep, ThankYou, Welcome } from "@/components/ride/Onboarding";
 import { RIDER_SUPPORT, WHATSAPP_NUMBER, whatsappLink } from "@/components/ride/support";
 import { BigButton } from "@/components/ride/ui";
@@ -9,9 +9,10 @@ import { SIGNUP_STEPS, type StepId } from "@/components/ride/mock";
 import { ApiError } from "@/lib/api-client";
 import { riderApi, riderToken, type RiderMe, type Session } from "@/lib/rider-api";
 import { LiveJobs } from "./LiveJobs";
-import { LiveFace, LiveStepForm } from "./LiveSteps";
+import { BikePhotosPanel, LiveFace, LiveStepForm } from "./LiveSteps";
 import { LiveTerms } from "./LiveTerms";
 import { confirmRide } from "@/components/ride/confirm";
+import { missingBikePhotos } from "@/lib/bike-photos";
 import { RIDER_TERMS_VERSION } from "@/lib/rider-terms";
 
 type View =
@@ -24,7 +25,8 @@ type View =
   | { at: "thanks" }
   | { at: "home" }
   | { at: "step"; step: string }
-  | { at: "face" };
+  | { at: "face" }
+  | { at: "bike" };
 
 const message = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong. Try again.");
 
@@ -44,6 +46,7 @@ function StatusScreen({
   me,
   onLogOut,
   onRefresh,
+  onBike,
 }: {
   icon: typeof Clock;
   tone: string;
@@ -53,6 +56,8 @@ function StatusScreen({
   me: RiderMe;
   onLogOut: () => void;
   onRefresh: () => void;
+  /** Shown while the motorbike photos are missing. */
+  onBike?: () => void;
 }) {
   const help = whatsappLink(`Hello Parcela, I'm ${me.name} (${me.phone}). I'm asking about my rider account.`);
   return (
@@ -72,6 +77,11 @@ function StatusScreen({
         <p className="mt-6 text-[13px] text-r-fg/45">{RIDER_SUPPORT.map((n) => n.display).join(" · ")}</p>
       </div>
       <div className="space-y-2">
+        {onBike && missingBikePhotos(me.documents).length > 0 && (
+          <BigButton onClick={onBike}>
+            <Camera className="size-5" /> Add photos of your motorbike
+          </BigButton>
+        )}
         <div className="grid grid-cols-2 gap-2">
           <a href={help} target="_blank" rel="noopener noreferrer" className="flex h-12 items-center justify-center gap-2 rounded-2xl bg-leaf/15 text-[15px] font-semibold text-leaf">
             <MessageCircle className="size-5" /> WhatsApp
@@ -254,6 +264,24 @@ export function RiderLive() {
       />
     );
 
+  if (view.at === "bike")
+    return (
+      <div className="h-full overflow-y-auto bg-r-app px-4 pb-10 pt-[max(0.9rem,env(safe-area-inset-top))] text-r-fg">
+        <header className="relative flex h-11 items-center justify-center">
+          <button
+            type="button"
+            onClick={() => setView({ at: "home" })}
+            aria-label="Back"
+            className="absolute left-0 flex size-10 items-center justify-center rounded-full bg-r-card ring-1 ring-white/[0.07]"
+          >
+            <ArrowLeft className="size-[18px]" />
+          </button>
+          <h1 className="text-[17px] font-semibold">Motorbike photos</h1>
+        </header>
+        <BikePhotosPanel me={me} onMe={setMe} />
+      </div>
+    );
+
   // Home depends on where the rider is in the process.
   const status = me.status;
   if (status === "applicant") {
@@ -293,6 +321,7 @@ export function RiderLive() {
         me={me}
         onLogOut={logOut}
         onRefresh={refresh}
+        onBike={() => setView({ at: "bike" })}
       />
     );
   if (status === "rejected")
@@ -319,6 +348,7 @@ export function RiderLive() {
         me={me}
         onLogOut={logOut}
         onRefresh={refresh}
+        onBike={() => setView({ at: "bike" })}
       />
     );
   return <LiveJobs me={me} onLogOut={logOut} onMe={setMe} />;

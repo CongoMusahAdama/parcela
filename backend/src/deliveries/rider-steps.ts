@@ -1,4 +1,5 @@
 import type { RiderDocKind } from './rider-account.schema';
+import { BIKE_PHOTOS } from './bike-photos';
 import { RIDER_STEPS, type RiderStep } from './delivery-rider.schema';
 
 /** The rider terms riders must accept. Keep in step with src/lib/rider-terms.ts. */
@@ -22,7 +23,7 @@ export const STEP_SPEC: Record<RiderStep, { fields: string[]; optional?: string[
   details: { fields: [], optional: ['dateOfBirth', 'area'], docs: [] },
   'ghana-card': { fields: ['ghanaCard'], docs: ['ghana-card-front', 'ghana-card-back'] },
   licence: { fields: ['licenceNumber', 'licenceExpiry'], docs: ['licence'] },
-  bike: { fields: ['bikePlate', 'insuranceExpiry', 'roadworthyExpiry'], optional: ['bikeModel'], docs: ['bike-registration', 'insurance', 'roadworthy'] },
+  bike: { fields: ['bikePlate', 'insuranceExpiry', 'roadworthyExpiry'], optional: ['bikeModel'], docs: ['bike-registration', 'insurance', 'roadworthy', ...BIKE_PHOTOS] },
   momo: { fields: ['momoNetwork', 'momoNumber'], docs: [] },
   guarantor: { fields: ['guarantorName', 'guarantorPhone', 'guarantorRelation'], docs: ['guarantor-form'] },
   face: { fields: [], docs: ['selfie'] },
@@ -59,6 +60,10 @@ export const MISSING_LABEL: Record<string, string> = {
   'bike-registration': 'photo of the registration document',
   insurance: 'photo of the insurance certificate',
   roadworthy: 'photo of the roadworthy certificate',
+  'bike-front': 'photo of the front of your motorbike',
+  'bike-back': 'photo of the back of your motorbike',
+  'bike-left': 'photo of the left side of your motorbike',
+  'bike-right': 'photo of the right side of your motorbike',
   'guarantor-form': 'screenshot of your guarantor’s I AGREE message',
   selfie: 'face photo',
 };
