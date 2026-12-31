@@ -4,7 +4,7 @@
  * Keep it in step with RIDER_TERMS_VERSION in backend/src/deliveries/rider-steps.ts.
  */
 export const RIDER_TERMS_VERSION = "2027-01-01";
-export const RIDER_TERMS_DATE = "31 December 2026";
+export const RIDER_TERMS_DATE = "1 January 2027";
 
 export type TermsSection = { title: string; points: string[] };
 
