@@ -21,6 +21,7 @@ import {
   RiderPayoutDto,
   SetPriceDto,
   SetGoodsDto,
+  SetPayChoiceDto,
   ShopOrderDto,
   TeamOrderDto,
   UpdateDeliveryStatusDto,
@@ -281,6 +282,13 @@ export class PlatformDeliveriesController {
   async setGoods(@Param('id') id: string, @Body() dto: SetGoodsDto, @Req() req: PlatformRequest) {
     const row = await this.deliveries.setGoods(id, dto.goodsAmount, req.platform.admin.email);
     await this.note(req, 'Goods price set', `${row.reference}: GHS ${dto.goodsAmount}`);
+    return row;
+  }
+
+  @Patch(':id/pay-choice')
+  async setPayChoice(@Param('id') id: string, @Body() dto: SetPayChoiceDto, @Req() req: PlatformRequest) {
+    const row = await this.deliveries.setPayChoice(id, dto.payChoice, req.platform.admin.email);
+    await this.note(req, 'Payment choice changed', `${row.reference}: ${dto.payChoice === 'on-delivery' ? 'rider collects the money' : 'customer pays online'}`);
     return row;
   }
 

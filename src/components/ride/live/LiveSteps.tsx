@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { ArrowLeft, Camera, CheckCircle2, Loader2, Lock, RotateCcw, ScanFace } from "lucide-react";
+import { ArrowLeft, Camera, Check, CheckCircle2, Copy, Loader2, Lock, MessageCircle, RotateCcw, ScanFace } from "lucide-react";
 import { CAMERA_HELP, CameraView, useFrontCamera } from "@/components/ride/face-camera";
 import { PrivacyNote } from "@/components/ride/Onboarding";
 import { AREAS } from "@/components/home/PricingSection";
@@ -10,7 +10,7 @@ import { riderApi, shrinkDocument, type RiderMe } from "@/lib/rider-api";
 import { resizePhoto } from "@/lib/rider-card";
 import { choosePhoto } from "@/components/ride/confirm";
 import { cn } from "@/lib/utils";
-import { guarantorMessage } from "@/lib/guarantor-message";
+import { askGuarantorLink, guarantorMessage } from "@/lib/guarantor-message";
 import { WHATSAPP_DISPLAY } from "@/lib/landing-contact";
 
 const errorText = (e: unknown) => (e instanceof Error ? e.message : "Something went wrong. Try again.");
@@ -137,6 +137,61 @@ const TITLE: Record<string, string> = {
   guarantor: "Guarantor",
 };
 
+const GUARANTOR_FIELDS = ["guarantorName", "guarantorPhone", "guarantorRelation"];
+const draftKey = (id: string) => `parcela-guarantor-draft:${id}`;
+
+/** Phones may restart the app while the rider is in WhatsApp: what they typed is kept. */
+function keepDraft(id: string, v: Record<string, string>) {
+  try {
+    window.localStorage.setItem(draftKey(id), JSON.stringify(Object.fromEntries(GUARANTOR_FIELDS.map((k) => [k, v[k] ?? ""]))));
+  } catch {
+    // Private mode: they may have to type it again.
+  }
+}
+
+function readDraft(id: string): Record<string, string> {
+  try {
+    const saved = JSON.parse(window.localStorage.getItem(draftKey(id)) ?? "{}") as Record<string, unknown>;
+    return Object.fromEntries(GUARANTOR_FIELDS.filter((k) => saved[k]).map((k) => [k, String(saved[k])]));
+  } catch {
+    return {};
+  }
+}
+
+/** Sends the agreement to the guarantor on WhatsApp, or copies it. */
+function GuarantorAsk({ me, name, phone, onSend }: { me: RiderMe; name: string; phone: string; onSend: () => void }) {
+  const [copied, setCopied] = useState(false);
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(guarantorMessage(me.name));
+      setCopied(true);
+      window.setTimeout(() => setCopied(false), 2500);
+    } catch {
+      window.alert("Couldn't copy. Press and hold the message to copy it.");
+    }
+  }
+  return (
+    <div className="space-y-2">
+      <a
+        href={askGuarantorLink(me.name, name, phone)}
+        target="_blank"
+        rel="noopener noreferrer"
+        onClick={onSend}
+        className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-leaf text-[15px] font-semibold text-r-onleaf"
+      >
+        <MessageCircle className="size-5" /> Send to my guarantor
+      </a>
+      <button
+        type="button"
+        onClick={() => void copy()}
+        className="flex h-12 w-full items-center justify-center gap-2 rounded-2xl bg-r-card text-[15px] font-semibold ring-1 ring-white/15"
+      >
+        {copied ? <Check className="size-4 text-leaf" /> : <Copy className="size-4" />} {copied ? "Copied" : "Copy the message"}
+      </button>
+    </div>
+  );
+}
+
 /** One application step, saved to Parcela. */
 export function LiveStepForm({
   step,
@@ -164,6 +219,7 @@ export function LiveStepForm({
     guarantorName: me.guarantorName ?? "",
     guarantorPhone: me.guarantorPhone ?? "",
     guarantorRelation: me.guarantorRelation ?? "",
+    ...(step === "guarantor" ? readDraft(me.id) : {}),
   }));
   const [docs, setDocs] = useState<string[]>(me.documents);
   const [busy, setBusy] = useState(false);
@@ -184,7 +240,15 @@ export function LiveStepForm({
     setBusy(true);
     setProblem("");
     try {
-      onSaved(await riderApi.saveStep(step, v));
+      const saved = await riderApi.saveStep(step, v);
+      if (step === "guarantor") {
+        try {
+          window.localStorage.removeItem(draftKey(me.id));
+        } catch {
+          // Nothing was kept.
+        }
+      }
+      onSaved(saved);
     } catch (e) {
       setProblem(errorText(e));
     } finally {
@@ -283,9 +347,10 @@ export function LiveStepForm({
             />
             <div className="rounded-2xl bg-amber-400/10 p-3 text-[15px] leading-relaxed text-amber-100">
               <p>Your guarantor sends this to Parcela on WhatsApp, {WHATSAPP_DISPLAY}, from their own phone:</p>
-              <p className="mt-2 font-semibold">{guarantorMessage(me.name)} …</p>
-              <p className="mt-2">Then add a screenshot of it below.</p>
+              <p className="mt-2 select-text font-semibold">{guarantorMessage(me.name)} …</p>
             </div>
+            <GuarantorAsk me={me} name={v.guarantorName} phone={v.guarantorPhone} onSend={() => keepDraft(me.id, v)} />
+            <p className="text-[14px] text-r-fg/60">When they have sent it, ask them for a screenshot and add it here.</p>
             {photo("guarantor-form", "Screenshot of their message", "Or a photo of a signed guarantor form")}
             <PrivacyNote />
           </>

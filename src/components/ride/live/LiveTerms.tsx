@@ -62,7 +62,7 @@ export function LiveTerms({
             {ticked && <Check className="size-4" strokeWidth={3} />}
           </span>
           <span className="text-[14px] leading-snug text-r-fg/80">
-            I have read the Parcela rider terms and I accept them. I will wear my helmet and vest, ride safely, keep my insurance valid and report any accident. My guarantor agrees to cover any cash I don&apos;t hand in.
+            I have read the Parcela rider terms and I accept them. I will wear my helmet and vest, ride safely, keep my insurance valid and report any accident. My guarantor agrees to cover any Parcela money I don&apos;t hand in.
           </span>
         </button>
         {problem && <p className="text-[14px] text-rose-300">{problem}</p>}

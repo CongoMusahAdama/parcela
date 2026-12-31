@@ -2,11 +2,12 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { toPng } from "html-to-image";
-import { ArrowLeft, ChevronRight, Download, FileText, Loader2, LogOut, MessageCircle, Moon, Phone, Smartphone, Sun, UserRound, Wallet } from "lucide-react";
+import { ArrowLeft, ChevronRight, Download, FileText, Loader2, LogOut, MessageCircle, Moon, Phone, Smartphone, Star, Sun, Tag, UserRound, Wallet } from "lucide-react";
 import { RiderCardBack, RiderCardFront } from "@/components/platform/RiderIdCard";
 import { WHATSAPP_DISPLAY, WHATSAPP_NUMBER, whatsappLink } from "@/components/ride/support";
 import { getTheme, setTheme, type RideTheme } from "@/components/ride/theme";
 import type { DeliveryRiderRow } from "@/lib/platform-api";
+import { RIDER_LABELS_PDF } from "@/lib/empty-labels";
 import { riderApi, type RiderMe } from "@/lib/rider-api";
 import { cn } from "@/lib/utils";
 import { AgreementPanel } from "./AgreementPanel";
@@ -19,6 +20,37 @@ const NETWORKS = [
 
 const networkLabel = (v: string | null | undefined) => NETWORKS.find((n) => n.value === v)?.label ?? v ?? "";
 const prettyPhone = (p: string | null | undefined) => (p ? p.replace(/^(\d{3})(\d{3})(\d{4})$/, "$1 $2 $3") : "");
+
+/** Empty labels for a parcel the shop did not label. */
+function LabelsPanel() {
+  return (
+    <div className="mt-4">
+      <p className="text-[14px] leading-relaxed text-r-fg/65">
+        Print some and keep them in your bag. If a parcel has no label, add one before you leave with it.
+      </p>
+      <ol className="mt-4 space-y-3 rounded-[22px] bg-r-card p-4 text-[15px] ring-1 ring-white/[0.06]">
+        {[
+          "Download the file. There are 4 labels on the page.",
+          "Print it on sticker paper, or on plain paper and use clear tape.",
+          "Copy the tracking number, name, phone and area from the order in this app.",
+        ].map((step, i) => (
+          <li key={step} className="flex gap-3">
+            <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-leaf/15 text-[13px] font-semibold text-leaf">{i + 1}</span>
+            <span>{step}</span>
+          </li>
+        ))}
+      </ol>
+      <a
+        href={RIDER_LABELS_PDF}
+        download="Parcela empty labels.pdf"
+        className="mt-4 flex h-12 w-full items-center justify-center gap-2 rounded-full bg-leaf text-[15px] font-semibold text-r-onleaf"
+      >
+        <Download className="size-4" /> Download empty labels
+      </a>
+      <p className="mt-3 text-center text-[13px] text-r-fg/50">No printer? A print shop can print it from your phone.</p>
+    </div>
+  );
+}
 
 /** The ID card only needs these; the rest of the admin row is left empty. */
 function asCardRider(me: RiderMe): DeliveryRiderRow {
@@ -236,7 +268,7 @@ function MomoChange({ me, onSaved }: { me: RiderMe; onSaved: (m: RiderMe) => voi
   );
 }
 
-export type ProfilePage = "main" | "card" | "momo" | "agreement";
+export type ProfilePage = "main" | "card" | "momo" | "agreement" | "labels";
 
 export function LiveProfile({
   me,
@@ -259,7 +291,7 @@ export function LiveProfile({
     .join("")
     .slice(0, 2);
 
-  const title = page === "card" ? "My ID card" : page === "momo" ? "MoMo number" : page === "agreement" ? "My agreement" : "Profile";
+  const title = page === "card" ? "My ID card" : page === "momo" ? "MoMo number" : page === "agreement" ? "My agreement" : page === "labels" ? "Empty labels" : "Profile";
 
   return (
     <div className="flex h-full min-h-0 flex-col bg-r-app text-r-fg">
@@ -280,6 +312,7 @@ export function LiveProfile({
         {page === "momo" && <MomoChange me={me} onSaved={onMe} />}
 
         {page === "agreement" && <AgreementPanel me={me} />}
+        {page === "labels" && <LabelsPanel />}
 
         {page === "main" && (
           <>
@@ -296,6 +329,19 @@ export function LiveProfile({
               <p className="text-[13px] text-r-fg/50">
                 {me.code} · {prettyPhone(me.phone)}
               </p>
+              <p className="mt-2 flex items-center gap-1.5 text-[15px] font-semibold">
+                <Star className={cn("size-4", me.rating?.count ? "fill-amber-400 text-amber-400" : "text-r-fg/30")} />
+                {me.rating?.average != null ? (
+                  <>
+                    {me.rating.average.toFixed(1)}
+                    <span className="font-normal text-r-fg/50">
+                      from {me.rating.count} customer{me.rating.count === 1 ? "" : "s"}
+                    </span>
+                  </>
+                ) : (
+                  <span className="font-normal text-r-fg/50">No stars yet</span>
+                )}
+              </p>
               <p className="mt-2 max-w-[17rem] text-[12px] text-r-fg/45">
                 This photo is from your face scan and goes on your ID card. Call Parcela to change it.
               </p>
@@ -304,6 +350,7 @@ export function LiveProfile({
             <Group title="Account">
               <Row first icon={<UserRound className="size-4" />} label="My ID card" value="View and download" onClick={() => setPage("card")} />
               <Row icon={<FileText className="size-4" />} label="My agreement" value="Read and download" onClick={() => setPage("agreement")} />
+              <Row icon={<Tag className="size-4" />} label="Empty labels" value="Download and print" onClick={() => setPage("labels")} />
               <Row
                 icon={<Wallet className="size-4" />}
                 label="MoMo number"

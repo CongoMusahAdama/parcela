@@ -3,8 +3,8 @@
  * every rider is then asked to accept the new version before their next order.
  * Keep it in step with RIDER_TERMS_VERSION in backend/src/deliveries/rider-steps.ts.
  */
-export const RIDER_TERMS_VERSION = "2026-12-30";
-export const RIDER_TERMS_DATE = "30 December 2026";
+export const RIDER_TERMS_VERSION = "2026-12-31";
+export const RIDER_TERMS_DATE = "31 December 2026";
 
 export type TermsSection = { title: string; points: string[] };
 
@@ -35,16 +35,17 @@ export const RIDER_TERMS: TermsSection[] = [
       "The smallest amount we can send is GHS 10. Anything less stays in your wallet until you reach GHS 10. You can also withdraw GHS 10 or more yourself at any time.",
       "If the MoMo network or our payment company is slow or down, the money stays in your wallet and we send it as soon as we can.",
       "Money is only sent to the MoMo number registered in your own name. Changing it needs Parcela's approval.",
-      "You can't withdraw while you owe Parcela cash.",
+      "You can't withdraw while you owe Parcela money.",
     ],
   },
   {
-    title: "4. Cash from customers",
+    title: "4. Customer payments",
     points: [
-      "Cash you collect belongs to Parcela. Record it in the app before you hand over the parcel, and only collect the amount the app shows.",
-      "Hand the cash in the same day, and within 24 hours at the latest, by MoMo or at the Parcela office.",
-      "You may hold up to GHS 500 of Parcela's cash. At that limit you get no cash orders until you hand in.",
-      "If you don't hand in on time, you get no new orders, and Parcela may contact your guarantor. Your guarantor agrees to pay any cash you don't hand in.",
+      "Customers pay Parcela online through Paystack, by MoMo or card, normally when they buy. You do not collect money from customers.",
+      "Never ask a customer for cash, or for MoMo to your own number. If someone offers you money, don't take it. Call Parcela.",
+      "The only exception is when Parcela has agreed it for that order and the app shows an amount to collect. Collect only that amount, and record it in the app before you hand over the parcel.",
+      "That money belongs to Parcela. Hand it in the same day, and within 24 hours at the latest, by MoMo or at the Parcela office. You may never hold more than GHS 500 of it.",
+      "If you don't hand it in on time, you get no new orders, and Parcela may contact your guarantor. Your guarantor agrees to pay any money you collect for Parcela and don't hand in.",
     ],
   },
   {
@@ -117,8 +118,8 @@ export const RIDER_TERMS: TermsSection[] = [
     title: "12. Your account",
     points: [
       "Riding without a helmet, riding after alcohol or drugs, dangerous riding, or hiding an accident can end your account at once.",
-      "Parcela may pause or suspend your account if you break these terms, a document expires, you owe cash, or customers report serious problems. We tell you why.",
-      "You can stop riding for Parcela at any time. Hand in any cash you owe first, and we pay out the rest of your wallet.",
+      "Parcela may pause or suspend your account if you break these terms, a document expires, you owe Parcela money, or customers report serious problems. We tell you why.",
+      "You can stop riding for Parcela at any time. Hand in any money you owe Parcela first, and we pay out the rest of your wallet.",
     ],
   },
   {
@@ -134,7 +135,7 @@ export const RIDER_TERMS: TermsSection[] = [
     points: [
       "If we change these terms, we show you the new version in the app, and you accept it before your next order.",
       "These terms follow the laws of Ghana.",
-      "Questions? Call or WhatsApp Parcela on 050 915 4727.",
+      "Questions? Call or WhatsApp Parcela on 053 635 3665.",
     ],
   },
 ];

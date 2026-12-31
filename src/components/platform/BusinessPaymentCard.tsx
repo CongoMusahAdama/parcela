@@ -335,7 +335,7 @@ export function BusinessPaymentCard({
           </div>
           {summary.pending > 0 && <p className="font-body mt-2 text-[11px] text-sky-700">{money(summary.pending)} on its way by Paystack.</p>}
           <p className="font-body mt-2 text-[11px] text-stone-500">
-            Online payments are split by Paystack, so the business gets its goods money on Paystack&apos;s schedule (usually the next working day). Cash payments are sent by Parcela once the rider records the cash. Anything that fails is tried again at 5pm.
+            Online payments are split by Paystack, so the business gets its goods money on Paystack&apos;s schedule (usually the next working day). If you agreed to cash for an order, Parcela sends the money once the rider records it. Anything that fails is tried again at 5pm.
             {summary.lastPaidAt ? ` Last paid ${formatPlatformWhen(summary.lastPaidAt)}.` : ""}
           </p>
           {summary.owed > 0 && (

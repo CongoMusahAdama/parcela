@@ -84,8 +84,8 @@ const waNumber = (p: string) => {
   return d.startsWith("0") ? `233${d.slice(1)}` : d;
 };
 
-type RiderStats = { done: number; active: number; week: number; owed: number; earned: number; recent: DeliveryOrderRow[] };
-const EMPTY_STATS: RiderStats = { done: 0, active: 0, week: 0, owed: 0, earned: 0, recent: [] };
+type RiderStats = { done: number; active: number; week: number; owed: number; earned: number; recent: DeliveryOrderRow[]; stars: number | null; rated: DeliveryOrderRow[] };
+const EMPTY_STATS: RiderStats = { done: 0, active: 0, week: 0, owed: 0, earned: 0, recent: [], stars: null, rated: [] };
 
 function statsFor(orders: DeliveryOrderRow[]): RiderStats {
   const weekAgo = Date.now() - 7 * 86_400_000;
@@ -101,7 +101,19 @@ function statsFor(orders: DeliveryOrderRow[]): RiderStats {
       if (!o.riderPaidAt) s.owed += o.riderShare;
     }
   }
+  s.rated = orders.filter((o) => o.rating).sort((a, b) => b.rating!.at.localeCompare(a.rating!.at));
+  if (s.rated.length) s.stars = s.rated.reduce((n, o) => n + o.rating!.stars, 0) / s.rated.length;
   return s;
+}
+
+/** The rider's average from customers, e.g. "★ 4.8 (12)". */
+function Stars({ stats, className }: { stats: RiderStats; className?: string }) {
+  if (stats.stars == null) return <span className={cn("text-stone-400", className)}>No stars yet</span>;
+  return (
+    <span className={cn("whitespace-nowrap font-bold", stats.stars < 3 ? "text-rose-700" : "text-amber-600", className)}>
+      ★ {stats.stars.toFixed(1)} <span className="font-normal text-stone-500">({stats.rated.length})</span>
+    </span>
+  );
 }
 
 // ── Add / edit form ─────────────────────────────────────────────────────────
@@ -318,8 +330,9 @@ function ProfileModal({
       )}
       <div className="grid gap-5 lg:grid-cols-[1fr_auto]">
         <div className="space-y-4">
-          <div className="grid grid-cols-3 gap-2">
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
             {[
+              { label: "Customer stars", value: stats.stars == null ? "—" : `★ ${stats.stars.toFixed(1)}` },
               { label: "Delivered", value: String(stats.done) },
               { label: "On jobs now", value: String(stats.active) },
               { label: "Owed to them", value: money(stats.owed) },
@@ -355,6 +368,28 @@ function ProfileModal({
             </a>
           </div>
           {rider.notes && <p className="font-body rounded-xl bg-amber-50 px-3 py-2 text-xs text-amber-900">{rider.notes}</p>}
+          {stats.rated.length > 0 && (
+            <div>
+              <p className="font-display mb-1.5 text-[11px] font-bold uppercase tracking-wide text-stone-500">What customers said</p>
+              <ul className="divide-y divide-stone-100 rounded-xl border border-stone-200 bg-white">
+                {stats.rated.slice(0, 5).map((o) => (
+                  <li key={o.id} className="px-3 py-2">
+                    <span className="flex items-center justify-between gap-2">
+                      <span className="text-sm text-amber-500" aria-label={`${o.rating!.stars} out of 5`}>
+                        {"★".repeat(o.rating!.stars)}
+                        <span className="text-stone-300">{"★".repeat(5 - o.rating!.stars)}</span>
+                      </span>
+                      <span className="font-body truncate text-[11px] text-stone-500">
+                        {o.customerName} · {o.reference}
+                      </span>
+                    </span>
+                    {o.rating!.comment && <span className="font-body block text-xs text-stone-700">“{o.rating!.comment}”</span>}
+                    {o.rating!.problem && <span className="font-body block text-xs font-semibold text-rose-800">Problem: {o.rating!.problem}</span>}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
           <div>
             <p className="font-display mb-1.5 text-[11px] font-bold uppercase tracking-wide text-stone-500">Recent deliveries</p>
             {stats.recent.length === 0 ? (
@@ -873,7 +908,7 @@ export function PlatformRidersView() {
               <table className="w-full min-w-[900px] text-left">
                 <thead>
                   <tr style={{ background: TABLE_HEAD_BG }}>
-                    {["Rider", "Base area", "Motorbike", "Deliveries", "Owed", "Status", "Actions"].map((h) => (
+                    {["Rider", "Base area", "Motorbike", "Deliveries", "Stars", "Owed", "Status", "Actions"].map((h) => (
                       <th
                         key={h}
                         className="font-display px-3 py-3 text-[10px] font-bold uppercase tracking-[0.14em] text-white/90 first:pl-5 last:pr-4 last:text-right"
@@ -912,6 +947,9 @@ export function PlatformRidersView() {
                         <td className="px-3 py-3">
                           <p className="font-display text-sm font-bold text-stone-900">{s.done}</p>
                           {s.active > 0 && <p className="font-body whitespace-nowrap text-[11px] text-sky-700">{s.active} on the go</p>}
+                        </td>
+                        <td className="font-body px-3 py-3 text-sm">
+                          <Stars stats={s} />
                         </td>
                         <td className="px-3 py-3">
                           <span className={cn("font-display whitespace-nowrap text-sm font-bold", s.owed > 0 ? "text-amber-700" : "text-stone-300")}>
@@ -986,7 +1024,7 @@ export function PlatformRidersView() {
                         {r.bikePlate ? ` · ${r.bikePlate}` : ""}
                       </span>
                       <span className="font-body block text-[11px] text-stone-500">
-                        {s.done} delivered{s.owed > 0 ? ` · owed ${money(s.owed)}` : ""}
+                        <Stars stats={s} /> · {s.done} delivered{s.owed > 0 ? ` · owed ${money(s.owed)}` : ""}
                       </span>
                     </span>
                     <span className={cn("font-display shrink-0 rounded-md px-2 py-0.5 text-[10px] font-bold uppercase", meta.tone)}>{meta.label}</span>

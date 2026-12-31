@@ -85,6 +85,11 @@ export class SetGoodsDto {
   goodsAmount!: number;
 }
 
+export class SetPayChoiceDto {
+  @IsIn(PAY_CHOICES)
+  payChoice!: (typeof PAY_CHOICES)[number];
+}
+
 export class SetPriceDto {
   @IsInt() @Min(1) @Max(5000)
   price!: number;

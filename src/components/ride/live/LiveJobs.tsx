@@ -137,6 +137,8 @@ function ActiveDelivery({
   const onRoute = useCallback((r: Route) => setRoute(r), []);
   // The customer paid the business for everything: nothing for the rider to collect.
   const paid = job.paymentStatus === "paid" || Boolean(job.businessCollects);
+  /** Riders take money only when Parcela agreed it for this order. */
+  const takesCash = job.payChoice === "on-delivery";
   const target = toShop ? pickup : drop;
   const place = toShop ? job.businessName : job.customerName;
   const address = toShop ? `${job.pickupAddress}, ${job.pickupArea}` : `${job.dropoffAddress}, ${job.dropoffArea}`;
@@ -322,12 +324,17 @@ function ActiveDelivery({
                     Goods GHS {job.goodsAmount} + delivery GHS {job.price}
                   </p>
                 ) : null}
-                <div className="mt-2.5 grid grid-cols-2 gap-2">
-                  <button type="button" disabled={busy} onClick={cash} className="flex h-11 items-center justify-center gap-1.5 rounded-xl bg-r-card text-[14px] font-semibold ring-1 ring-white/10 disabled:opacity-50">
+                {!takesCash && (
+                  <p className="mt-1 text-[14px] text-r-fg/75">
+                    Not paid yet. Don&apos;t take cash: send the payment link, or call Parcela.
+                  </p>
+                )}
+                <div className={cn("mt-2.5 grid gap-2", takesCash && "grid-cols-2")}>
+                  {takesCash && <button type="button" disabled={busy} onClick={cash} className="flex h-11 items-center justify-center gap-1.5 rounded-xl bg-r-card text-[14px] font-semibold ring-1 ring-white/10 disabled:opacity-50">
                     <Banknote className="size-4" /> Got cash
-                  </button>
+                  </button>}
                   <button type="button" disabled={busy} onClick={payLink} className="flex h-11 items-center justify-center gap-1.5 rounded-xl bg-r-card text-[14px] font-semibold ring-1 ring-white/10 disabled:opacity-50">
-                    <Smartphone className="size-4" /> MoMo link
+                    <Smartphone className="size-4" /> Payment link
                   </button>
                 </div>
                 {payNote && <p className="mt-2 text-[13px] text-r-fg/70">{payNote}</p>}
@@ -1153,6 +1160,7 @@ export function LiveJobs({ me, onLogOut, onMe }: { me: RiderMe; onLogOut: () => 
             <span className="min-w-0 flex-1">
               <span className="block truncate text-[15px] font-semibold leading-tight">{me.name}</span>
               <span className="block text-[12px] text-r-fg/50">
+                {me.rating?.average != null ? <span className="font-semibold text-amber-500">★ {me.rating.average.toFixed(1)} · </span> : null}
                 {me.code} · {TODAY_LABEL()}
               </span>
             </span>

@@ -1,4 +1,3 @@
-import { PARCELA_SUPPORT_PHONE } from "@/lib/developer-guide";
 import { WHATSAPP_DISPLAY } from "@/lib/landing-contact";
 
 /**
@@ -109,14 +108,12 @@ export function letterTitle(pdf: Pdf, input: { kicker: string; title: string; da
 /** Contacts, page number and the green corner, on every page. Call it last. */
 export function letterFooters(pdf: Pdf, kit: LetterKit) {
   const pages = pdf.getNumberOfPages();
-  const whatsapp = `WhatsApp ${WHATSAPP_DISPLAY}`;
   for (let p = 1; p <= pages; p++) {
     pdf.setPage(p);
     ink(pdf, 9, BODY);
     const webX = RIGHT - pdf.getTextWidth("useparcela.com");
     const items = [
-      [kit.phone, "phone", LEFT, PARCELA_SUPPORT_PHONE],
-      [kit.chat, "chat", 90, whatsapp],
+      [kit.phone, "phone", LEFT, `Call or WhatsApp ${WHATSAPP_DISPLAY}`],
       [kit.web, "web", webX - 5.4, "useparcela.com"],
     ] as const;
     for (const [image, alias, x, text] of items) {

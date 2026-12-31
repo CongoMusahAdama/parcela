@@ -39,6 +39,7 @@ import {
   listOrdersWithBusinessApi,
   recordDeliveryPaymentApi,
   setOrderGoodsApi,
+  setDeliveryPayChoiceApi,
   setDeliveryPriceApi,
   sendDeliveryPayLinkApi,
   markDeliveryPackedApi,
@@ -493,6 +494,20 @@ function PaymentPanel({
     }
   }
 
+  /** The rider collects money only when the team agreed it for this order. */
+  async function switchChoice() {
+    const next = row.payChoice === "on-delivery" ? "online" : "on-delivery";
+    if (sample) return onSaved({ ...row, payChoice: next });
+    setSaving(true);
+    try {
+      onSaved(await setDeliveryPayChoiceApi(row.id, next));
+    } catch (err) {
+      await showValidationAlert({ title: "Could not save", text: err instanceof Error ? err.message : "Try again." });
+    } finally {
+      setSaving(false);
+    }
+  }
+
   const splitText = (p: number, share: number) => (
     <>
       Parcela keeps <b className="text-[#1f7a6c]">{money(share)}</b> ({pct}%) · rider gets <b className="text-stone-800">{money(p - share)}</b>
@@ -503,7 +518,7 @@ function PaymentPanel({
     <div className={cn("rounded-xl px-3 py-3 ring-1", paid ? "bg-emerald-50/70 ring-emerald-200" : "bg-white ring-stone-200")}>
       <p className="font-display flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-stone-400">
         <Wallet className="size-3" />{" "}
-        {row.businessCollects ? `Payment · ${row.businessName} sends Parcela the fee by MoMo` : "Payment · customer pays Parcela, never the rider"}
+        {row.businessCollects ? `Payment · ${row.businessName} sends Parcela the fee by MoMo` : "Payment · customer pays Parcela online"}
       </p>
       {row.businessCollects && !paid && row.status !== "cancelled" && (
         <p className="font-body mt-1 inline-block rounded-full bg-violet-100 px-2 py-0.5 text-[11px] font-semibold text-violet-800">
@@ -512,8 +527,18 @@ function PaymentPanel({
       )}
       {row.payChoice && !paid && (
         <p className={cn("font-body mt-1 inline-block rounded-full px-2 py-0.5 text-[11px] font-semibold", row.payChoice === "online" ? "bg-sky-100 text-sky-800" : "bg-amber-100 text-amber-800")}>
-          {row.payChoice === "online" ? "Wants to pay online: the link is texted when you set the price" : "Pays when the parcel arrives"}
+          {row.payChoice === "online" ? "Wants to pay online: the link is texted when you set the price" : "Agreed: the rider collects the money"}
         </p>
+      )}
+      {!paid && !row.businessCollects && row.status !== "cancelled" && row.status !== "delivered" && (
+        <button
+          type="button"
+          disabled={saving}
+          onClick={() => void switchChoice()}
+          className="font-display ml-2 text-[11px] font-bold text-[#1f7a6c] underline disabled:opacity-60"
+        >
+          {row.payChoice === "on-delivery" ? "Change to pay online" : "Rider collects (agreed)"}
+        </button>
       )}
 
       <GoodsLine row={row} sample={sample} paid={paid} onSaved={onSaved} />
@@ -886,7 +911,7 @@ function WithBusinessPanel({ rows, onSent }: { rows: DeliveryOrderRow[]; onSent:
                 row.paymentStatus === "paid" ? "bg-emerald-100 text-emerald-800" : "bg-stone-100 text-stone-600",
               )}
             >
-              {row.paymentStatus === "paid" ? "Paid" : row.businessCollects ? "Paid to business" : row.payChoice === "online" ? "Not paid yet" : "Pays rider"}
+              {row.paymentStatus === "paid" ? "Paid" : row.businessCollects ? "Paid to business" : row.payChoice === "on-delivery" ? "Pays rider" : "Not paid yet"}
             </span>
             <a href={`tel:${row.businessPhone}`} aria-label={`Call ${row.businessName}`} className="rounded-lg border border-stone-200 p-1.5 text-stone-600 hover:border-stone-300">
               <Phone className="size-3.5" />

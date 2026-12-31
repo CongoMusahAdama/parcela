@@ -3,6 +3,7 @@
  * presses "Packed, call rider", no payment link, and the rider collects nothing.
  */
 /* eslint-disable @typescript-eslint/no-unsafe-argument, @typescript-eslint/require-await */
+import { WalletService } from './wallet.service';
 import { Query } from 'mingo';
 import { DeliveriesService } from './deliveries.service';
 import { BusinessPayoutsService } from './business-payouts.service';
@@ -502,6 +503,28 @@ describe('orders on a business website stay with the business until it sends the
   });
 });
 
+describe('customer stars', () => {
+  it('thanks the customer with a link, and the stars count for that rider', async () => {
+    const { service, orders, riderPushes, sms } = setup('fee-only');
+    await service.create(order, { source: 'team' });
+    const [row] = orders.rows;
+    Object.assign(row, { riderName: 'Kofi Sample', riderPhone: '0240000001', status: 'delivered' });
+    await (service as any).notifyCustomerOfStatus((service as any).toRow(row));
+    const text = sms[sms.length - 1]!;
+    expect(text).toContain('Hi Esi, your parcel from HOLYVERSE has been delivered. Thank you');
+    expect(text).toContain('How was your rider, Kofi?');
+    const token = /\/rate\/([\w-]+)/.exec(text)![1]!;
+
+    // Marked delivered again: the first link still works.
+    await (service as any).notifyCustomerOfStatus((service as any).toRow(row));
+    await service.rate(token, { stars: 5 });
+    await expect(service.rate(token, { stars: 1 })).rejects.toThrow(/already been rated/);
+    expect(await service.riderRating('+233240000001')).toEqual({ average: 5, count: 1 });
+    expect(await service.riderRating('0240000002')).toEqual({ average: null, count: 0 });
+    expect(riderPushes).toContain(`rating-${row.reference}`);
+  });
+});
+
 describe('deleting test orders', () => {
   it('removes the order and its wallet lines, but keeps Paystack-paid ones', async () => {
     const { service, orders } = setup('fee-only');
@@ -521,5 +544,41 @@ describe('deleting test orders', () => {
 
     await expect(service.removeOrder(paid.orderId)).rejects.toThrow(/Paystack/);
     expect(orders.rows).toHaveLength(1);
+  });
+});
+
+describe('customers pay online unless Parcela agreed otherwise', () => {
+  const { payChoice: _unused, ...noChoice } = order;
+
+  it('orders with no choice are paid online, but a shop website is left as it sent it', async () => {
+    const { service, orders } = setup('fee-only');
+    await service.create(noChoice, { source: 'team' });
+    await service.create(noChoice, { source: 'website', businessId: 'b1' });
+    expect(orders.rows.map((o) => o.payChoice)).toEqual(['online', undefined]);
+  });
+
+  it('the team can agree that the rider collects, until the order is paid', async () => {
+    const { service, orders } = setup('fee-only');
+    await service.create(noChoice, { source: 'team' });
+    const [row] = orders.rows;
+    expect((await service.setPayChoice(row.orderId, 'on-delivery', 'a@b.c')).payChoice).toBe('on-delivery');
+    row.paymentStatus = 'paid';
+    await expect(service.setPayChoice(row.orderId, 'online', 'a@b.c')).rejects.toThrow(/already paid/);
+  });
+
+  it('never puts unpaid orders on the rider as cash, except agreed ones', async () => {
+    const orders = fakeModel([
+      { orderId: 'o1', status: 'delivered', riderPhone: '0240000001', price: 30 },
+      { orderId: 'o2', status: 'delivered', riderPhone: '0240000001', price: 30, payChoice: 'on-delivery' },
+    ]);
+    const collected: string[] = [];
+    const wallet = Object.assign(Object.create(WalletService.prototype), {
+      orders,
+      riderByPhone: async () => ({ riderId: 'r1' }),
+      collectCash: async (_r: unknown, id: string) => void collected.push(id),
+    });
+    await wallet.cashAtDelivery('o1');
+    await wallet.cashAtDelivery('o2');
+    expect(collected).toEqual(['o2']);
   });
 });

@@ -46,6 +46,31 @@ function setup() {
   return { rows, service, join };
 }
 
+describe('welcome SMS', () => {
+  const verify = async (rider: Doc) => {
+    const sms: string[] = [];
+    const app = Object.assign(Object.create(RiderAppService.prototype), {
+      findByPhone: async () => rider,
+      riders: { updateOne: async (_q: Doc, u: Doc) => void Object.assign(rider, u.$set) },
+      sms: { sendSms: async (_to: string, text: string) => (sms.push(text), true) },
+      startSession: async () => ({}),
+    });
+    await app.finishVerify('0531234567');
+    await app.finishVerify('0531234567');
+    return sms;
+  };
+
+  it('goes out once, when a new rider confirms their number', async () => {
+    const sms = await verify({ riderId: 'r1', name: 'Ama Test', phone: '0531234567', status: 'applicant' });
+    expect(sms).toHaveLength(1);
+    expect(sms[0]).toMatch(/^Welcome to Parcela, Ama!/);
+  });
+
+  it('is not sent to riders who only ask for a new password', async () => {
+    expect(await verify({ riderId: 'r1', name: 'Ama Test', phone: '0531234567', status: 'active' })).toHaveLength(0);
+  });
+});
+
 describe('one phone number, one rider account', () => {
   it('reads every way of typing a number as the same number', () => {
     for (const p of ['0531234567', '531234567', '233531234567', '+233 53 123 4567', '+2330531234567', '00233531234567']) {

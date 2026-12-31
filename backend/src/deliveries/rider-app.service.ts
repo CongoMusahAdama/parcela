@@ -1,3 +1,4 @@
+import { resolvePublicWebUrl } from '../config/public-web-url';
 import {
   BadRequestException,
   ForbiddenException,
@@ -163,6 +164,7 @@ export class RiderAppService {
   private async finishVerify(phone: string) {
     const rider = await this.findByPhone(phone);
     if (!rider) throw new NotFoundException('No rider account for this number.');
+    const isNew = !rider.phoneVerifiedAt && rider.status === 'applicant';
     const pending = (rider as { pendingDetails?: Record<string, unknown> }).pendingDetails;
     await this.riders.updateOne(
       { riderId: rider.riderId },
@@ -172,6 +174,16 @@ export class RiderAppService {
         ...(pending ? { $unset: { pendingDetails: '' } } : {}),
       },
     );
+    // Their very first code: the number is theirs, so the account is real. Say welcome, once.
+    if (isNew) {
+      const first = String(pending?.name ?? rider.name).trim().split(/\s+/)[0];
+      keepAlive(
+        this.sms.sendSms(
+          rider.phone,
+          `Welcome to Parcela, ${first}! Your rider account is ready. Finish your details in the app and send your application: ${resolvePublicWebUrl()}/ride Need help? Call or WhatsApp 0536353665.`,
+        ),
+      ).catch(() => undefined);
+    }
     return this.startSession(rider.riderId);
   }
 
@@ -294,6 +306,7 @@ export class RiderAppService {
       reviewNote: rider.reviewNote ?? null,
       policeDueAt: rider.policeDueAt ? new Date(rider.policeDueAt).toISOString() : null,
       online: isOnline(rider),
+      rating: await this.deliveries.riderRating(rider.phone),
       createdAt: new Date(rider.createdAt ?? Date.now()).toISOString(),
     };
   }
@@ -432,6 +445,7 @@ export class RiderAppService {
         goodsAmount: o.collectGoods ? (o.goodsAmount ?? null) : null,
         amountDue: o.price ? o.amountDue : null,
         paymentStatus: o.paymentStatus,
+        payChoice: o.payChoice ?? null,
         paymentMethod: o.paymentMethod,
         payLink: o.payLink,
         // The customer paid the business: the rider collects nothing.

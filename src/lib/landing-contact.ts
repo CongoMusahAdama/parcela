@@ -1,10 +1,9 @@
 /**
- * Public contact details for the marketing site. Orders arrive on WhatsApp for
- * now ("WhatsApp the order" in the delivery brief); swap for Parcela's own
- * number when it is set.
+ * Parcela's one public number, for calls and WhatsApp: website, letters, rider
+ * app and SMS. The API has it too, in its SMS texts (0536353665).
  */
-export const WHATSAPP_NUMBER = "233509154727";
-export const WHATSAPP_DISPLAY = "050 915 4727";
+export const WHATSAPP_NUMBER = "233536353665";
+export const WHATSAPP_DISPLAY = "053 635 3665";
 
 /** Rider sign-up (the rider app; also at rider.useparcela.com). */
 export const RIDER_SIGNUP_PATH = "/ride";

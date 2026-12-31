@@ -144,15 +144,15 @@ function Payment({ data }: { data: PublicDeliveryTrack }) {
   }
   return (
     <div className="flex items-start gap-3 rounded-2xl border border-border bg-surface px-4 py-3.5">
-      {data.payChoice === "online" ? (
+      {data.payChoice !== "on-delivery" ? (
         <CreditCard className="mt-0.5 size-5 shrink-0 text-primary" />
       ) : (
         <HandCoins className="mt-0.5 size-5 shrink-0 text-primary" />
       )}
       <p className="font-body text-sm text-muted">
-        {data.payChoice === "online"
-          ? "We'll text you a link to pay online once the price is confirmed. You can also pay here."
-          : `Pay the ${whatLower}${data.price ? ` (GH₵ ${data.price})` : ""} when your parcel arrives, by cash or MoMo.`}
+        {data.payChoice !== "on-delivery"
+          ? "We'll text you a link to pay online once the price is confirmed. You can also pay here. Don't pay the rider."
+          : `Pay the ${whatLower}${data.price ? ` (GH₵ ${data.price})` : ""} when your parcel arrives, as agreed with Parcela.`}
       </p>
     </div>
   );

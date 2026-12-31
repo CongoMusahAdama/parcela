@@ -8,6 +8,7 @@ import {
   ChevronDown,
   Circle,
   FileSignature,
+  Tag,
   Loader2,
   MessageCircle,
   Phone,
@@ -29,6 +30,7 @@ import {
 import { useWebsiteCheck, WebsiteCheckField } from "@/components/platform/WebsiteCheck";
 import { PlatformModalShell } from "@/components/platform/PlatformModalShell";
 import { DeveloperGuideModal } from "@/components/platform/DeveloperGuideModal";
+import { labelsMessage } from "@/lib/empty-labels";
 import { BusinessPickupCard } from "@/components/platform/BusinessPickupCard";
 import { ContractPreview } from "@/components/platform/BusinessContract";
 import { BusinessPaymentCard, PaymentSetupFields, payoutProblem, type PaymentSetup } from "@/components/platform/BusinessPaymentCard";
@@ -299,6 +301,14 @@ function BusinessDetails({
           >
             <FileSignature className="size-4" /> Agreement
           </button>
+          <a
+            href={`https://wa.me/${waNumber(business.phone)}?text=${encodeURIComponent(labelsMessage(business.contactName ?? business.name, "https://useparcela.com"))}`}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="font-display inline-flex items-center gap-2 rounded-xl border border-stone-200 bg-white px-3.5 py-2.5 text-xs font-bold text-stone-700 hover:border-stone-300"
+          >
+            <Tag className="size-4" /> Send labels
+          </a>
           <button type="button" onClick={() => setGuideOpen(true)} className={RED_BUTTON}>
             <BookOpenText className="size-4" /> {forDeveloper ? "Developer guide" : "Setup guide"}
           </button>

@@ -28,7 +28,7 @@ import {
 
 /**
  * The Delivery Service Agreement each business agrees to, as a PDF filled in with
- * their details. Wording approved by the owner on 16 December 2026 (payment terms on 28 and 30 December, pickup point and agreeing on WhatsApp on 31 December 2026): change the
+ * their details. Wording approved by the owner on 16 December 2026 (payment terms on 28 and 30 December, pickup point and agreeing on WhatsApp and payment online unless agreed otherwise on 31 December 2026): change the
  * terms here only with their agreement.
  */
 
@@ -69,9 +69,9 @@ export type Letter = {
 /** Who the customer pays: each contract shows only the way this business chose. */
 const PAYMENT_TERMS: Record<NonNullable<DeliveryBusinessRow["paymentMode"]>, string> = {
   "fee-only":
-    "**Delivery fee only.** The Business collects the price of its goods itself. The customer pays Parcela the delivery fee only, either online or to the rider, by cash or Mobile Money, when the parcel arrives. Parcela does not collect money for the goods.",
+    "**Delivery fee only.** The Business collects the price of its goods itself. The customer pays Parcela the delivery fee only, online through Paystack, by Mobile Money or card. The rider does not collect money, unless Parcela has agreed it for that order. Parcela does not collect money for the goods.",
   "one-payment":
-    "**One payment.** The customer pays Parcela one amount for the goods and the delivery, either online or to the rider when the parcel arrives. Parcela keeps the delivery fee, and the price of the goods goes to the Business’s Mobile Money or bank account once the customer has paid in full. **For online payments, the Business pays the payment company’s fee, now 1.95% of the whole amount the customer pays (goods and delivery). It is taken from the price of the goods before the money is sent.** Online payments usually arrive on the next working day. If the customer pays cash, this happens after the rider has handed the cash to Parcela. The Business gives Parcela the correct price of the goods with each order, and does not charge the customer for them again. If goods are returned after Parcela has sent the money, the Business refunds the customer.",
+    "**One payment.** The customer pays Parcela one amount for the goods and the delivery, online through Paystack, when they buy. The rider does not collect money, unless Parcela has agreed it for that order. Parcela keeps the delivery fee, and the price of the goods goes to the Business’s Mobile Money or bank account once the customer has paid in full. **For online payments, the Business pays the payment company’s fee, now 1.95% of the whole amount the customer pays (goods and delivery). It is taken from the price of the goods before the money is sent.** Online payments usually arrive on the next working day. If Parcela has agreed to cash for an order, the Business is paid after the rider has handed the cash to Parcela. The Business gives Parcela the correct price of the goods with each order, and does not charge the customer for them again. If goods are returned after Parcela has sent the money, the Business refunds the customer.",
   "business-collects":
     "**Business collects all.** The customer pays the Business for both the goods and the delivery. The Business then pays Parcela the delivery fee by Mobile Money **within 2 days of delivery.** The rider collects no money from the customer.",
 };
@@ -141,7 +141,7 @@ function contractSections(b: DeliveryBusinessRow, pickups: PickupPoint[], hub: P
           ],
         },
         {
-          text: "The delivery fee is Parcela’s charge for each delivery. Payments to Parcela are made by Mobile Money or card through Parcela’s payment link or page, or to the rider on delivery where this agreement allows it. Parcela will give the Business 14 days’ notice before changing its prices. **Riders only collect the amount shown in the Parcela app, and never ask for extra money.**",
+          text: "The delivery fee is Parcela’s charge for each delivery. Payments to Parcela are made by Mobile Money or card through Parcela’s payment link or page. Parcela will give the Business 14 days’ notice before changing its prices. **Riders do not collect money from customers, unless Parcela has agreed it for that order and the Parcela app shows the amount.**",
         },
         {
           text: PAYMENT_TERMS[b.paymentMode ?? "fee-only"],

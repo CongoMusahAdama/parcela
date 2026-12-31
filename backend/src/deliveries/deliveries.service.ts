@@ -201,7 +201,8 @@ export class DeliveriesService {
       notes: clean(dto.notes) || undefined,
       estimateLow: listed?.low ?? dto.estimateLow,
       estimateHigh: listed?.high ?? dto.estimateHigh,
-      payChoice: businessCollects ? undefined : dto.payChoice,
+      // Customers pay online unless something else was agreed. A shop's own store says so itself.
+      payChoice: businessCollects ? undefined : (dto.payChoice ?? (fromShop ? undefined : 'online')),
       businessCollects: businessCollects || undefined,
       waitForPacking: holdFor ? true : undefined,
       holdFor,
@@ -813,6 +814,18 @@ export class DeliveriesService {
     return this.toRow(await this.findRaw(orderId));
   }
 
+  /** Customers pay online. The team may agree that the rider collects the money for one order. */
+  async setPayChoice(orderId: string, payChoice: 'online' | 'on-delivery', actorEmail: string) {
+    const current = await this.findRaw(orderId);
+    if (current.paymentStatus === 'paid') throw new BadRequestException('This order is already paid.');
+    if (current.businessCollects) throw new BadRequestException('The customer already paid the business.');
+    if (current.status === 'cancelled' || current.status === 'delivered') {
+      throw new BadRequestException('This order is already finished.');
+    }
+    await this.orders.updateOne({ orderId }, { $set: { payChoice, updatedBy: actorEmail } });
+    return this.toRow(await this.findRaw(orderId));
+  }
+
   /** The goods price, for a business where Parcela collects one payment. */
   async setGoods(orderId: string, goodsAmount: number, actorEmail: string) {
     const current = await this.findRaw(orderId);
@@ -1049,6 +1062,16 @@ export class DeliveriesService {
     };
   }
 
+  /** A rider's stars from customers: the average (one decimal) and how many. */
+  async riderRating(phone: string): Promise<{ average: number | null; count: number }> {
+    const key = phoneKey(phone);
+    const stars = (await this.orders.find({ rating: { $exists: true } }).lean<DeliveryRowSource[]>())
+      .filter((o) => o.riderPhone && phoneKey(o.riderPhone) === key)
+      .flatMap((o) => (o.rating ? [o.rating.stars] : []));
+    if (!stars.length) return { average: null, count: 0 };
+    return { average: Math.round((stars.reduce((a, b) => a + b, 0) / stars.length) * 10) / 10, count: stars.length };
+  }
+
   /** Public: saves the customer's rating once. Low ratings and problems alert the team. */
   async rate(token: string, input: { stars: number; comment?: string; problem?: string }) {
     const row = await this.findByRateToken(token);
@@ -1062,6 +1085,17 @@ export class DeliveriesService {
     // Only if not rated yet at this moment, so two quick taps count once.
     const saved = await this.orders.updateOne({ orderId: row.orderId, rating: { $exists: false } }, { $set: { rating } });
     if (saved.modifiedCount !== 1) throw new BadRequestException('Thanks, this delivery has already been rated.');
+    // Good news goes to the rider too. Low stars go to the team only.
+    if (rating.stars >= 4 && !rating.problem && row.riderPhone) {
+      keepAlive(
+        this.push.sendToRider(phoneKey(row.riderPhone), {
+          title: `You got ${rating.stars} stars!`,
+          body: `A customer was happy with delivery ${row.reference}. Well done.`,
+          url: '/ride',
+          tag: `rating-${row.reference}`,
+        }),
+      ).catch(() => undefined);
+    }
     if (rating.stars <= 2 || rating.problem) {
       this.logger.warn(`Low rating for ${row.reference}: ${rating.stars} stars${rating.problem ? ', problem reported' : ''}`);
       keepAlive(
@@ -1210,7 +1244,8 @@ export class DeliveriesService {
     const rider = row.riderName ? ` Your rider is ${firstName(row.riderName)}.` : '';
     let rateLink = '';
     if (row.status === 'delivered') {
-      const token = randomBytes(9).toString('base64url');
+      // Marked delivered twice: the link in the first SMS keeps working.
+      const token = (await this.findRaw(row.id)).rateToken ?? randomBytes(9).toString('base64url');
       await this.orders.updateOne({ orderId: row.id }, { $set: { rateToken: token } });
       rateLink = `${this.publicBase()}/rate/${token}`;
     }
@@ -1218,7 +1253,7 @@ export class DeliveriesService {
       row.status === 'picked_up'
         ? `Parcela: your parcel from ${row.businessName} is on the way.${rider} Track ${row.reference}: ${link}`
         : row.status === 'delivered'
-          ? `Parcela: your parcel ${row.reference} from ${row.businessName} has been delivered. How did we do? Rate us: ${rateLink} Any issue? Call 0509154727.`
+          ? `Hi ${firstName(row.customerName)}, your parcel from ${row.businessName} has been delivered. Thank you for using Parcela! ${row.riderName ? `How was your rider, ${firstName(row.riderName)}?` : 'How did we do?'} Tap to give stars: ${rateLink} Any issue? Call 0536353665.`
           : null;
     if (text) await this.sms.sendSms(row.customerPhone, text);
   }

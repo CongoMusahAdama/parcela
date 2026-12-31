@@ -491,6 +491,14 @@ export async function sendTestDeliveryPushApi(): Promise<{ sent: number }> {
   return apiFetch("/platform/deliveries/push/test", { method: "POST" });
 }
 
+/** "on-delivery": Parcela agreed that the rider collects the money for this order. */
+export async function setDeliveryPayChoiceApi(id: string, payChoice: "online" | "on-delivery"): Promise<DeliveryOrderRow> {
+  return apiFetch(`/platform/deliveries/${encodeURIComponent(id)}/pay-choice`, {
+    method: "PATCH",
+    body: JSON.stringify({ payChoice }),
+  });
+}
+
 export async function setDeliveryPriceApi(id: string, price: number): Promise<DeliveryOrderRow> {
   return apiFetch(`/platform/deliveries/${encodeURIComponent(id)}/price`, {
     method: "PATCH",

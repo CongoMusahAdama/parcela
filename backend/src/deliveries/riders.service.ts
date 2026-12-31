@@ -181,7 +181,7 @@ export class RidersService {
     const app = `${resolvePublicWebUrl()}/ride`;
     const reason = clean ? ` Reason: ${clean}.` : '';
     const message: Record<RiderDecision, string> = {
-      approve: `Parcela: congratulations ${first}, you're approved as a Parcela rider (${current.code}). We'll call you about training and your bag. Open the app, then Profile, to download your agreement: ${app}`,
+      approve: `Congratulations ${first}! You are now an approved Parcela rider. Your rider number is ${current.code}. Welcome to the team! We'll call you about training and your bag. Your app and agreement: ${app}`,
       reject: `Parcela: sorry ${first}, we couldn't approve your rider application.${reason} Call us if you have questions.`,
       pause: `Parcela: your rider account is paused for now.${reason} Call us to sort it out.`,
       suspend: `Parcela: your rider account is suspended.${reason} Call us if you have questions.`,
@@ -375,7 +375,7 @@ export class RidersService {
     const message =
       decision === 'approve'
         ? `Parcela: your MoMo number is now ${row.pendingMomoNetwork} ${row.pendingMomoNumber}. Payouts will go there.`
-        : 'Parcela: we could not change your MoMo number. It must be in your own name. Call 0509154727 for help.';
+        : 'Parcela: we could not change your MoMo number. It must be in your own name. Call 0536353665 for help.';
     keepAlive(this.sms.sendSms(row.phone, message)).catch(() => undefined);
     return { ...this.toRow(await this.findRaw(riderId)) };
   }

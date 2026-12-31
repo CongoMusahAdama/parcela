@@ -10,7 +10,7 @@ const BUSINESS_JSON = JSON.stringify({
   url: "https://www.useparcela.com",
   logo: "https://www.useparcela.com/icons/icon-512.png",
   image: "https://www.useparcela.com/icons/icon-512.png",
-  telephone: "+233509154727",
+  telephone: "+233536353665",
   priceRange: "GHS 30 to GHS 110",
   address: {
     "@type": "PostalAddress",

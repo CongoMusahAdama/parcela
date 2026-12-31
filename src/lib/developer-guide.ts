@@ -196,10 +196,10 @@ function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date, general 
     collectsAll
       ? null
       : onePayment
-        ? "4. If the customer pays online, your website sends them to the payment page in the reply (`payUrl`). They pay once, for the goods and the delivery."
+        ? "4. The customer pays online: your website sends them to the payment page in the reply (`payUrl`). They pay once, for the goods and the delivery."
         : general
-          ? "4. If the customer pays Parcela online, your website sends them to the payment page in the reply (`payUrl`). For **one payment** businesses, that page takes the goods and the delivery together."
-          : "4. If the customer pays the delivery fee online, your website sends them to the payment page in the reply (`payUrl`).",
+          ? "4. The customer pays Parcela online: your website sends them to the payment page in the reply (`payUrl`). For **one payment** businesses, that page takes the goods and the delivery together."
+          : "4. The customer pays the delivery fee online: your website sends them to the payment page in the reply (`payUrl`).",
     `${collectsAll ? 4 : 5}. ${startUpper(b.name)} packs the order and presses **Send to Parcela** in its own dashboard. Only now do Parcela's team, and then riders, get the order.`,
     "",
     `When the customer orders, Parcela texts them the tracking link and texts ${b.name} a pickup code.`,
@@ -284,7 +284,7 @@ function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date, general 
     "| `size` | No | `small`, `medium` or `large`. Default `small` |",
     "| `orderNumber` | Recommended | Your own order number, up to 60 characters. If the same number is sent again, Parcela returns the first delivery instead of booking a second one |",
     "| `notes` | No | For the rider, e.g. `Call before you arrive`, up to 480 characters |",
-    collectsAll ? null : "| `payChoice` | No | `online`: the customer pays Parcela on Paystack right after ordering (see `payUrl` below). `on-delivery`: the customer pays the rider |",
+    collectsAll ? null : "| `payChoice` | Yes | `online`: the customer pays Parcela on Paystack right after ordering (see `payUrl` below). Always send this. `on-delivery` is only for a business that has agreed it with Parcela first |",
     collectsAll ? null : "| `returnUrl` | No | Your order page. The customer comes back here after paying. A public `https://` address. Without it they land on Parcela's tracking page |",
     collectsAll ? null : "| `notifyUrl` | Recommended for online payment | An address on your server that Parcela calls when the order is paid. A public `https://` address |",
     several ? "| `pickupArea` | No | Which of their pickup places. Default: the main one |" : null,
@@ -313,13 +313,11 @@ function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date, general 
       : `  "notes": "Call before you arrive",${onePayment ? '\n  "goodsAmount": 180,' : ""}`,
     ...(collectsAll
       ? []
-      : onePayment || general
-        ? [
+      : [
             '  "payChoice": "online",',
             '  "returnUrl": "https://yourshop.com/orders/1042",',
             '  "notifyUrl": "https://yourshop.com/api/parcela-paid"',
-          ]
-        : ['  "payChoice": "on-delivery"']),
+          ]),
     "}",
     "```",
     "",
@@ -371,8 +369,8 @@ function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date, general 
           "",
           "| Option | Who the customer pays | What to send |",
           "| --- | --- | --- |",
-          "| **Delivery fee only** | The website for the goods, Parcela for the delivery | `payChoice`: `online` (open `payUrl`, Parcela's Paystack page) or `on-delivery`. No `goodsAmount` |",
-          "| **One payment** | Parcela, once, for goods and delivery | Always send `goodsAmount`. Don't also charge for the goods on the website |",
+          "| **Delivery fee only** | The website for the goods, Parcela for the delivery | `payChoice`: `online`, then open `payUrl`, Parcela's Paystack page. No `goodsAmount` |",
+          "| **One payment** | Parcela, once, for goods and delivery | `payChoice`: `online`, and always `goodsAmount`. Don't also charge for the goods on the website |",
           "| **Business collects all** | The website, for goods and delivery. The business sends Parcela the delivery fee | Neither `payChoice` nor `goodsAmount` |",
           "",
           "### One payment: where the money goes",
@@ -384,7 +382,7 @@ function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date, general 
       ? `${b.name} uses **business collects all**: the website takes the customer's payment for the goods **and** the delivery fee. ${b.name} then sends Parcela the delivery fee by MoMo. Parcela never asks the customer for money and the rider collects nothing, so don't send \`payChoice\` or \`goodsAmount\`.`
       : onePayment
         ? `${b.name} uses **one payment**: the customer pays Parcela once for the goods and the delivery. Always send \`goodsAmount\`. Don't also charge the customer for the goods on the website, or they will pay twice.`
-        : `${b.name} uses **delivery fee only**: the website takes payment for the goods as usual. Parcela collects only the delivery fee, either online (\`payChoice: "online"\`, on Parcela's Paystack page from \`payUrl\`) or from the customer at the door (\`"on-delivery"\`). Don't send \`goodsAmount\`.`,
+        : `${b.name} uses **delivery fee only**: the website takes payment for the goods as usual. Parcela collects only the delivery fee, online: send \`payChoice: "online"\` and open Parcela's Paystack page from \`payUrl\`. Riders don't collect money at the door. Don't send \`goodsAmount\`.`,
     ...(onePayment ? ["", ...ONE_PAYMENT_MONEY] : []),
         ]),
     "",
@@ -419,7 +417,7 @@ function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date, general 
     "      item: order.summary,",
     "      notes: order.deliveryNote || undefined,",
     onePayment ? "      goodsAmount: order.goodsTotal," : general ? "      // goodsAmount: order.goodsTotal, // one payment only" : null,
-    collectsAll ? null : "      payChoice: order.payOnline ? \"online\" : \"on-delivery\",",
+    collectsAll ? null : "      payChoice: \"online\",",
     collectsAll ? null : "      returnUrl: `https://yourshop.com/orders/${order.number}`,",
     collectsAll ? null : "      notifyUrl: \"https://yourshop.com/api/parcela-paid\",",
     "    }),",
@@ -473,7 +471,7 @@ function websiteGuide(b: DeliveryBusinessRow, base: string, when: Date, general 
     "    'dropoffAddress' => $order['address'],",
     "    'item' => $order['summary'],",
     onePayment ? "    'goodsAmount' => $order['goods_total']," : general ? "    // 'goodsAmount' => $order['goods_total'], // one payment only" : null,
-    collectsAll ? null : "    'payChoice' => $order['pay_online'] ? 'online' : 'on-delivery',",
+    collectsAll ? null : "    'payChoice' => 'online',",
     collectsAll ? null : "    'returnUrl' => 'https://yourshop.com/orders/' . $order['number'],",
     collectsAll ? null : "    'notifyUrl' => 'https://yourshop.com/parcela-paid.php',",
     "  ]),",
@@ -621,7 +619,7 @@ function noDeveloperGuide(b: DeliveryBusinessRow, base: string, when: Date): Lin
             `1. Save Parcela's number: ${PARCELA_SUPPORT_PHONE}.`,
             b.paymentMode === "business-collects"
               ? "2. For each order, send on WhatsApp: customer name and phone, area and address, and what the item is."
-              : "2. For each order, send on WhatsApp: customer name and phone, area and address, what the item is, and whether it's paid or pay on delivery.",
+              : "2. For each order, send on WhatsApp: customer name and phone, area and address, what the item is, and whether the goods are already paid for.",
             "3. Parcela enters it, texts the customer a tracking link and texts you the pickup code.",
           ]
         : [

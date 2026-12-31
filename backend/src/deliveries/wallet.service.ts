@@ -314,12 +314,12 @@ export class WalletService {
   /**
    * A pay-on-delivery order was marked delivered without "Got cash": the rider handed
    * the parcel over, so they took the money. Record it as cash they hold.
-   * Skipped when the customer chose to pay online or has a payment link open.
+   * Only for orders agreed as pay on delivery: everyone else pays online, never the rider.
    */
   async cashAtDelivery(orderId: string) {
     const order = await this.orders.findOne({ orderId }).lean<OrderSource | null>();
     if (!order || order.paymentStatus === 'paid' || order.status !== 'delivered' || !order.riderPhone || !order.price) return;
-    if (order.payChoice === 'online' || order.payReference) return;
+    if (order.payChoice !== 'on-delivery' || order.payReference) return;
     const rider = await this.riderByPhone(order.riderPhone);
     if (!rider) return;
     await this.collectCash(rider, orderId).catch((err) => this.logger.warn(`Cash at delivery ${order.reference}: ${String(err)}`));
@@ -342,6 +342,10 @@ export class WalletService {
       this.logger.log(`Auto payout to ${rider.code}: GHS ${t.balance}`);
     } catch (err) {
       this.logger.warn(`Auto payout to ${rider.code} not sent: ${String(err)}`);
+      this.alertTeam(
+        `${rider.name} was not paid GHS ${t.balance}`,
+        'Check that your Paystack balance has enough money. We try again at 5pm and after their next delivery.',
+      );
     }
   }
 

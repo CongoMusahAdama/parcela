@@ -63,6 +63,8 @@ export type RiderMe = {
   policeDueAt: string | null;
   /** Switched on with Go online on the home screen. */
   online?: boolean;
+  /** Stars from customers. */
+  rating?: { average: number | null; count: number };
   createdAt: string;
 };
 
@@ -100,6 +102,8 @@ export type RiderJob = {
   /** What the customer pays in total: goods + delivery. */
   amountDue?: number | null;
   paymentStatus: string;
+  /** "on-delivery": Parcela agreed that the rider collects the money. */
+  payChoice?: "online" | "on-delivery" | null;
   paymentMethod?: string | null;
   payLink?: string | null;
   /** The customer already paid the business for everything: collect nothing. */
